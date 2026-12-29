@@ -18,6 +18,6 @@ split -l 1500 /work/logs/mine.txt /work/logs/part.
 for p in /work/logs/part.*; do
   left=$(( end - $(date +%s) )); [ $left -lt 60 ] && { echo "out of time before $p"; break; }
   timeout "$left" $N -C out/Component -k 0 $(cat "$p") > /work/logs/build.log 2>&1 || { grep -m12 -A6 -E "FAILED|error:" /work/logs/build.log || tail -5 /work/logs/build.log; }
-  tail -1 /work/logs/build.log | cut -c1-160; date; ccache -s | grep -i -E "hits|misses|cache size|cacheable" | head -5
+  tail -1 /work/logs/build.log | cut -c1-160; date; ccache -s | grep -i -E "hits|misses|cache size|cacheable" || true
 done
 cp out/Component/.ninja_log /work/logs/ninja_log || true; df -h /work

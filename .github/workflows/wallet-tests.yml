@@ -1,4 +1,4 @@
-name: Brave wallet unit tests
+name: Brave wallet tests
 on:
   push:
     branches: [ci-wallet-tests]
