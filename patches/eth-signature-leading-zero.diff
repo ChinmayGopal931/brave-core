@@ -1,0 +1,217 @@
+diff --git a/components/brave_wallet/browser/eip1559_transaction.cc b/components/brave_wallet/browser/eip1559_transaction.cc
+index 0493feb..1b4c63e 100644
+--- a/components/brave_wallet/browser/eip1559_transaction.cc
++++ b/components/brave_wallet/browser/eip1559_transaction.cc
+@@ -160,8 +160,8 @@ std::vector<uint8_t> Eip1559Transaction::Serialize() const {
+   list.Append(base::Value(data_));
+   list.Append(base::Value(AccessListToValue(access_list_)));
+   list.Append(RLPUint256ToBlob(v_));
+-  list.Append(base::Value(r_));
+-  list.Append(base::Value(s_));
++  list.Append(RLPUint256ToBlob(r_));
++  list.Append(RLPUint256ToBlob(s_));
+ 
+   std::vector<uint8_t> result;
+   result.push_back(static_cast<uint8_t>(type_));
+diff --git a/components/brave_wallet/browser/eip1559_transaction_unittest.cc b/components/brave_wallet/browser/eip1559_transaction_unittest.cc
+index 09afce6..e30f300 100644
+--- a/components/brave_wallet/browser/eip1559_transaction_unittest.cc
++++ b/components/brave_wallet/browser/eip1559_transaction_unittest.cc
+@@ -109,7 +109,14 @@ TEST(Eip1559TransactionUnitTest, GetSignedTransactionAndHash) {
+        "000aaaa8403e6c7f380c001a05e40977f4064a2bc08785e422ed8a47b56aa219abe9325"
+        "1d2b3b4d0cf937b8c0a071e600cd15589c3607bd9627314b99e9b5976bd427b774aa685"
+        "bd0d036b1771e",
+-       "0x863c02549182b91f1764714b93d7e882f010539c0907adaf4de761f7b06a713c"}};
++       "0x863c02549182b91f1764714b93d7e882f010539c0907adaf4de761f7b06a713c"},
++      // Both r and s start with a zero byte.
++      {"0x7514", "0x2933BC9", "0x8AE0", "0x1284D", "0x1D97C",
++       "0x02f86c048275148301284d8301d97c828ae0940000000000000000000000000000"
++       "00000000aaaa8402933bc980c0809f032a2c66b6f3db2daf80930a55e4f1a116912c082"
++       "9a47cf319b8522e1171369f0376b0719eef575563b0e28da36d6cfcf9172253295984a8"
++       "49cb8dc43844b9",
++       "0x027aa10d1297c06e8390c47efbf0175734425900d616604b8c793c822ea666e3"}};
+   for (const auto& entry : cases) {
+     SCOPED_TRACE(entry.signed_tx);
+     std::array<uint8_t, 32> private_key;
+diff --git a/components/brave_wallet/browser/eip2930_transaction.cc b/components/brave_wallet/browser/eip2930_transaction.cc
+index b80a609..7418c05 100644
+--- a/components/brave_wallet/browser/eip2930_transaction.cc
++++ b/components/brave_wallet/browser/eip2930_transaction.cc
+@@ -178,8 +178,8 @@ std::vector<uint8_t> Eip2930Transaction::Serialize() const {
+   list.Append(base::Value(data_));
+   list.Append(base::Value(AccessListToValue(access_list_)));
+   list.Append(RLPUint256ToBlob(v_));
+-  list.Append(base::Value(r_));
+-  list.Append(base::Value(s_));
++  list.Append(RLPUint256ToBlob(r_));
++  list.Append(RLPUint256ToBlob(s_));
+ 
+   std::vector<uint8_t> result;
+   result.push_back(static_cast<uint8_t>(type_));
+diff --git a/components/brave_wallet/browser/eip2930_transaction_unittest.cc b/components/brave_wallet/browser/eip2930_transaction_unittest.cc
+index 4bec262..9d02ea6 100644
+--- a/components/brave_wallet/browser/eip2930_transaction_unittest.cc
++++ b/components/brave_wallet/browser/eip2930_transaction_unittest.cc
+@@ -148,6 +148,35 @@ TEST(Eip2930TransactionUnitTest, GetSignedTransactionAndHash) {
+             "0be950468ba1c25a5cb50e9f6d8aa13c8cd21f24ba909402775b262ac76d374d");
+ }
+ 
++TEST(Eip2930TransactionUnitTest, GetSignedTransactionAndHash_LeadingZeros) {
++  auto tx = Eip2930Transaction::FromTxData(
++      mojom::TxData::New("0x1", "0x35a", "0x3b9aca00", "0x62d4",
++                         "0xdf0a88b2b68c673713a8ec826003676f272e3573", "0x01",
++                         std::vector<uint8_t>()));
++  ASSERT_TRUE(tx);
++
++  std::array<uint8_t, 32> private_key;
++  ASSERT_TRUE(base::HexStringToSpan(
++      "fad9c8855b740a0b7ed4c221dbad0f33a83a49cad6b3fe8d5817ac83d38b6a19",
++      private_key));
++
++  std::unique_ptr<HDKey> key = HDKey::GenerateFromPrivateKey(private_key);
++  ASSERT_TRUE(key);
++  auto signature = key->SignCompact(tx->GetHashedMessageToSign());
++  ASSERT_TRUE(signature);
++  tx->ProcessSignature(*signature);
++
++  // Both r and s start with a zero byte.
++  EXPECT_EQ(
++      tx->GetSignedTransaction(),
++      "0x01f8650182035a843b9aca008262d494df0a88b2b68c673713a8ec826003676f272e35"
++      "730180c0019feb601bf9fec0850a675fcbed77a8380305f384ee94404de7db750d6eac9b"
++      "109fd350778f635062d18f378d81dae34cc50c7402a4dc4f7a4f809f10e432546b");
++  EXPECT_EQ(
++      tx->GetTransactionHash(),
++      "0x471a3a82a212211460eb0592b8e40868ffa62e29aaa0842c1ad1bcf7ed7ddd1e");
++}
++
+ TEST(Eip2930TransactionUnitTest, Serialization) {
+   auto tx_opt = Eip2930Transaction::FromTxData(
+       mojom::TxData::New("0x15BE", "0x09", "0x4a817c800", "0x5208",
+diff --git a/components/brave_wallet/browser/eth_transaction.cc b/components/brave_wallet/browser/eth_transaction.cc
+index eedb8d4..0ddb611 100644
+--- a/components/brave_wallet/browser/eth_transaction.cc
++++ b/components/brave_wallet/browser/eth_transaction.cc
+@@ -330,8 +330,8 @@ std::vector<uint8_t> EthTransaction::Serialize() const {
+   list.Append(RLPUint256ToBlob(value_));
+   list.Append(base::Value(data_));
+   list.Append(RLPUint256ToBlob(v_));
+-  list.Append(base::Value(r_));
+-  list.Append(base::Value(s_));
++  list.Append(RLPUint256ToBlob(r_));
++  list.Append(RLPUint256ToBlob(s_));
+ 
+   return RLPEncode(base::Value(std::move(list)));
+ }
+diff --git a/components/brave_wallet/browser/eth_transaction_unittest.cc b/components/brave_wallet/browser/eth_transaction_unittest.cc
+index 3e1feed..642f80e 100644
+--- a/components/brave_wallet/browser/eth_transaction_unittest.cc
++++ b/components/brave_wallet/browser/eth_transaction_unittest.cc
+@@ -180,6 +180,46 @@ TEST(EthTransactionUnitTest, GetSignedTransactionAndHash) {
+             "3A4B32607C8C2287E82AE8C2A334D8412BAF15E52EE25C531762DC34252A1365");
+ }
+ 
++TEST(EthTransactionUnitTest, GetSignedTransactionAndHash_LeadingZeros) {
++  std::array<uint8_t, 32> private_key;
++  ASSERT_TRUE(base::HexStringToSpan(
++      "4646464646464646464646464646464646464646464646464646464646464646",
++      private_key));
++
++  std::unique_ptr<HDKey> key = HDKey::GenerateFromPrivateKey(private_key);
++  ASSERT_TRUE(key);
++  auto tx_data =
++      mojom::TxData::New("0x1", "0x2a50", "0x4a817c800", "0x5208",
++                         "0x3535353535353535353535353535353535353535",
++                         "0x0de0b6b3a7640000", std::vector<uint8_t>());
++  auto tx = EthTransaction::FromTxData(tx_data);
++  ASSERT_TRUE(tx);
++
++  auto signature = key->SignCompact(tx->GetHashedMessageToSign());
++  ASSERT_TRUE(signature);
++  tx->ProcessSignature(*signature);
++
++  // r and s keep their leading zeros, the signed transaction can't have them.
++  EXPECT_EQ(base::HexEncodeLower(tx->r()),
++            "006c1f02c7971283b5ba4bfc83d1beb5044dddbfb5893812e90f996e40cfb5b8");
++  EXPECT_EQ(base::HexEncodeLower(tx->s()),
++            "00697d3e0a6c44e0b4871872bdaf66740358c348bf82922da21823eea4a59571");
++  EXPECT_EQ(tx->GetSignedTransaction(),
++            "0xf86c822a508504a817c800825208943535353535353535353535353535353535"
++            "353535880de0b6b3a764000080259f6c1f02c7971283b5ba4bfc83d1beb5044ddd"
++            "bfb5893812e90f996e40cfb5b89f697d3e0a6c44e0b4871872bdaf66740358c348"
++            "bf82922da21823eea4a59571");
++  EXPECT_EQ(
++      tx->GetTransactionHash(),
++      "0xc29cf804d7b0c51b8726385fc2f16ea2c6e4e74174ef81565134fb2115aea416");
++
++  // Same signature from a hardware wallet.
++  auto hw_tx = EthTransaction::FromTxData(tx_data);
++  ASSERT_TRUE(hw_tx);
++  ASSERT_TRUE(hw_tx->ProcessVRS({0x25}, tx->r(), tx->s()));
++  EXPECT_EQ(hw_tx->GetSignedTransaction(), tx->GetSignedTransaction());
++}
++
+ TEST(EthTransactionUnitTest, TransactionAndValue) {
+   auto tx_opt = EthTransaction::FromTxData(mojom::TxData::New(
+       "0x1", "0x09", "0x4a817c800", "0x5208",
+diff --git a/components/brave_wallet/browser/rlp_encode.cc b/components/brave_wallet/browser/rlp_encode.cc
+index 128a769..282e3b9 100644
+--- a/components/brave_wallet/browser/rlp_encode.cc
++++ b/components/brave_wallet/browser/rlp_encode.cc
+@@ -55,6 +55,12 @@ base::Value::BlobStorage RLPUint256ToBlob(uint256_t input) {
+   return output;
+ }
+ 
++base::Value::BlobStorage RLPUint256ToBlob(base::span<const uint8_t> input) {
++  auto first_non_zero =
++      std::ranges::find_if(input, [](uint8_t byte) { return byte != 0; });
++  return base::Value::BlobStorage(first_non_zero, input.end());
++}
++
+ std::vector<uint8_t> RLPEncode(const base::Value& val) {
+   if (val.is_int()) {
+     return RLPEncode(base::Value(RLPUint256ToBlob(val.GetInt())));
+diff --git a/components/brave_wallet/browser/rlp_encode.h b/components/brave_wallet/browser/rlp_encode.h
+index e3e312a..c881f7c 100644
+--- a/components/brave_wallet/browser/rlp_encode.h
++++ b/components/brave_wallet/browser/rlp_encode.h
+@@ -8,6 +8,7 @@
+ 
+ #include <vector>
+ 
++#include "base/containers/span.h"
+ #include "base/values.h"
+ #include "brave/components/brave_wallet/common/brave_wallet_types.h"
+ 
+@@ -16,6 +17,10 @@ namespace brave_wallet {
+ // Converts a uint256_t value into a blob value type
+ base::Value::BlobStorage RLPUint256ToBlob(uint256_t input);
+ 
++// Converts a number given as big-endian bytes into a blob value type. RLP
++// doesn't allow leading zero bytes in numbers, so they are dropped.
++base::Value::BlobStorage RLPUint256ToBlob(base::span<const uint8_t> input);
++
+ // Recursive Length Prefix (RLP) encoding of base::Values consisting of string,
+ // blob, or int data
+ // https://ethereum.org/en/developers/docs/data-structures-and-encoding/rlp/
+diff --git a/components/brave_wallet/browser/rlp_encode_unittest.cc b/components/brave_wallet/browser/rlp_encode_unittest.cc
+index 5f4af9c..4d11d9d 100644
+--- a/components/brave_wallet/browser/rlp_encode_unittest.cc
++++ b/components/brave_wallet/browser/rlp_encode_unittest.cc
+@@ -210,6 +210,16 @@ TEST(RLPEncodeTest, BigInt) {
+       "0xa0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
+ }
+ 
++TEST(RLPEncodeTest, Uint256BytesLeadingZeros) {
++  base::Value::BlobStorage input{0, 0, 255, 0};
++  auto v = RLPEncode(base::Value(RLPUint256ToBlob(input)));
++  ASSERT_EQ(ToHex(v), "0x82ff00");
++
++  input = {0, 0};
++  v = RLPEncode(base::Value(RLPUint256ToBlob(input)));
++  ASSERT_EQ(ToHex(v), "0x80");
++}
++
+ TEST(RLPEncodeTest, ByteString00) {
+   std::string bytestring = {0};
+   auto v = RLPEncode(base::Value(bytestring));

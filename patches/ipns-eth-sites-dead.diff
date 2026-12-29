@@ -1,0 +1,45 @@
+diff --git a/components/filecoin/rs/src/lib.rs b/components/filecoin/rs/src/lib.rs
+index 986f43c..edfc6d8 100644
+--- a/components/filecoin/rs/src/lib.rs
++++ b/components/filecoin/rs/src/lib.rs
+@@ -107,10 +107,16 @@ pub fn ensure_cidv1(cid_str: &str) -> Box<EnsureCidResult> {
+     Box::new(EnsureCidResult::from(ensure_cidv1_impl(cid_str)))
+ }
+ 
++const MAX_DNS_LABEL_LENGTH: usize = 63;
++
+ fn ensure_cidv1_impl(cid_str: &str) -> Result<String, Error> {
+     let cid = cid_str.parse::<cid::Cid>()?;
+ 
+     if cid.version() == cid::Version::V1 {
++        // Ed25519 IPNS keys only fit in a DNS label when encoded in base36.
++        if cid_str.len() > MAX_DNS_LABEL_LENGTH {
++            return Ok(cid.to_string_of_base(cid::multibase::Base::Base36Lower)?);
++        }
+         Ok(cid_str.to_string())
+     } else {
+         Ok(cid.into_v1()?.to_string())
+diff --git a/components/ipfs/ipfs_utils_unittest.cc b/components/ipfs/ipfs_utils_unittest.cc
+index 9ffe16e..1f206d2 100644
+--- a/components/ipfs/ipfs_utils_unittest.cc
++++ b/components/ipfs/ipfs_utils_unittest.cc
+@@ -241,6 +241,19 @@ TEST_F(IpfsUtilsUnitTest, TranslateIPFSURIIPNSSchemeSubdomain) {
+                  GetDefaultIPFSGateway().host(), "/"})));
+ }
+ 
++TEST_F(IpfsUtilsUnitTest, TranslateIPFSURIIPNSSchemeSubdomainEd25519Key) {
++  GURL url(
++      "ipns://"
++      "bafzaajaiaejcbjjm2v4ickobx55hbaimcrhganay52ucsfr43ceoyi4movgsg553");
++  GURL new_url;
++  ASSERT_TRUE(ipfs::TranslateIPFSURI(url, &new_url, true));
++  EXPECT_EQ(new_url,
++            GURL(base::StrCat(
++                {"https://k51qzi5uqu5dkaslrzzo8d4tkq91cdwuquxcdjc1bob2hsto5rmk0"
++                 "xy30cil6j.ipns.",
++                 GetDefaultIPFSGateway().host(), "/"})));
++}
++
+ TEST_F(IpfsUtilsUnitTest, TranslateIPFSURIIPFSSchemeWithPathSubdomain) {
+   GURL url(
+       "ipfs://bafybeiffndsajwhk3lwjewwdxqntmjm4b5wxaaanokonsggenkbw6slwk4"

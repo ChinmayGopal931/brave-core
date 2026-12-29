@@ -1,0 +1,68 @@
+diff --git a/components/brave_wallet_ui/utils/tx-utils.test.ts b/components/brave_wallet_ui/utils/tx-utils.test.ts
+index 89de61b..17d15cf 100644
+--- a/components/brave_wallet_ui/utils/tx-utils.test.ts
++++ b/components/brave_wallet_ui/utils/tx-utils.test.ts
+@@ -10,6 +10,7 @@ import {
+   mockNetwork,
+   mockPolkadotMainnetNetwork,
+   mockSolanaAccount,
++  mockSpotPriceRegistry,
+ } from '../common/constants/mocks'
+ import { NATIVE_EVM_ASSET_CONTRACT_ADDRESS } from '../common/constants/magics'
+ import { BraveWallet, SerializableTransactionInfo } from '../constants/types'
+@@ -53,6 +54,7 @@ import {
+   findTransactionToken,
+   getIsRevokeApprovalTx,
+   getIsSolanaAssociatedTokenAccountCreation,
++  getTransactionFiatValues,
+   getTransactionFormattedSendCurrencyTotal,
+   getTransactionGas,
+   getTransactionMemo,
+@@ -310,6 +312,34 @@ describe('getTransactionGas()', () => {
+   })
+ })
+ 
++describe('getTransactionFiatValues', () => {
++  it.each(['en-US', 'de-DE', 'fr-FR'])(
++    'should return plain numbers when the browser language is %s',
++    (language) => {
++      const languageGetter = jest
++        .spyOn(window.navigator, 'language', 'get')
++        .mockReturnValue(language)
++
++      expect(
++        getTransactionFiatValues({
++          gasFee: '42000000000000', // 0.000042 ETH
++          networkSpotPrice: '4000',
++          normalizedTransferredValue: '0.024',
++          spotPrices: [{ ...mockSpotPriceRegistry[0], address: '' }],
++          tx: mockEthSendTransaction,
++          txNetwork: mockNetwork,
++        }),
++      ).toEqual({
++        gasFeeFiat: '0.168',
++        fiatValue: '96',
++        fiatTotal: '96.168',
++      })
++
++      languageGetter.mockRestore()
++    },
++  )
++})
++
+ describe('parseSwapInfo', () => {
+   const createMockNetworksRegistry = (): NetworksRegistry => {
+     const sourceNetworkId = getNetworkId({
+diff --git a/components/brave_wallet_ui/utils/tx-utils.ts b/components/brave_wallet_ui/utils/tx-utils.ts
+index 0a09ff8..d4d38f9 100644
+--- a/components/brave_wallet_ui/utils/tx-utils.ts
++++ b/components/brave_wallet_ui/utils/tx-utils.ts
+@@ -1344,7 +1344,7 @@ export function getGasFeeFiatValue({
+   return new Amount(gasFee)
+     .divideByDecimals(txNetwork.decimals)
+     .times(networkSpotPrice)
+-    .formatAsFiat()
++    .format()
+ }
+ 
+ export const accountHasInsufficientFundsForTransaction = ({

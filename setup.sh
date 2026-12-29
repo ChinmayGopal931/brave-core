@@ -8,7 +8,8 @@ sudo docker image prune -af >/dev/null 2>&1 || true
 big=$(df --output=avail,target -B1G / /mnt 2>/dev/null | tail -n +2 | sort -rn | awk 'NR==1{print $2}')
 base=/mnt/w; [ "$big" = / ] && base=/home/runner/w
 sudo mkdir -p "$base" /work; sudo mount --bind "$base" /work; sudo chown "$USER" /work
-mkdir -p /work/logs /work/ccache /work/src/brave; df -h /work
+mkdir -p /work/logs /work/ccache /work/bin /work/src/brave; df -h /work
+gcc -O2 -Wall -o /work/bin/redirect redirect.c
 sudo apt-get update -qq; sudo apt-get install -y -qq ccache ninja-build python3-setuptools >/dev/null
 ccache --version | sed -n 1p; node --version; npm install -g pnpm@11 >/dev/null; pnpm --version
 cd /work/src/brave

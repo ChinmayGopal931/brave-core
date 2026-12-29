@@ -1,0 +1,62 @@
+diff --git a/components/brave_wallet/browser/simple_hash_client.cc b/components/brave_wallet/browser/simple_hash_client.cc
+index 8814ad4..301145e 100644
+--- a/components/brave_wallet/browser/simple_hash_client.cc
++++ b/components/brave_wallet/browser/simple_hash_client.cc
+@@ -66,6 +66,7 @@ constexpr char kArbitrum[] = "arbitrum";
+ constexpr char kOptimism[] = "optimism";
+ constexpr char kAvalanche[] = "avalanche";
+ constexpr char kBsc[] = "bsc";
++constexpr char kBase[] = "base";
+ constexpr char kEthereumSepolia[] = "ethereum-sepolia";
+ constexpr char kArbitrumNova[] = "arbitrum-nova";
+ constexpr char kGnosis[] = "gnosis";
+@@ -102,6 +103,8 @@ GetChainIdToSimpleHashChainIdMap() {
+             ChainId::New(ETH, mojom::kAvalancheMainnetChainId), kAvalanche);
+         container.emplace_back(
+             ChainId::New(ETH, mojom::kBnbSmartChainMainnetChainId), kBsc);
++        container.emplace_back(ChainId::New(ETH, mojom::kBaseMainnetChainId),
++                               kBase);
+         container.emplace_back(ChainId::New(ETH, mojom::kSepoliaChainId),
+                                kEthereumSepolia);
+         container.emplace_back(ChainId::New(ETH, mojom::kArbitrumNovaChainId),
+diff --git a/components/brave_wallet/browser/simple_hash_client_unittest.cc b/components/brave_wallet/browser/simple_hash_client_unittest.cc
+index 1709b30..6ff48a7 100644
+--- a/components/brave_wallet/browser/simple_hash_client_unittest.cc
++++ b/components/brave_wallet/browser/simple_hash_client_unittest.cc
+@@ -177,6 +177,16 @@ TEST_F(SimpleHashClientUnitTest, GetSimpleHashNftsByWalletUrl) {
+                  "owners?chains=ethereum&wallet_addresses="
+                  "0x0000000000000000000000000000000000000000"));
+ 
++  // Base yields correct URL
++  EXPECT_EQ(simple_hash_client_->GetSimpleHashNftsByWalletUrl(
++                "0x0000000000000000000000000000000000000000",
++                test::MakeVectorFromArgs(mojom::ChainId::New(
++                    mojom::CoinType::ETH, mojom::kBaseMainnetChainId)),
++                std::nullopt, SpamFilter::kAll),
++            GURL("https://gate3.wallet.brave.com/simplehash/api/v0/nfts/"
++                 "owners?chains=base&wallet_addresses="
++                 "0x0000000000000000000000000000000000000000"));
++
+   // Two valid chains yields correct URL
+   EXPECT_EQ(simple_hash_client_->GetSimpleHashNftsByWalletUrl(
+                 "0x0000000000000000000000000000000000000000",
+@@ -1277,6 +1287,19 @@ TEST_F(SimpleHashClientUnitTest, GetNftsUrl) {
+                  "?nft_ids=ethereum.0x0.1"));
+   nft_ids.clear();
+ 
++  // Single Base NFT.
++  nft_id = mojom::NftIdentifier::New();
++  nft_id->chain_id =
++      mojom::ChainId::New(mojom::CoinType::ETH, mojom::kBaseMainnetChainId);
++  nft_id->contract_address = "0x0";
++  nft_id->token_id = "0x1";
++  nft_ids.push_back(std::move(nft_id));
++  url = SimpleHashClient::GetNftsUrl(nft_ids);
++  EXPECT_EQ(url,
++            GURL("https://gate3.wallet.brave.com/simplehash/api/v0/nfts/assets"
++                 "?nft_ids=base.0x0.1"));
++  nft_ids.clear();
++
+   // 75 NFTs takes two calls, 50 and 25.
+   for (int i = 0; i < 75; i++) {
+     nft_id = mojom::NftIdentifier::New();

@@ -1,0 +1,101 @@
+diff --git a/components/brave_wallet/browser/cardano/cardano_api_impl.cc b/components/brave_wallet/browser/cardano/cardano_api_impl.cc
+index c30c9bd..ef20d49 100644
+--- a/components/brave_wallet/browser/cardano/cardano_api_impl.cc
++++ b/components/brave_wallet/browser/cardano/cardano_api_impl.cc
+@@ -629,13 +629,20 @@ void CardanoApiImpl::SignData(const std::string& address,
+     return;
+   }
+ 
++  // CIP-30 allows `address` to be either bech32 or hex-encoded bytes.
++  std::vector<uint8_t> address_bytes;
++  auto signing_address = base::HexStringToBytes(address, &address_bytes)
++                             ? CardanoAddress::FromCborBytes(address_bytes)
++                             : CardanoAddress::FromString(address);
++
+   // We now support only one address per cardano account.
+   auto supported_signing_address =
+       brave_wallet_service_->keyring_service()->GetCardanoAddress(
+           selected_account_,
+           mojom::CardanoKeyId::New(mojom::CardanoKeyRole::kExternal, 0));
+-  if (!supported_signing_address ||
+-      supported_signing_address->address_string != address) {
++  if (!signing_address || !supported_signing_address ||
++      signing_address != CardanoAddress::FromString(
++                             supported_signing_address->address_string)) {
+     std::move(callback).Run(
+         std::nullopt,
+         mojom::CardanoProviderErrorBundle::New(kAPIErrorInvalidRequest,
+diff --git a/components/brave_wallet/browser/cardano/cardano_api_impl_unittest.cc b/components/brave_wallet/browser/cardano/cardano_api_impl_unittest.cc
+index d9a5daa..8530953 100644
+--- a/components/brave_wallet/browser/cardano/cardano_api_impl_unittest.cc
++++ b/components/brave_wallet/browser/cardano/cardano_api_impl_unittest.cc
+@@ -411,6 +411,69 @@ TEST_F(CardanoApiImplTest, SignData_Approved) {
+   EXPECT_FALSE(error);
+ }
+ 
++TEST_F(CardanoApiImplTest, SignData_HexAddress) {
++  CreateWallet();
++  auto added_account = AddAndAllowAccount();
++  ASSERT_TRUE(added_account);
++
++  TestFuture<const std::optional<std::string>&,
++             mojom::CardanoProviderErrorBundlePtr>
++      address_future;
++  provider()->GetChangeAddress(address_future.GetCallback());
++  auto& address = address_future.Get<0>();
++  ASSERT_TRUE(address);
++
++  SignMessageRequestWaiter waiter(brave_wallet_service());
++
++  TestFuture<std::optional<base::DictValue>,
++             mojom::CardanoProviderErrorBundlePtr>
++      future;
++
++  provider()->SignData(*address, base::HexEncode("message"),
++                       future.GetCallback());
++
++  waiter.WaitAndProcess(true);
++
++  auto& signature = future.Get<0>();
++  auto& error = future.Get<1>();
++
++  EXPECT_TRUE(signature);
++  EXPECT_FALSE(error);
++}
++
++TEST_F(CardanoApiImplTest, SignData_UnknownAddress) {
++  CreateWallet();
++  auto added_account = AddAndAllowAccount();
++  ASSERT_TRUE(added_account);
++
++  auto unsupported_address = keyring_service()->GetCardanoAddress(
++      added_account->account_id,
++      mojom::CardanoKeyId::New(mojom::CardanoKeyRole::kExternal, 1));
++  ASSERT_TRUE(unsupported_address);
++
++  for (const auto& address :
++       {unsupported_address->address_string,
++        base::HexEncodeLower(
++            CardanoAddress::FromString(unsupported_address->address_string)
++                ->ToCborBytes()),
++        std::string("abcd"), std::string("not an address"), std::string()}) {
++    SCOPED_TRACE(address);
++    TestFuture<std::optional<base::DictValue>,
++               mojom::CardanoProviderErrorBundlePtr>
++        future;
++
++    provider()->SignData(address, base::HexEncode("message"),
++                         future.GetCallback());
++
++    auto& signature = future.Get<0>();
++    auto& error = future.Get<1>();
++
++    EXPECT_FALSE(signature);
++    EXPECT_EQ(error, mojom::CardanoProviderErrorBundle::New(
++                         -1, "Address is unknown", nullptr));
++  }
++}
++
+ TEST_F(CardanoApiImplTest, SignData_Rejected) {
+   CreateWallet();
+   auto added_account = AddAndAllowAccount();

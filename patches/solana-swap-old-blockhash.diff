@@ -1,0 +1,135 @@
+diff --git a/components/brave_wallet/browser/solana_tx_manager.cc b/components/brave_wallet/browser/solana_tx_manager.cc
+index f079942..359d221 100644
+--- a/components/brave_wallet/browser/solana_tx_manager.cc
++++ b/components/brave_wallet/browser/solana_tx_manager.cc
+@@ -853,6 +853,13 @@ void SolanaTxManager::MakeTxDataFromBase64EncodedTransaction(
+ 
+   transaction->set_tx_type(std::move(tx_type));
+ 
++  // The blockhash can expire before the user approves. Clear it to get a new
++  // one then, unless it's a nonce or someone else has to sign this message too.
++  if (transaction->message()->message_header().num_required_signatures == 1 &&
++      !transaction->message()->UsesDurableNonce()) {
++    transaction->message()->set_recent_blockhash("");
++  }
++
+   if (send_options) {
+     const auto& options = SolanaTransaction::SendOptions::FromMojomSendOptions(
+         std::move(send_options));
+diff --git a/components/brave_wallet/browser/solana_tx_manager_unittest.cc b/components/brave_wallet/browser/solana_tx_manager_unittest.cc
+index ded84e7..4a811f9 100644
+--- a/components/brave_wallet/browser/solana_tx_manager_unittest.cc
++++ b/components/brave_wallet/browser/solana_tx_manager_unittest.cc
+@@ -33,6 +33,7 @@
+ #include "brave/components/brave_wallet/browser/solana_block_tracker.h"
+ #include "brave/components/brave_wallet/browser/solana_instruction_data_decoder.h"
+ #include "brave/components/brave_wallet/browser/solana_keyring.h"
++#include "brave/components/brave_wallet/browser/solana_message.h"
+ #include "brave/components/brave_wallet/browser/solana_test_utils.h"
+ #include "brave/components/brave_wallet/browser/solana_transaction.h"
+ #include "brave/components/brave_wallet/browser/solana_tx_meta.h"
+@@ -616,7 +617,8 @@ class SolanaTxManagerUnitTest : public testing::Test {
+       mojom::SolanaSendTransactionOptionsPtr send_options,
+       mojom::SolanaTxDataPtr expected_tx_data,
+       mojom::SolanaProviderError expected_error,
+-      const std::string& expected_err_message) {
++      const std::string& expected_err_message,
++      mojom::SolanaTxDataPtr* tx_data_out = nullptr) {
+     base::test::TestFuture<mojom::SolanaTxDataPtr, mojom::SolanaProviderError,
+                            const std::string&>
+         future;
+@@ -624,7 +626,11 @@ class SolanaTxManagerUnitTest : public testing::Test {
+         encoded_transaction, tx_type, std::move(send_options),
+         future.GetCallback());
+     auto [tx_data, error, err_message] = future.Take();
+-    EXPECT_EQ(expected_tx_data, tx_data);
++    if (tx_data_out) {
++      *tx_data_out = std::move(tx_data);
++    } else {
++      EXPECT_EQ(expected_tx_data, tx_data);
++    }
+     EXPECT_EQ(expected_error, error);
+     EXPECT_EQ(expected_err_message, err_message);
+   }
+@@ -1401,8 +1407,6 @@ TEST_F(SolanaTxManagerUnitTest, MakeTxDataFromBase64EncodedTransaction) {
+       "BrG44HdsEhzapvs8bEqzvkq4egwevS3fRE6ze2ENo6S8";
+   const std::string& to_account =
+       "JDqrvDz8d8tFCADashbUKQDKfJZFobNy13ugN65t1wvV";
+-  const std::string& recent_blockhash =
+-      "9sHcv6xwn9YkB8nxTUGKDwPwNnmqVp5oAXxU8Fdkm4J6";
+   const std::vector<uint8_t> data = {2, 0, 0, 0, 128, 150, 152, 0, 0, 0, 0, 0};
+   auto solana_account_meta1 =
+       mojom::SolanaAccountMeta::New(from_account, nullptr, true, true);
+@@ -1437,9 +1441,8 @@ TEST_F(SolanaTxManagerUnitTest, MakeTxDataFromBase64EncodedTransaction) {
+   auto send_options =
+       SolanaTransaction::SendOptions(std::nullopt, std::nullopt, true);
+   auto tx_data = mojom::SolanaTxData::New(
+-      recent_blockhash, 0, from_account, "", "", 0, 0,
+-      mojom::TransactionType::SolanaSwap, std::move(instructions),
+-      mojom::SolanaMessageVersion::kLegacy,
++      "", 0, from_account, "", "", 0, 0, mojom::TransactionType::SolanaSwap,
++      std::move(instructions), mojom::SolanaMessageVersion::kLegacy,
+       mojom::SolanaMessageHeader::New(1, 0, 1),
+       std::vector<std::string>(
+           {from_account, to_account, mojom::kSolanaSystemProgramId}),
+@@ -1469,6 +1472,60 @@ TEST_F(SolanaTxManagerUnitTest, MakeTxDataFromBase64EncodedTransaction) {
+       l10n_util::GetStringUTF8(IDS_WALLET_INTERNAL_ERROR));
+ }
+ 
++TEST_F(SolanaTxManagerUnitTest,
++       MakeTxDataFromBase64EncodedTransaction_KeepBlockhash) {
++  // Transaction uses durable nonce.
++  auto message = SolanaMessage::CreateLegacyMessage(
++      kRecentBlockhash, 0, kFromAccount, {GetAdvanceNonceAccountInstruction()});
++  ASSERT_TRUE(message);
++  mojom::SolanaTxDataPtr tx_data;
++  TestMakeTxDataFromBase64EncodedTransaction(
++      SolanaTransaction(std::move(*message)).GetUnsignedTransaction(),
++      mojom::TransactionType::SolanaSwap, nullptr, nullptr,
++      mojom::SolanaProviderError::kSuccess, "", &tx_data);
++  ASSERT_TRUE(tx_data);
++  EXPECT_EQ(tx_data->recent_blockhash, kRecentBlockhash);
++
++  // Transaction needs another signer.
++  message = SolanaMessage::CreateLegacyMessage(
++      kRecentBlockhash, 0, kTestAccount,
++      {GetTestLegacyMessage().instructions()[0]});
++  ASSERT_TRUE(message);
++  TestMakeTxDataFromBase64EncodedTransaction(
++      SolanaTransaction(std::move(*message)).GetUnsignedTransaction(),
++      mojom::TransactionType::SolanaSwap, nullptr, nullptr,
++      mojom::SolanaProviderError::kSuccess, "", &tx_data);
++  ASSERT_TRUE(tx_data);
++  EXPECT_EQ(tx_data->recent_blockhash, kRecentBlockhash);
++}
++
++TEST_F(SolanaTxManagerUnitTest, ApproveTransaction_SwapWithOldBlockhash) {
++  auto tx_data = GetSystemProgramTransferTxData(sol_account(), to_account());
++  ASSERT_TRUE(tx_data);
++  tx_data->recent_blockhash = latest_blockhash1_;
++  auto tx = SolanaTransaction::FromSolanaTxData(std::move(tx_data));
++  ASSERT_TRUE(tx);
++  mojom::SolanaTxDataPtr swap_tx_data;
++  TestMakeTxDataFromBase64EncodedTransaction(
++      tx->GetUnsignedTransaction(), mojom::TransactionType::SolanaSwap, nullptr,
++      nullptr, mojom::SolanaProviderError::kSuccess, "", &swap_tx_data);
++  ASSERT_TRUE(swap_tx_data);
++
++  SetInterceptor(latest_blockhash2_, last_valid_block_height2_, tx_hash1_,
++                 kMockGetFeeForMessageResponse, false,
++                 last_valid_block_height2_);
++  std::string meta_id;
++  AddUnapprovedTransaction(mojom::kSolanaMainnet, std::move(swap_tx_data),
++                           sol_account(), &meta_id);
++  ASSERT_NO_FATAL_FAILURE(ApproveTransactionAndWaitForStatusCheck(meta_id));
++
++  auto tx_meta = solana_tx_manager()->GetTxForTesting(meta_id);
++  ASSERT_TRUE(tx_meta);
++  EXPECT_EQ(tx_meta->tx()->message()->recent_blockhash(), latest_blockhash2_);
++  EXPECT_EQ(tx_meta->tx()->message()->last_valid_block_height(),
++            last_valid_block_height2_);
++}
++
+ TEST_F(SolanaTxManagerUnitTest, DropTxWithInvalidBlockhash) {
+   const auto& from = sol_account();
+   const std::string to = "JDqrvDz8d8tFCADashbUKQDKfJZFobNy13ugN65t1wvV";

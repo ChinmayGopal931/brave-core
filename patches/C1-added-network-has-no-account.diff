@@ -1,0 +1,64 @@
+diff --git a/components/brave_wallet/common/value_conversion_utils.cc b/components/brave_wallet/common/value_conversion_utils.cc
+index 27f0e0f..b8615c1 100644
+--- a/components/brave_wallet/common/value_conversion_utils.cc
++++ b/components/brave_wallet/common/value_conversion_utils.cc
+@@ -171,6 +171,11 @@ mojom::NetworkInfoPtr ValueToNetworkInfo(const base::Value& value) {
+         GetSupportedKeyringsForKnownNetwork(chain.coin, chain.chain_id);
+   }
+ 
++  // Some networks are saved with an empty list, which no account matches.
++  if (chain.coin == mojom::CoinType::ETH && chain.supported_keyrings.empty()) {
++    chain.supported_keyrings = {mojom::KeyringId::kDefault};
++  }
++
+   return chain.Clone();
+ }
+ 
+@@ -182,6 +187,7 @@ mojom::NetworkInfoPtr ParseEip3085Payload(const base::Value& value) {
+   }
+ 
+   chain.coin = mojom::CoinType::ETH;
++  chain.supported_keyrings = {mojom::KeyringId::kDefault};
+ 
+   // A chain ID of 0 makes legacy transactions unprotected (no EIP-155 replay
+   // protection), so it must never be accepted.
+diff --git a/components/brave_wallet/common/value_conversion_utils_unittest.cc b/components/brave_wallet/common/value_conversion_utils_unittest.cc
+index a87989d..85fff3e 100644
+--- a/components/brave_wallet/common/value_conversion_utils_unittest.cc
++++ b/components/brave_wallet/common/value_conversion_utils_unittest.cc
+@@ -104,6 +104,8 @@ TEST(ValueConversionUtilsUnitTest, ParseEip3085Payload) {
+                    "https://xdaichain.com/fake/example/url/xdai.png"}));
+ 
+     EXPECT_EQ(chain->coin, mojom::CoinType::ETH);
++    EXPECT_THAT(chain->supported_keyrings,
++                ElementsAreArray({mojom::KeyringId::kDefault}));
+   }
+   {
+     mojom::NetworkInfoPtr chain = ParseEip3085Payload(base::test::ParseJson(R"({
+@@ -119,6 +121,8 @@ TEST(ValueConversionUtilsUnitTest, ParseEip3085Payload) {
+     ASSERT_TRUE(chain->symbol_name.empty());
+     ASSERT_TRUE(chain->symbol.empty());
+     ASSERT_EQ(chain->coin, mojom::CoinType::ETH);
++    EXPECT_THAT(chain->supported_keyrings,
++                ElementsAreArray({mojom::KeyringId::kDefault}));
+     EXPECT_EQ(chain->decimals, 0);
+   }
+ 
+@@ -309,6 +313,17 @@ TEST(ValueConversionUtilsUnitTest,
+                   mojom::CoinType::BTC, mojom::kBitcoinMainnet)));
+ }
+ 
++TEST(ValueConversionUtilsUnitTest,
++     ValueToNetworkInfoTest_EmptySupportedKeyrings) {
++  auto value = base::test::ParseJson(kNetworkDataValue);
++  value.GetDict().Set("supportedKeyrings", base::ListValue());
++
++  mojom::NetworkInfoPtr chain = ValueToNetworkInfo(value);
++  ASSERT_TRUE(chain);
++  EXPECT_THAT(chain->supported_keyrings,
++              ElementsAreArray({mojom::KeyringId::kDefault}));
++}
++
+ TEST(ValueConversionUtilsUnitTest, NetworkInfoToValueTest) {
+   mojom::NetworkInfo chain = GetTestNetworkInfo1();
+   base::DictValue value = NetworkInfoToValue(chain);

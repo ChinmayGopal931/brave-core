@@ -5,40 +5,9 @@ on:
     paths: [.github/workflows/**]
 permissions:
   contents: read
+  actions: read
 jobs:
-  compile:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 355
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ci-wallet-tests
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 26
-      - name: Get the code
-        run: ./setup.sh
-      - name: Write the build files
-        run: ./gen.sh
-      - name: Compile
-        run: ./shard.sh ${{ matrix.part }} 18 260
-      - name: Pack the compiled files
-        if: always()
-        run: tar -C /work -cf /work/cache-${{ matrix.part }}.tar ccache logs && ls -la /work/*.tar
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: cache-${{ matrix.part }}
-          path: /work/cache-${{ matrix.part }}.tar
-          compression-level: 0
-          retention-days: 14
-  test:
-    needs: compile
-    if: ${{ !cancelled() }}
+  tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 358
     steps:
@@ -50,16 +19,31 @@ jobs:
           node-version: 26
       - name: Get the code
         run: ./setup.sh
-      - uses: actions/download-artifact@v4
+      - name: Get the files compiled in the first run
+        uses: actions/download-artifact@v4
         with:
           pattern: cache-*
           path: /work/parts
+          run-id: 52570941814
+          github-token: ${{ github.token }}
       - name: Unpack the compiled files
         run: ./unpack.sh
       - name: Write the build files
         run: ./gen.sh
       - name: Build the tests
-        run: ./link.sh 260 brave_components_unittests
+        run: ./link.sh 270 brave_components_unittests
+      - name: Keep the newly compiled files
+        if: always()
+        run: ./save-new.sh fill-tests
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fill-tests
+          path: /work/fill-tests.tar
+          compression-level: 1
+          retention-days: 14
+      - name: Get the newest scripts
+        run: git pull -q --ff-only || true
       - name: Run the tests
         run: ./run.sh
       - uses: actions/upload-artifact@v4
@@ -68,8 +52,47 @@ jobs:
           name: test-logs
           path: /work/logs
           retention-days: 14
+  fill:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ci-wallet-tests
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - name: Get the code
+        run: ./setup.sh
+      - name: Get the files compiled in the first run
+        uses: actions/download-artifact@v4
+        with:
+          pattern: cache-*
+          path: /work/parts
+          run-id: 52570941814
+          github-token: ${{ github.token }}
+      - name: Unpack the compiled files
+        run: ./unpack.sh
+      - name: Write the build files
+        run: ./gen.sh
+      - name: Compile what is missing
+        run: ./fill.sh ${{ matrix.part }} 17 200
+      - name: Keep the newly compiled files
+        if: always()
+        run: ./save-new.sh fill-${{ matrix.part }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fill-${{ matrix.part }}
+          path: /work/fill-${{ matrix.part }}.tar
+          compression-level: 1
+          retention-days: 14
   browser:
-    needs: compile
+    needs: fill
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 358
@@ -82,18 +105,28 @@ jobs:
           node-version: 26
       - name: Get the code
         run: ./setup.sh
-      - uses: actions/download-artifact@v4
+      - name: Get the files compiled in the first run
+        uses: actions/download-artifact@v4
         with:
           pattern: cache-*
+          path: /work/parts
+          run-id: 52570941814
+          github-token: ${{ github.token }}
+      - name: Get the files compiled in this run
+        uses: actions/download-artifact@v4
+        with:
+          pattern: fill-*
           path: /work/parts
       - name: Unpack the compiled files
         run: ./unpack.sh
       - name: Write the build files
         run: ./gen.sh
       - name: Build the browser
-        run: ./link.sh 270 brave
+        run: ./link.sh 300 brave
+      - name: Get the newest scripts
+        run: git pull -q --ff-only || true
       - name: Pack the browser
-        run: ./pack.sh
+        run: ./pack.sh brave-with-fix
       - uses: actions/upload-artifact@v4
         with:
           name: brave-with-fix
@@ -109,4 +142,104 @@ jobs:
           path: |
             /work/logs
             /work/shots
+          retention-days: 14
+  more-tests:
+    needs: fill
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 358
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ci-wallet-tests
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - name: Get the code
+        run: ./setup.sh
+      - name: Get the files compiled in the first run
+        uses: actions/download-artifact@v4
+        with:
+          pattern: cache-*
+          path: /work/parts
+          run-id: 52570941814
+          github-token: ${{ github.token }}
+      - name: Get the files compiled in this run
+        uses: actions/download-artifact@v4
+        with:
+          pattern: fill-*
+          path: /work/parts
+      - name: Unpack the compiled files
+        run: ./unpack.sh
+      - name: Write the build files
+        run: ./gen.sh
+      - name: Build the tests without the other fixes
+        run: ./stage.sh tests && ./link.sh 180 brave_components_unittests
+      - name: Get the newest scripts
+        run: git pull -q --ff-only || true
+      - name: The new tests must fail without the fixes
+        continue-on-error: true
+        run: ./new-tests.sh fail
+      - name: Build with the fixes
+        run: ./stage.sh all && ./link.sh 90 brave_components_unittests
+      - name: Get the newest scripts
+        run: git pull -q --ff-only || true
+      - name: The new tests must pass with the fixes
+        run: ./new-tests.sh pass
+      - name: Brave's own checks
+        if: always()
+        run: ./checks.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: more-test-logs
+          path: /work/logs
+          retention-days: 14
+  more-browser:
+    needs: fill
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 358
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ci-wallet-tests
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - name: Get the code
+        run: ./setup.sh
+      - name: Get the files compiled in the first run
+        uses: actions/download-artifact@v4
+        with:
+          pattern: cache-*
+          path: /work/parts
+          run-id: 52570941814
+          github-token: ${{ github.token }}
+      - name: Get the files compiled in this run
+        uses: actions/download-artifact@v4
+        with:
+          pattern: fill-*
+          path: /work/parts
+      - name: Unpack the compiled files
+        run: ./unpack.sh
+      - name: Write the build files
+        run: ./gen.sh
+      - name: Build the browser with all fixes
+        run: ./stage.sh all && ./link.sh 320 brave
+      - name: Get the newest scripts
+        run: git pull -q --ff-only || true
+      - name: Pack the browser
+        run: ./pack.sh brave-with-all-fixes
+      - uses: actions/upload-artifact@v4
+        with:
+          name: brave-with-all-fixes
+          path: /work/brave-with-all-fixes.tar.zst
+          compression-level: 0
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: more-browser-logs
+          path: /work/logs
           retention-days: 14

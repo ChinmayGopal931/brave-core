@@ -1,0 +1,186 @@
+diff --git a/components/brave_wallet/browser/bip39.cc b/components/brave_wallet/browser/bip39.cc
+index 54a5279..e221451 100644
+--- a/components/brave_wallet/browser/bip39.cc
++++ b/components/brave_wallet/browser/bip39.cc
+@@ -7,6 +7,8 @@
+ 
+ #include "base/containers/span.h"
+ #include "base/strings/strcat.h"
++#include "base/strings/string_util.h"
++#include "base/strings/utf_string_conversions.h"
+ #include "brave/third_party/bip39wally-core-native/include/wally_bip39.h"
+ #include "crypto/kdf.h"
+ #include "crypto/process_bound_string.h"
+@@ -93,6 +95,12 @@ bool IsValidMnemonic(std::string_view mnemonic) {
+   return true;
+ }
+ 
++std::string NormalizeMnemonic(std::string_view mnemonic) {
++  return base::ToLowerASCII(base::UTF16ToUTF8(
++      base::CollapseWhitespace(base::UTF8ToUTF16(mnemonic),
++                               /*trim_sequences_with_line_breaks=*/false)));
++}
++
+ // The polkadot-sdk derives seeds from mnemonics in a way divergent from
+ // normal BIP-39 routines. Instead, it hashes the derived entropy instead of
+ // the mnemonic so we need a special routine just for Polkadot:
+diff --git a/components/brave_wallet/browser/bip39.h b/components/brave_wallet/browser/bip39.h
+index f443651..8fef9cf 100644
+--- a/components/brave_wallet/browser/bip39.h
++++ b/components/brave_wallet/browser/bip39.h
+@@ -46,6 +46,10 @@ std::optional<std::array<uint8_t, kSeedSize>> MnemonicToEntropyToSeed(
+ 
+ bool IsValidMnemonic(std::string_view mnemonic);
+ 
++// Puts a mnemonic typed or pasted by the user into the exact form its seed is
++// made from: lower case words with a single space between them.
++std::string NormalizeMnemonic(std::string_view mnemonic);
++
+ }  // namespace brave_wallet::bip39
+ 
+ #endif  // BRAVE_COMPONENTS_BRAVE_WALLET_BROWSER_BIP39_H_
+diff --git a/components/brave_wallet/browser/bip39_unittest.cc b/components/brave_wallet/browser/bip39_unittest.cc
+index 2c39d0d..45b272d 100644
+--- a/components/brave_wallet/browser/bip39_unittest.cc
++++ b/components/brave_wallet/browser/bip39_unittest.cc
+@@ -217,4 +217,22 @@ TEST(BraveWalletUtilsUnitTest, IsValidMnemonic) {
+   EXPECT_FALSE(IsValidMnemonic(""));
+ }
+ 
++TEST(BraveWalletUtilsUnitTest, NormalizeMnemonic) {
++  EXPECT_EQ(NormalizeMnemonic(kMnemonicDripCaution), kMnemonicDripCaution);
++  EXPECT_EQ(NormalizeMnemonic(kMnemonicGalleryEqual), kMnemonicGalleryEqual);
++
++  EXPECT_EQ(NormalizeMnemonic("Drip CAUTION abandon"), "drip caution abandon");
++  EXPECT_EQ(NormalizeMnemonic("  drip caution  abandon "),
++            "drip caution abandon");
++  EXPECT_EQ(NormalizeMnemonic("drip\tcaution\r\nabandon\n"),
++            "drip caution abandon");
++  // No-break space and ideographic space.
++  EXPECT_EQ(NormalizeMnemonic("drip\u00A0caution\u3000abandon"),
++            "drip caution abandon");
++
++  EXPECT_EQ(NormalizeMnemonic("drip, caution"), "drip, caution");
++  EXPECT_EQ(NormalizeMnemonic(" \n"), "");
++  EXPECT_EQ(NormalizeMnemonic(""), "");
++}
++
+ }  // namespace brave_wallet::bip39
+diff --git a/components/brave_wallet/browser/keyring_service.cc b/components/brave_wallet/browser/keyring_service.cc
+index dfb5b6d..517aee4 100644
+--- a/components/brave_wallet/browser/keyring_service.cc
++++ b/components/brave_wallet/browser/keyring_service.cc
+@@ -1707,22 +1707,24 @@ bool KeyringService::RestoreWalletSync(const std::string& mnemonic,
+                                        bool is_legacy_eth_seed_format) {
+   MaybeRunPasswordMigrations(profile_prefs_, password);
+ 
+-  if (CanResumeWallet(mnemonic, password, is_legacy_eth_seed_format)) {
++  const auto normalized_mnemonic = bip39::NormalizeMnemonic(mnemonic);
++  if (CanResumeWallet(normalized_mnemonic, password,
++                      is_legacy_eth_seed_format)) {
+     UnlockSync(password);
+     return true;
+   }
+ 
+   Reset(false);
+-  return CreateWalletInternal(mnemonic, password, is_legacy_eth_seed_format,
+-                              true);
++  return CreateWalletInternal(normalized_mnemonic, password,
++                              is_legacy_eth_seed_format, true);
+ }
+ 
+ void KeyringService::VerifyMnemonicForRecovery(
+     const std::string& mnemonic,
+     bool is_legacy_eth_seed_format,
+     VerifyMnemonicForRecoveryCallback callback) {
+-  std::move(callback).Run(
+-      VerifyMnemonicForRecoverySync(mnemonic, is_legacy_eth_seed_format));
++  std::move(callback).Run(VerifyMnemonicForRecoverySync(
++      bip39::NormalizeMnemonic(mnemonic), is_legacy_eth_seed_format));
+ }
+ 
+ void KeyringService::RecoverWallet(const std::string& mnemonic,
+@@ -1730,9 +1732,9 @@ void KeyringService::RecoverWallet(const std::string& mnemonic,
+                                    bool is_legacy_eth_seed_format,
+                                    bool allow_imported_account_removal,
+                                    RecoverWalletCallback callback) {
+-  std::move(callback).Run(RecoverWalletSync(mnemonic, new_password,
+-                                            is_legacy_eth_seed_format,
+-                                            allow_imported_account_removal));
++  std::move(callback).Run(RecoverWalletSync(
++      bip39::NormalizeMnemonic(mnemonic), new_password,
++      is_legacy_eth_seed_format, allow_imported_account_removal));
+ }
+ 
+ std::optional<std::string> KeyringService::GetDefaultEthAccountFromSeed(
+diff --git a/components/brave_wallet/browser/keyring_service_unittest.cc b/components/brave_wallet/browser/keyring_service_unittest.cc
+index 190f650..0e61cc9 100644
+--- a/components/brave_wallet/browser/keyring_service_unittest.cc
++++ b/components/brave_wallet/browser/keyring_service_unittest.cc
+@@ -23,6 +23,7 @@
+ #include "base/strings/strcat.h"
+ #include "base/strings/string_number_conversions.h"
+ #include "base/strings/string_split.h"
++#include "base/strings/string_util.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/test/bind.h"
+ #include "base/test/metrics/histogram_tester.h"
+@@ -1160,6 +1161,35 @@ TEST_F(KeyringServiceUnitTest, CreateAndRestoreWallet) {
+   observer.WaitAndVerify();
+ }
+ 
++TEST_F(KeyringServiceUnitTest, RestoreWalletNormalizesMnemonic) {
++  const std::string typed_mnemonic =
++      base::StrCat({" ", base::ToUpperASCII(kMnemonicGalleryEqual), "\n"});
++  KeyringService service(json_rpc_service(), GetPrefs(), GetLocalState());
++
++  for (bool is_legacy_eth_seed_format : {false, true}) {
++    SCOPED_TRACE(is_legacy_eth_seed_format);
++    service.Reset();
++    ASSERT_TRUE(RestoreWallet(&service, kMnemonicGalleryEqual, "brave",
++                              is_legacy_eth_seed_format));
++    auto accounts = service.GetAllAccountsSync();
++
++    service.Reset();
++    ASSERT_TRUE(RestoreWallet(&service, typed_mnemonic, "brave",
++                              is_legacy_eth_seed_format));
++    EXPECT_EQ(service.GetAllAccountsSync(), accounts);
++    EXPECT_EQ(GetWalletMnemonic("brave", &service), kMnemonicGalleryEqual);
++
++    // Restoring again with the same password keeps the existing accounts.
++    auto second_account = AddAccount(&service, mojom::CoinType::ETH,
++                                     mojom::KeyringId::kDefault, "Second");
++    ASSERT_TRUE(second_account);
++    ASSERT_TRUE(RestoreWallet(&service, typed_mnemonic, "brave",
++                              is_legacy_eth_seed_format));
++    EXPECT_TRUE(std::ranges::contains(service.GetAllAccountsSync()->accounts,
++                                      second_account));
++  }
++}
++
+ TEST_F(KeyringServiceUnitTest, VerifyMnemonicForRecovery) {
+   KeyringService service(json_rpc_service(), GetPrefs(), GetLocalState());
+ 
+@@ -1311,6 +1341,22 @@ TEST_F(KeyringServiceUnitTest,
+   EXPECT_TRUE(ValidatePassword(&service, "old password"));
+ }
+ 
++TEST_F(KeyringServiceUnitTest, RecoverWalletNormalizesMnemonic) {
++  const std::string typed_mnemonic =
++      base::StrCat({" ", base::ToUpperASCII(kMnemonicDivideCruise), "\n"});
++  KeyringService service(json_rpc_service(), GetPrefs(), GetLocalState());
++  ASSERT_TRUE(
++      RestoreWallet(&service, kMnemonicDivideCruise, "old password", false));
++  service.Lock();
++
++  EXPECT_EQ(VerifyMnemonicForRecovery(&service, typed_mnemonic, false),
++            mojom::RecoverWalletResult::kSuccess);
++  EXPECT_EQ(
++      RecoverWallet(&service, typed_mnemonic, "new password", false, false),
++      mojom::RecoverWalletResult::kSuccess);
++  EXPECT_EQ(GetWalletMnemonic("new password", &service), kMnemonicDivideCruise);
++}
++
+ TEST_F(KeyringServiceUnitTest, RecoverWalletRequiresLockedExistingWallet) {
+   KeyringService service(json_rpc_service(), GetPrefs(), GetLocalState());
+   EXPECT_EQ(RecoverWallet(&service, kMnemonicDivideCruise, "new password",

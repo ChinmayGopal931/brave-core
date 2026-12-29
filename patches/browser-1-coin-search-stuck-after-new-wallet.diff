@@ -1,0 +1,150 @@
+diff --git a/components/brave_wallet/browser/asset_discovery_manager.cc b/components/brave_wallet/browser/asset_discovery_manager.cc
+index 7fa9905..bd5d360 100644
+--- a/components/brave_wallet/browser/asset_discovery_manager.cc
++++ b/components/brave_wallet/browser/asset_discovery_manager.cc
+@@ -7,6 +7,7 @@
+ 
+ #include <algorithm>
+ 
++#include "base/check.h"
+ #include "base/check_is_test.h"
+ #include "brave/components/brave_wallet/browser/brave_wallet_constants.h"
+ #include "brave/components/brave_wallet/browser/brave_wallet_service.h"
+@@ -165,17 +166,17 @@ void AssetDiscoveryManager::AddTask(std::vector<mojom::AccountIdPtr> accounts) {
+       *api_request_helper_, *simple_hash_client_, *wallet_service_,
+       *json_rpc_service_, prefs_);
+   auto callback = base::BindOnce(&AssetDiscoveryManager::FinishTask,
+-                                 weak_ptr_factory_.GetWeakPtr());
++                                 weak_ptr_factory_.GetWeakPtr(), task.get());
+   auto* task_ptr = task.get();
+-  queue_.push(std::move(task));
++  queue_.insert(std::move(task));
+ 
+   task_ptr->ScheduleTask(
+       std::move(accounts), std::move(fungible_supported_chains),
+       std::move(non_fungible_supported_chains), std::move(callback));
+ }
+ 
+-void AssetDiscoveryManager::FinishTask() {
+-  queue_.pop();
++void AssetDiscoveryManager::FinishTask(AssetDiscoveryTask* task) {
++  CHECK(queue_.erase(task));
+ }
+ 
+ void AssetDiscoveryManager::AccountsAdded(
+diff --git a/components/brave_wallet/browser/asset_discovery_manager.h b/components/brave_wallet/browser/asset_discovery_manager.h
+index a7566e4..4833c5d 100644
+--- a/components/brave_wallet/browser/asset_discovery_manager.h
++++ b/components/brave_wallet/browser/asset_discovery_manager.h
+@@ -7,7 +7,6 @@
+ #define BRAVE_COMPONENTS_BRAVE_WALLET_BROWSER_ASSET_DISCOVERY_MANAGER_H_
+ 
+ #include <memory>
+-#include <queue>
+ #include <utility>
+ #include <vector>
+ 
+@@ -20,6 +19,7 @@
+ #include "brave/components/brave_wallet/browser/simple_hash_client.h"
+ #include "brave/components/brave_wallet/common/brave_wallet.mojom.h"
+ #include "mojo/public/cpp/bindings/receiver.h"
++#include "third_party/abseil-cpp/absl/container/flat_hash_set.h"
+ 
+ class PrefService;
+ 
+@@ -57,7 +57,7 @@ class AssetDiscoveryManager : public KeyringServiceObserverBase {
+       bool bypass_rate_limit);
+ 
+   void SetQueueForTesting(
+-      std::queue<std::unique_ptr<AssetDiscoveryTask>> queue) {
++      absl::flat_hash_set<std::unique_ptr<AssetDiscoveryTask>> queue) {
+     queue_ = std::move(queue);
+   }
+ 
+@@ -78,10 +78,10 @@ class AssetDiscoveryManager : public KeyringServiceObserverBase {
+   std::vector<mojom::ChainIdPtr> GetNonFungibleSupportedChains();
+ 
+   void AddTask(std::vector<mojom::AccountIdPtr> accounts);
+-  void FinishTask();
++  void FinishTask(AssetDiscoveryTask* task);
+ 
+   std::unique_ptr<APIRequestHelper> api_request_helper_;
+-  std::queue<std::unique_ptr<AssetDiscoveryTask>> queue_;
++  absl::flat_hash_set<std::unique_ptr<AssetDiscoveryTask>> queue_;
+   raw_ref<BraveWalletService> wallet_service_;
+   raw_ref<JsonRpcService> json_rpc_service_;
+   raw_ref<KeyringService> keyring_service_;
+diff --git a/components/brave_wallet/browser/asset_discovery_manager_unittest.cc b/components/brave_wallet/browser/asset_discovery_manager_unittest.cc
+index 2c37403..355f069 100644
+--- a/components/brave_wallet/browser/asset_discovery_manager_unittest.cc
++++ b/components/brave_wallet/browser/asset_discovery_manager_unittest.cc
+@@ -7,7 +7,6 @@
+ 
+ #include <algorithm>
+ #include <memory>
+-#include <queue>
+ #include <string>
+ #include <utility>
+ #include <vector>
+@@ -28,6 +27,7 @@
+ #include "brave/components/brave_wallet/browser/pref_names.h"
+ #include "brave/components/brave_wallet/browser/test_utils.h"
+ #include "brave/components/brave_wallet/browser/tx_service.h"
++#include "brave/components/brave_wallet/common/common_utils.h"
+ #include "brave/components/brave_wallet/common/test_utils.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/prefs/scoped_user_pref_update.h"
+@@ -35,10 +35,12 @@
+ #include "components/sync_preferences/testing_pref_service_syncable.h"
+ #include "mojo/public/cpp/bindings/pending_remote.h"
+ #include "mojo/public/cpp/bindings/receiver.h"
++#include "net/http/http_status_code.h"
+ #include "net/traffic_annotation/network_traffic_annotation_test_helper.h"
+ #include "services/network/public/cpp/weak_wrapper_shared_url_loader_factory.h"
+ #include "services/network/test/test_url_loader_factory.h"
+ #include "testing/gtest/include/gtest/gtest.h"
++#include "third_party/abseil-cpp/absl/container/flat_hash_set.h"
+ 
+ namespace brave_wallet {
+ 
+@@ -276,8 +278,8 @@ TEST_F(AssetDiscoveryManagerUnitTest, DiscoverAssetsOnAllSupportedChains) {
+   // OnDiscoverAssetsCompleted both fire if accounts_added is set.
+   task_environment_.FastForwardBy(
+       base::Minutes(kAssetDiscoveryMinutesPerRequest));
+-  std::queue<std::unique_ptr<AssetDiscoveryTask>> tasks;
+-  tasks.push(std::make_unique<AssetDiscoveryTask>(
++  absl::flat_hash_set<std::unique_ptr<AssetDiscoveryTask>> tasks;
++  tasks.insert(std::make_unique<AssetDiscoveryTask>(
+       *api_request_helper_, *simple_hash_client_, *wallet_service_,
+       *json_rpc_service_, GetPrefs()));
+   asset_discovery_manager_->SetQueueForTesting(std::move(tasks));
+@@ -288,6 +290,29 @@ TEST_F(AssetDiscoveryManagerUnitTest, DiscoverAssetsOnAllSupportedChains) {
+   TestDiscoverAssetsOnAllSupportedChains({}, false, false, {}, 1);
+ }
+ 
++TEST_F(AssetDiscoveryManagerUnitTest, TasksFinishOutOfOrder) {
++  std::vector<mojom::AccountIdPtr> accounts;
++  accounts.push_back(
++      MakeAccountId(mojom::CoinType::SOL, mojom::KeyringId::kSolana,
++                    mojom::AccountKind::kDerived,
++                    "4fzcQKyGFuk55uJaBZtvTHh42RBxbrZMuXzsGQvBJbwF"));
++  asset_discovery_manager_->DiscoverAssetsOnAllSupportedChains(
++      std::move(accounts), true);
++
++  // The first task waits for a response, so the second one finishes first.
++  TestDiscoverAssetsOnAllSupportedChains({}, true, true, {}, 1);
++
++  // The first task still finishes when the response comes.
++  url_loader_factory_.AddResponse(
++      GetNetwork(mojom::kSolanaMainnet, mojom::CoinType::SOL).spec(), "",
++      net::HTTP_REQUEST_TIMEOUT);
++  wallet_service_observer_->WaitForOnDiscoverAssetsCompleted({});
++  EXPECT_EQ(asset_discovery_manager_->GetQueueSizeForTesting(), 0u);
++
++  // Nothing is left in-flight to block the next request.
++  TestDiscoverAssetsOnAllSupportedChains({}, false, true, {});
++}
++
+ // KeyringServiceObserver test
+ TEST_F(AssetDiscoveryManagerUnitTest, AccountsAdded) {
+   // Verifies that the AssetDiscoveryManager is added as an observer to the

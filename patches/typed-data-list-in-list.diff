@@ -1,0 +1,69 @@
+diff --git a/components/brave_wallet/common/eth_sign_typed_data_helper.cc b/components/brave_wallet/common/eth_sign_typed_data_helper.cc
+index dfa8479..0493ed8 100644
+--- a/components/brave_wallet/common/eth_sign_typed_data_helper.cc
++++ b/components/brave_wallet/common/eth_sign_typed_data_helper.cc
+@@ -243,14 +243,14 @@ EthSignTypedDataHelper::EncodeField(const std::string_view type,
+     if (!value.is_list()) {
+       return std::nullopt;
+     }
+-    const auto type_split = base::SplitStringPiece(
+-        type, "[", base::KEEP_WHITESPACE, base::SPLIT_WANT_ALL);
+-    if (type_split.size() != 2) {
++    // `T[2][3]` is an array of `T[2]`, so split at the last bracket.
++    const auto type_split = base::RSplitStringOnce(type, "[");
++    if (!type_split) {
+       return std::nullopt;
+     }
+     std::vector<uint8_t> array_result;
+     for (const auto& item : value.GetList()) {
+-      auto encoded_item = EncodeField(type_split[0], item);
++      auto encoded_item = EncodeField(type_split->first, item);
+       if (!encoded_item) {
+         return std::nullopt;
+       }
+diff --git a/components/brave_wallet/common/eth_sign_typed_data_helper_unittest.cc b/components/brave_wallet/common/eth_sign_typed_data_helper_unittest.cc
+index 479da58..944740e 100644
+--- a/components/brave_wallet/common/eth_sign_typed_data_helper_unittest.cc
++++ b/components/brave_wallet/common/eth_sign_typed_data_helper_unittest.cc
+@@ -488,6 +488,41 @@ TEST(EthSignedTypedDataHelperUnitTest, ArrayTypes) {
+   EXPECT_FALSE(helper->EncodeData("Mail", data_dict));
+ }
+ 
++TEST(EthSignedTypedDataHelperUnitTest, NestedArrayTypes) {
++  const std::string types_json(R"({
++    "Mail": [
++        {"name": "to", "type": "Person[2][]"},
++        {"name": "ids", "type": "uint256[1][2][3]"}
++    ],
++    "Person": [
++        {"name": "name", "type": "string"},
++        {"name": "wallet", "type": "address"}
++    ]})");
++  const std::string data_json(R"({
++    "to":[[
++      {"name":"Bob","wallet":"0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB"},
++      {"name":"Alice","wallet":"0xaAaAAAAaaAAAaaaAaaAaaaaAAaAaaaaAaAaaAAaA"}
++    ]],
++    "ids":[[[1], [2]], [[3], [4]], [[5], [6]]]
++    })");
++
++  auto data_dict = ParseJsonDict(data_json);
++
++  std::unique_ptr<EthSignTypedDataHelper> helper =
++      EthSignTypedDataHelper::Create(ParseJsonDict(types_json),
++                                     EthSignTypedDataHelper::Version::kV4);
++  ASSERT_TRUE(helper);
++  auto data_hash = helper->HashStruct("Mail", data_dict);
++  ASSERT_TRUE(data_hash);
++  EXPECT_EQ(base::HexEncodeLower(data_hash->first),
++            "8937c9a1211d4114ef56c7503621c40f20a7858396b2a3790a38b3b4c8d9edee");
++  EXPECT_EQ(data_hash->second, data_dict);
++
++  // Items of a nested array must be arrays too.
++  EXPECT_FALSE(
++      helper->HashStruct("Mail", ParseJsonDict(R"({"ids": [1, 2, 3]})")));
++}
++
+ TEST(EthSignedTypedDataHelperUnitTest, EncodeField) {
+   constexpr uint64_t kMaxSafeInt =
+       9007199254740991;  // 2^53 - 1, Number.MAX_SAFE_INTEGER

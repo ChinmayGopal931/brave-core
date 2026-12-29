@@ -1,0 +1,165 @@
+diff --git a/components/brave_wallet/browser/brave_wallet_service.cc b/components/brave_wallet/browser/brave_wallet_service.cc
+index f9ac770..c601811 100644
+--- a/components/brave_wallet/browser/brave_wallet_service.cc
++++ b/components/brave_wallet/browser/brave_wallet_service.cc
+@@ -135,14 +135,15 @@ bool ContainsNativeToken(const std::vector<mojom::BlockchainTokenPtr>& tokens,
+ }
+ 
+ // Ensure token list contains native tokens when appears empty. Only for BTC,
+-// ZEC, ADA and DOT by now.
++// ZEC, ADA, DOT and ETH by now.
+ std::vector<mojom::BlockchainTokenPtr> EnsureNativeTokens(
+     NetworkManager& network_manager,
+     const std::string& chain_id,
+     mojom::CoinType coin,
+     std::vector<mojom::BlockchainTokenPtr> tokens) {
+   if (coin != mojom::CoinType::BTC && coin != mojom::CoinType::ZEC &&
+-      coin != mojom::CoinType::ADA && coin != mojom::CoinType::DOT) {
++      coin != mojom::CoinType::ADA && coin != mojom::CoinType::DOT &&
++      coin != mojom::CoinType::ETH) {
+     return tokens;
+   }
+ 
+@@ -187,6 +188,13 @@ std::vector<mojom::BlockchainTokenPtr> EnsureNativeTokens(
+     }
+   }
+ 
++  if (coin == mojom::CoinType::ETH &&
++      network_manager.KnownChainExists(chain_id, coin) &&
++      !ContainsNativeToken(tokens, coin, chain_id,
++                           mojom::ZCashTokenType::kNone)) {
++    tokens.push_back(GetEthereumNativeToken(chain_id));
++  }
++
+   return tokens;
+ }
+ 
+diff --git a/components/brave_wallet/browser/brave_wallet_service_unittest.cc b/components/brave_wallet/browser/brave_wallet_service_unittest.cc
+index e425860..7a0dd79 100644
+--- a/components/brave_wallet/browser/brave_wallet_service_unittest.cc
++++ b/components/brave_wallet/browser/brave_wallet_service_unittest.cc
+@@ -972,6 +972,25 @@ TEST_F(BraveWalletServiceUnitTest, GetUserAssetsAlwaysHasNativeTokensForBtc) {
+               ElementsAre(Eq(std::ref(btc_testnet_token))));
+ }
+ 
++TEST_F(BraveWalletServiceUnitTest, GetUserAssetsAlwaysHasNativeTokensForEth) {
++  GetPrefs()->SetList(kBraveWalletUserAssetsList, base::ListValue());
++
++  for (const auto& chain :
++       network_manager_->GetAllKnownChains(mojom::CoinType::ETH)) {
++    SCOPED_TRACE(testing::PrintToString(chain->chain_id));
++    auto eth_token = GetEthereumNativeToken(chain->chain_id);
++
++    EXPECT_THAT(GetUserAssets(chain->chain_id, mojom::CoinType::ETH),
++                ElementsAre(Eq(std::ref(eth_token))));
++
++    EXPECT_TRUE(SetUserAssetVisible(eth_token.Clone(), false));
++    eth_token->visible = false;
++
++    EXPECT_THAT(GetUserAssets(chain->chain_id, mojom::CoinType::ETH),
++                ElementsAre(Eq(std::ref(eth_token))));
++  }
++}
++
+ TEST_F(BraveWalletServiceUnitTest,
+        GetUserAssetsAlwaysHasNativeTokensForZec_IronwoodDisabled) {
+   base::test::ScopedFeatureList feature_list;
+@@ -1601,8 +1620,10 @@ TEST_F(BraveWalletServiceUnitTest, EthAddRemoveSetUserAssetVisible) {
+   // Test removing ETH from user asset list.
+   EXPECT_TRUE(RemoveUserAsset(eth_0xaa36a7_token.Clone()));
+ 
++  // Native token is always returned.
+   GetUserAssets("0xaa36a7", mojom::CoinType::ETH, &tokens);
+-  EXPECT_TRUE(tokens.empty());
++  ASSERT_EQ(tokens.size(), 1u);
++  EXPECT_EQ(eth_0xaa36a7_token, tokens[0]);
+ 
+   // Add ETH with eth as the contract address will fail.
+   auto invalid_eth = eth_0xaa36a7_token.Clone();
+diff --git a/components/brave_wallet/browser/brave_wallet_utils.cc b/components/brave_wallet/browser/brave_wallet_utils.cc
+index f624592..5842dc8 100644
+--- a/components/brave_wallet/browser/brave_wallet_utils.cc
++++ b/components/brave_wallet/browser/brave_wallet_utils.cc
+@@ -787,9 +787,10 @@ bool SetUserAssetVisible(PrefService* prefs,
+     }
+   }
+ 
+-  // Shielded ZEC is omitted from the default asset list. GetUserAssets
+-  // re-injects a visible copy unless this visibility is persisted.
+-  if (IsShieldedTokenType(token->zcash_token_type)) {
++  // Native tokens might be missing from the list. GetUserAssets re-injects a
++  // visible copy unless this visibility is persisted.
++  if (token->contract_address.empty() &&
++      NetworkManager::GetKnownChain(token->chain_id, token->coin)) {
+     auto token_to_add = token.Clone();
+     token_to_add->visible = visible;
+     return !AddUserAsset(prefs, std::move(token_to_add)).is_null();
+@@ -1040,11 +1041,6 @@ mojom::BlockchainTokenPtr GetBitcoinNativeToken(std::string_view chain_id) {
+   return result;
+ }
+ 
+-bool IsShieldedTokenType(mojom::ZCashTokenType type) {
+-  return type == mojom::ZCashTokenType::kOrchard ||
+-         type == mojom::ZCashTokenType::kIronwood;
+-}
+-
+ mojom::BlockchainTokenPtr GetZcashNativeToken(std::string_view chain_id) {
+   auto network = NetworkManager::GetKnownChain(chain_id, mojom::CoinType::ZEC);
+   CHECK(network);
+@@ -1088,6 +1084,13 @@ mojom::BlockchainTokenPtr GetPolkadotNativeToken(std::string_view chain_id) {
+   return result;
+ }
+ 
++mojom::BlockchainTokenPtr GetEthereumNativeToken(std::string_view chain_id) {
++  auto network = NetworkManager::GetKnownChain(chain_id, mojom::CoinType::ETH);
++  CHECK(network);
++
++  return NetworkToNativeToken(*network);
++}
++
+ mojom::BlockchainTokenPtr GetZcashNativeShieldedToken(
+     std::string_view chain_id) {
+   auto network = NetworkManager::GetKnownChain(chain_id, mojom::CoinType::ZEC);
+diff --git a/components/brave_wallet/browser/brave_wallet_utils.h b/components/brave_wallet/browser/brave_wallet_utils.h
+index 898bfd5..05d4fe1 100644
+--- a/components/brave_wallet/browser/brave_wallet_utils.h
++++ b/components/brave_wallet/browser/brave_wallet_utils.h
+@@ -131,8 +131,6 @@ std::string WalletInsufficientBalanceErrorMessage();
+ std::string WalletUserRejectedRequestErrorMessage();
+ std::string WalletAmountTooSmallErrorMessage();
+ 
+-bool IsShieldedTokenType(mojom::ZCashTokenType type);
+-
+ mojom::BlockchainTokenPtr GetBitcoinNativeToken(std::string_view chain_id);
+ mojom::BlockchainTokenPtr GetZcashNativeToken(std::string_view chain_id);
+ mojom::BlockchainTokenPtr GetZcashNativeShieldedToken(
+@@ -141,6 +139,7 @@ mojom::BlockchainTokenPtr GetZcashNativeIronwoodToken(
+     std::string_view chain_id);
+ mojom::BlockchainTokenPtr GetCardanoNativeToken(std::string_view chain_id);
+ mojom::BlockchainTokenPtr GetPolkadotNativeToken(std::string_view chain_id);
++mojom::BlockchainTokenPtr GetEthereumNativeToken(std::string_view chain_id);
+ 
+ mojom::BlowfishOptInStatus GetTransactionSimulationOptInStatus(
+     PrefService* prefs);
+diff --git a/components/brave_wallet/browser/brave_wallet_utils_unittest.cc b/components/brave_wallet/browser/brave_wallet_utils_unittest.cc
+index 181c8f9..cfc6c50 100644
+--- a/components/brave_wallet/browser/brave_wallet_utils_unittest.cc
++++ b/components/brave_wallet/browser/brave_wallet_utils_unittest.cc
+@@ -1085,6 +1085,17 @@ TEST(BraveWalletUtilsUnitTest, SetUserAssetVisible_ShieldedZCash) {
+   EXPECT_TRUE(transparent_asset->visible);
+ }
+ 
++TEST(BraveWalletUtilsUnitTest, SetUserAssetVisible_MissingNativeToken) {
++  sync_preferences::TestingPrefServiceSyncable prefs;
++  RegisterProfilePrefs(prefs.registry());
++
++  // ADA is not in the default list. Hiding it must persist.
++  auto ada = GetCardanoNativeToken(mojom::kCardanoMainnet);
++  EXPECT_TRUE(SetUserAssetVisible(&prefs, ada.Clone(), false));
++  ada->visible = false;
++  EXPECT_THAT(GetAllUserAssets(&prefs), Contains(Eq(std::ref(ada))));
++}
++
+ TEST(BraveWalletUtilsUnitTest, SetAssetSpamStatus) {
+   sync_preferences::TestingPrefServiceSyncable prefs;
+   RegisterProfilePrefs(prefs.registry());

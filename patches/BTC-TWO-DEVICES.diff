@@ -1,0 +1,229 @@
+diff --git a/components/brave_wallet/browser/bitcoin/bitcoin_wallet_service.cc b/components/brave_wallet/browser/bitcoin/bitcoin_wallet_service.cc
+index ec4b55f..6824ed8 100644
+--- a/components/brave_wallet/browser/bitcoin/bitcoin_wallet_service.cc
++++ b/components/brave_wallet/browser/bitcoin/bitcoin_wallet_service.cc
+@@ -85,7 +85,8 @@ class GetBalanceTask {
+   using Callback = mojom::BitcoinWalletService::GetBalanceCallback;
+ 
+   GetBalanceTask(BitcoinWalletService& bitcoin_wallet_service,
+-                 const std::string& chain_id,
++                 mojom::AccountIdPtr account_id,
++                 mojom::BitcoinAccountInfoPtr account_info,
+                  std::vector<mojom::BitcoinAddressPtr> addresses);
+   ~GetBalanceTask() = default;
+ 
+@@ -93,14 +94,17 @@ class GetBalanceTask {
+ 
+  private:
+   void MaybeSendRequests();
++  void SendRequest(const mojom::BitcoinAddressPtr& address);
+   void OnGetAddressStats(
+       mojom::BitcoinAddressPtr address,
+       base::expected<bitcoin_rpc::AddressStats, std::string> stats);
++  void UpdateNextUnusedAddresses();
+   void ScheduleWorkOnTask();
+   void WorkOnTask();
+ 
+   const raw_ref<BitcoinWalletService> bitcoin_wallet_service_;  // Owns `this`.
+-  std::string chain_id_;
++  mojom::AccountIdPtr account_id_;
++  mojom::BitcoinAccountInfoPtr account_info_;
+   std::vector<mojom::BitcoinAddressPtr> addresses_;
+   bool requests_sent_ = false;
+ 
+@@ -115,10 +119,12 @@ class GetBalanceTask {
+ };
+ 
+ GetBalanceTask::GetBalanceTask(BitcoinWalletService& bitcoin_wallet_service,
+-                               const std::string& chain_id,
++                               mojom::AccountIdPtr account_id,
++                               mojom::BitcoinAccountInfoPtr account_info,
+                                std::vector<mojom::BitcoinAddressPtr> addresses)
+     : bitcoin_wallet_service_(bitcoin_wallet_service),
+-      chain_id_(chain_id),
++      account_id_(std::move(account_id)),
++      account_info_(std::move(account_info)),
+       addresses_(std::move(addresses)),
+       current_balance_(mojom::BitcoinBalance::New()) {}
+ 
+@@ -151,13 +157,17 @@ void GetBalanceTask::MaybeSendRequests() {
+   base::RandomShuffle(addresses_.begin(), addresses_.end());
+ 
+   for (const auto& address_info : addresses_) {
+-    bitcoin_wallet_service_->bitcoin_rpc().GetAddressStats(
+-        chain_id_, address_info->address_string,
+-        base::BindOnce(&GetBalanceTask::OnGetAddressStats,
+-                       weak_ptr_factory_.GetWeakPtr(), address_info->Clone()));
++    SendRequest(address_info);
+   }
+ }
+ 
++void GetBalanceTask::SendRequest(const mojom::BitcoinAddressPtr& address) {
++  bitcoin_wallet_service_->bitcoin_rpc().GetAddressStats(
++      GetNetworkForBitcoinAccount(account_id_), address->address_string,
++      base::BindOnce(&GetBalanceTask::OnGetAddressStats,
++                     weak_ptr_factory_.GetWeakPtr(), address->Clone()));
++}
++
+ void GetBalanceTask::WorkOnTask() {
+   if (!callback_) {
+     return;
+@@ -188,13 +198,63 @@ void GetBalanceTask::OnGetAddressStats(
+   UpdateBalance(current_balance_, *stats);
+ 
+   CHECK(std::erase(addresses_, address));
++
++  uint32_t chain_stats_tx_count = 0;
++  uint32_t mempool_stats_tx_count = 0;
++  if (!base::StringToUint(stats->chain_stats.tx_count, &chain_stats_tx_count) ||
++      !base::StringToUint(stats->mempool_stats.tx_count,
++                          &mempool_stats_tx_count)) {
++    error_ = WalletParsingErrorMessage();
++    WorkOnTask();
++    return;
++  }
++
++  // The next unused address could have been used by the same wallet on another
++  // device. Check the following one in that case.
++  auto& next_unused_address = address->key_id->change
++                                  ? account_info_->next_change_address
++                                  : account_info_->next_receive_address;
++  if (address == next_unused_address &&
++      (chain_stats_tx_count || mempool_stats_tx_count)) {
++    auto next_key_id = address->key_id.Clone();
++    next_key_id->index++;
++    next_unused_address =
++        bitcoin_wallet_service_->keyring_service().GetBitcoinAddress(
++            account_id_, next_key_id);
++    if (!next_unused_address) {
++      error_ = WalletInternalErrorMessage();
++      WorkOnTask();
++      return;
++    }
++    addresses_.push_back(next_unused_address.Clone());
++    SendRequest(next_unused_address);
++    return;
++  }
++
+   if (addresses_.empty()) {
++    UpdateNextUnusedAddresses();
+     result_ = std::move(current_balance_);
+   }
+ 
+   WorkOnTask();
+ }
+ 
++void GetBalanceTask::UpdateNextUnusedAddresses() {
++  auto& keyring_service = bitcoin_wallet_service_->keyring_service();
++  auto account_info = keyring_service.GetBitcoinAccountInfo(account_id_);
++  if (!account_info) {
++    return;
++  }
++
++  // Another task could have moved the indexes further in the meantime.
++  keyring_service.UpdateNextUnusedAddressForBitcoinAccount(
++      account_id_,
++      std::max(account_info->next_receive_address->key_id->index,
++               account_info_->next_receive_address->key_id->index),
++      std::max(account_info->next_change_address->key_id->index,
++               account_info_->next_change_address->key_id->index));
++}
++
+ class GetUtxosTask {
+  public:
+   using Callback = BitcoinWalletService::GetUtxosCallback;
+@@ -760,15 +820,16 @@ void BitcoinWalletService::GetBalance(mojom::AccountIdPtr account_id,
+                                       GetBalanceCallback callback) {
+   CHECK(IsBitcoinAccount(account_id));
+ 
++  auto account_info = keyring_service().GetBitcoinAccountInfo(account_id);
+   auto addresses = keyring_service().GetBitcoinAddresses(account_id);
+-  if (!addresses) {
++  if (!account_info || !addresses) {
+     std::move(callback).Run(nullptr, WalletInternalErrorMessage());
+     return;
+   }
+ 
+   auto [task_it, inserted] =
+       get_balance_tasks_.insert(std::make_unique<GetBalanceTask>(
+-          *this, GetNetworkForBitcoinAccount(account_id),
++          *this, std::move(account_id), std::move(account_info),
+           std::move(*addresses)));
+   CHECK(inserted);
+   auto* task_ptr = task_it->get();
+diff --git a/components/brave_wallet/browser/bitcoin/bitcoin_wallet_service_unittest.cc b/components/brave_wallet/browser/bitcoin/bitcoin_wallet_service_unittest.cc
+index 62ace84..2473e8d 100644
+--- a/components/brave_wallet/browser/bitcoin/bitcoin_wallet_service_unittest.cc
++++ b/components/brave_wallet/browser/bitcoin/bitcoin_wallet_service_unittest.cc
+@@ -197,6 +197,71 @@ TEST_F(BitcoinWalletServiceUnitTest, GetBalance) {
+   }
+ }
+ 
++TEST_F(BitcoinWalletServiceUnitTest, GetBalance_UpdatesNextUnusedAddresses) {
++  SetupBtcAccount(5, 5);
++
++  // Addresses used by the same wallet on another device.
++  auto receive_address_5 = keyring_service_->GetBitcoinAddress(
++      account_id(), mojom::BitcoinKeyId::New(0, 5));
++  auto receive_address_6 = keyring_service_->GetBitcoinAddress(
++      account_id(), mojom::BitcoinKeyId::New(0, 6));
++  auto change_address_5 = keyring_service_->GetBitcoinAddress(
++      account_id(), mojom::BitcoinKeyId::New(1, 5));
++  auto change_address_6 = keyring_service_->GetBitcoinAddress(
++      account_id(), mojom::BitcoinKeyId::New(1, 6));
++  auto change_address_7 = keyring_service_->GetBitcoinAddress(
++      account_id(), mojom::BitcoinKeyId::New(1, 7));
++
++  bitcoin_test_rpc_server_->address_stats_map().clear();
++  bitcoin_test_rpc_server_->AddTransactedAddress(receive_address_5);
++  bitcoin_test_rpc_server_->AddBalanceAddress(receive_address_6, 10000);
++  bitcoin_test_rpc_server_->AddTransactedAddress(change_address_5);
++  bitcoin_test_rpc_server_->AddTransactedAddress(change_address_6);
++  bitcoin_test_rpc_server_->AddMempoolBalance(change_address_7, 20000, 0);
++
++  auto expected_balance = mojom::BitcoinBalance::New();
++  expected_balance->total_balance = 30000;
++  expected_balance->available_balance = 10000;
++  expected_balance->pending_balance = 20000;
++  expected_balance->balances[receive_address_6->address_string] = 10000;
++  expected_balance->balances[change_address_7->address_string] = 20000;
++
++  base::test::TestFuture<mojom::BitcoinBalancePtr,
++                         const std::optional<std::string>&>
++      balance_future;
++  bitcoin_wallet_service_->GetBalance(account_id(),
++                                      balance_future.GetCallback());
++  auto [balance, error] = balance_future.Take();
++  EXPECT_EQ(balance, expected_balance);
++  EXPECT_FALSE(error);
++
++  auto account_info = keyring_service_->GetBitcoinAccountInfo(account_id());
++  EXPECT_EQ(account_info->next_receive_address->key_id,
++            mojom::BitcoinKeyId::New(0, 7));
++  EXPECT_EQ(account_info->next_change_address->key_id,
++            mojom::BitcoinKeyId::New(1, 8));
++}
++
++TEST_F(BitcoinWalletServiceUnitTest, GetBalance_KeepsHigherAddressIndexes) {
++  SetupBtcAccount();
++
++  base::test::TestFuture<mojom::BitcoinBalancePtr,
++                         const std::optional<std::string>&>
++      balance_future;
++  bitcoin_wallet_service_->GetBalance(account_id(),
++                                      balance_future.GetCallback());
++  // Discovery of the account finishes before its balance is ready.
++  keyring_service_->UpdateNextUnusedAddressForBitcoinAccount(account_id(), 5,
++                                                             5);
++  ASSERT_TRUE(balance_future.Wait());
++
++  auto account_info = keyring_service_->GetBitcoinAccountInfo(account_id());
++  EXPECT_EQ(account_info->next_receive_address->key_id,
++            mojom::BitcoinKeyId::New(0, 5));
++  EXPECT_EQ(account_info->next_change_address->key_id,
++            mojom::BitcoinKeyId::New(1, 5));
++}
++
+ TEST_F(BitcoinWalletServiceUnitTest, GetBitcoinAccountInfo) {
+   SetupBtcAccount(5, 5);
+ 
