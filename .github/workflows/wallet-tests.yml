@@ -2,14 +2,21 @@ name: Brave wallet unit tests
 on:
   push:
     branches: [ci-wallet-tests]
+    paths: [.github/workflows/**]
 permissions:
   contents: read
 jobs:
-  trial:
+  compile:
     runs-on: ubuntu-24.04
-    timeout-minutes: 200
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ci-wallet-tests
       - uses: actions/setup-node@v4
         with:
           node-version: 26
@@ -17,29 +24,89 @@ jobs:
         run: ./setup.sh
       - name: Write the build files
         run: ./gen.sh
-      - name: Compile a small slice
-        run: ./shard.sh 0 20 60
+      - name: Compile
+        run: ./shard.sh ${{ matrix.part }} 18 260
+      - name: Pack the compiled files
+        if: always()
+        run: tar -C /work -cf /work/cache-${{ matrix.part }}.tar ccache logs && ls -la /work/*.tar
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: trial-logs
-          path: /work/logs
-          retention-days: 3
-  checks:
+          name: cache-${{ matrix.part }}
+          path: /work/cache-${{ matrix.part }}.tar
+          compression-level: 0
+          retention-days: 14
+  test:
+    needs: compile
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 358
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ci-wallet-tests
       - uses: actions/setup-node@v4
         with:
           node-version: 26
       - name: Get the code
         run: ./setup.sh
-      - name: Brave's own checks
-        run: ./checks.sh
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cache-*
+          path: /work/parts
+      - name: Unpack the compiled files
+        run: ./unpack.sh
+      - name: Write the build files
+        run: ./gen.sh
+      - name: Build the tests
+        run: ./link.sh 260 brave_components_unittests
+      - name: Run the tests
+        run: ./run.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: check-logs
+          name: test-logs
           path: /work/logs
-          retention-days: 3
+          retention-days: 14
+  browser:
+    needs: compile
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 358
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ci-wallet-tests
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - name: Get the code
+        run: ./setup.sh
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cache-*
+          path: /work/parts
+      - name: Unpack the compiled files
+        run: ./unpack.sh
+      - name: Write the build files
+        run: ./gen.sh
+      - name: Build the browser
+        run: ./link.sh 270 brave
+      - name: Pack the browser
+        run: ./pack.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: brave-with-fix
+          path: /work/brave-with-fix.tar.zst
+          compression-level: 0
+          retention-days: 14
+      - name: Repeat the steps of the bug report
+        run: ./manual.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-logs
+          path: |
+            /work/logs
+            /work/shots
+          retention-days: 14
