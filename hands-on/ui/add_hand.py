@@ -1,7 +1,8 @@
 # adds a network through Brave's own settings form; decimals are passed as a number to sidestep the separate, already reported decimals bug
 from lib3 import *
 port=int(sys.argv[1]); vals=['',sys.argv[2],sys.argv[3],'Ether','ETH','18',sys.argv[4]]
-p=Page(port,url='brave://settings/wallet/networks'); time.sleep(7); p.ev(JS); p.cmd('Page.bringToFront')
+p=Page(port,url='brave://settings/wallet/networks'); from until import until
+until(lambda: (p.ev(JS),p.ev("__all().filter(e=>e.tagName=='LEO-BUTTON'&&e.getBoundingClientRect().width>0&&/^Add/.test(__txt(e.getRootNode().host||e))).length"))[1],30); time.sleep(.7); p.cmd('Page.bringToFront')
 def leo(re): return "__all().filter(e=>e.tagName=='LEO-BUTTON'&&e.getBoundingClientRect().width>0&&new RegExp(%s).test(__txt(e.getRootNode().host||e)))[0]"%json.dumps(re)
 b=p.ev("(()=>{const e=%s;return e?__box(e):null})()"%leo('^Add')); p.click(b[0],b[1]); time.sleep(1.5)
 F="__all().filter(e=>e.tagName=='CR-INPUT'&&e.getBoundingClientRect().width>0)"

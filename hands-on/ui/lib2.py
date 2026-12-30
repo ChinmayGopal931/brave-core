@@ -1,4 +1,4 @@
-import sys,time; sys.path.insert(0,'/work/ui')
+import sys,time
 from cdp import *
 def nav(p,url,wait=6):
     p.cmd('Page.navigate',url=url); time.sleep(wait); p.ev(JS)

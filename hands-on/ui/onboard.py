@@ -1,9 +1,10 @@
 # Full onboarding of a throwaway wallet: onboard.py <port>
-import sys,time; sys.path.insert(0,'/work/ui')
+import sys,time
 from cdp import *
 port=int(sys.argv[1])
 p=Page(port,url='brave://wallet/')
-time.sleep(9); p.ev(JS)
+from until import until
+until(lambda: (p.ev(JS),p.ev("__find('button','Need a new wallet').length"))[1],40); time.sleep(.7)
 def click(js,wait=.8,tries=20):
     for _ in range(tries):
         b=p.ev("(()=>{const e="+js+";return e?__box(e):null})()")

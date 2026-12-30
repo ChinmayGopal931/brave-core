@@ -1,0 +1,68 @@
+diff --git a/components/brave_wallet/browser/internal/orchard_sync_state_unittest.cc b/components/brave_wallet/browser/internal/orchard_sync_state_unittest.cc
+index 5135149..cbd1ec5 100644
+--- a/components/brave_wallet/browser/internal/orchard_sync_state_unittest.cc
++++ b/components/brave_wallet/browser/internal/orchard_sync_state_unittest.cc
+@@ -1288,6 +1288,39 @@ TEST_F(OrchardSyncStateTest, IronwoodPool_SimpleInsertWitness) {
+           2));
+ }
+ 
++// The server returns "000000" as the Ironwood tree between the activation and
++// the first Ironwood output.
++TEST_F(OrchardSyncStateTest, IronwoodPool_InsertWithEmptyFrontier) {
++  base::test::ScopedFeatureList feature_list;
++  feature_list.InitAndEnableFeatureWithParameters(
++      features::kBraveWalletZCashFeature, {{"zcash_ironwood_enabled", "true"}});
++
++  OrchardTreeState prior_tree_state;
++  prior_tree_state.frontier = std::vector<uint8_t>({0, 0, 0});
++
++  std::vector<OrchardCommitment> commitments;
++  commitments.push_back(CreateCommitment(
++      CreateMockCommitmentValue(0, kDefaultCommitmentSeed), true, 1));
++
++  auto result = CreateResultForTesting(
++      OrchardTreeState(), std::vector<OrchardCommitment>(), 1000, "1000");
++  result.ironwood = CreateIronwoodPoolResultForTesting(
++      std::move(prior_tree_state), std::move(commitments), 1000, "1000");
++
++  auto apply_result =
++      sync_state()->ApplyScanResults(account_id(), std::move(result));
++  ASSERT_TRUE(apply_result.has_value()) << apply_result.error().message;
++  EXPECT_EQ(OrchardStorage::Result::kSuccess, apply_result.value());
++
++  OrchardInput input;
++  input.note.orchard_commitment_tree_position = 0;
++  auto witness_result = sync_state()->CalculateWitnessForCheckpoint(
++      OrchardPool::kIronwood, account_id(), {input}, 1);
++  ASSERT_TRUE(witness_result.has_value());
++  ASSERT_EQ(1u, witness_result.value().size());
++  EXPECT_TRUE(witness_result.value()[0].witness.has_value());
++}
++
+ TEST_F(OrchardSyncStateTest, Rewind_IronwoodPool_Enabled) {
+   EXPECT_TRUE(sync_state()->RegisterAccount(account_id(), 0u).has_value());
+ 
+diff --git a/components/brave_wallet/browser/zcash/rust/lib.rs b/components/brave_wallet/browser/zcash/rust/lib.rs
+index 9e50327..b20da42 100644
+--- a/components/brave_wallet/browser/zcash/rust/lib.rs
++++ b/components/brave_wallet/browser/zcash/rust/lib.rs
+@@ -1385,12 +1385,17 @@ fn insert_frontier<const COMMITMENT_TREE_DEPTH: u8, const SHARD_HEIGHT: u8>(
+     let frontier_commitment_tree =
+         read_commitment_tree::<MerkleHashOrchard, _, COMMITMENT_TREE_DEPTH>(&frontier[..]);
+ 
+-    if frontier_commitment_tree.is_err() {
++    let Ok(frontier_commitment_tree) = frontier_commitment_tree else {
+         return false;
++    };
++
++    // An empty tree has no leaf to mark, so there is nothing to insert.
++    if frontier_commitment_tree.is_empty() {
++        return true;
+     }
+ 
+     let frontier_result =
+-        tree.insert_frontier(frontier_commitment_tree.unwrap().to_frontier(), Retention::Marked);
++        tree.insert_frontier(frontier_commitment_tree.to_frontier(), Retention::Marked);
+ 
+     frontier_result.is_ok()
+ }

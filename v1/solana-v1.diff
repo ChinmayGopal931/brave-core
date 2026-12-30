@@ -1,0 +1,1481 @@
+diff --git a/browser/brave_wallet/solana_provider_impl_unittest.cc b/browser/brave_wallet/solana_provider_impl_unittest.cc
+index da738ad..d50c8a8 100644
+--- a/browser/brave_wallet/solana_provider_impl_unittest.cc
++++ b/browser/brave_wallet/solana_provider_impl_unittest.cc
+@@ -10,7 +10,6 @@
+ #include <vector>
+ 
+ #include "base/check.h"
+-#include "base/containers/to_vector.h"
+ #include "base/functional/callback_helpers.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/scoped_refptr.h"
+@@ -34,6 +33,7 @@
+ #include "brave/components/brave_wallet/browser/solana_account_meta.h"
+ #include "brave/components/brave_wallet/browser/solana_instruction.h"
+ #include "brave/components/brave_wallet/browser/solana_message.h"
++#include "brave/components/brave_wallet/browser/solana_test_utils.h"
+ #include "brave/components/brave_wallet/browser/test_utils.h"
+ #include "brave/components/brave_wallet/browser/tx_service.h"
+ #include "brave/components/brave_wallet/common/brave_wallet_constants.h"
+@@ -924,19 +924,17 @@ TEST_F(SolanaProviderImplUnitTest, SignMessage) {
+   ASSERT_TRUE(IsConnected());
+ 
+   // V1 transaction should not be accepted as message for signing.
+-  constexpr uint8_t kV1Transaction[] = {
+-      0x81, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+-      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+-      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+-      0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+-      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+-      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+-      0x00, 0x01, 0x02, 0x0c, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x40,
+-      0x42, 0x0f, 0x00, 0x00, 0x00, 0x00, 0x00,
+-  };
+-  EXPECT_TRUE(SolanaMessage::DeserializeAsV1(kV1Transaction));
+-  signature = SignMessage(base::ToVector(kV1Transaction), std::nullopt, &error,
+-                          &error_message);
++  auto v1_message = GetTestV1MessageBytes();
++  EXPECT_TRUE(SolanaMessage::Deserialize(v1_message));
++  signature = SignMessage(v1_message, std::nullopt, &error, &error_message);
++  EXPECT_TRUE(signature.empty());
++  EXPECT_EQ(error, mojom::SolanaProviderError::kUnauthorized);
++  EXPECT_EQ(error_message, l10n_util::GetStringUTF8(IDS_WALLET_NOT_AUTHED));
++
++  // Same for a V1 transaction with a config value unknown to the wallet.
++  v1_message[4] |= 1 << 5;
++  EXPECT_FALSE(SolanaMessage::Deserialize(v1_message));
++  signature = SignMessage(v1_message, std::nullopt, &error, &error_message);
+   EXPECT_TRUE(signature.empty());
+   EXPECT_EQ(error, mojom::SolanaProviderError::kUnauthorized);
+   EXPECT_EQ(error_message, l10n_util::GetStringUTF8(IDS_WALLET_NOT_AUTHED));
+@@ -1184,6 +1182,10 @@ TEST_F(SolanaProviderImplUnitTest, GetDeserializedMessage) {
+   deserialized_msg =
+       provider_->GetDeserializedMessage(Base58Encode(*serialized_msg));
+   EXPECT_TRUE(deserialized_msg);
++
++  // V1 transactions are not supported yet.
++  EXPECT_FALSE(
++      provider_->GetDeserializedMessage(Base58Encode(GetTestV1MessageBytes())));
+ }
+ 
+ TEST_F(SolanaProviderImplUnitTest, SignTransactionAPIs) {
+diff --git a/components/brave_wallet/browser/BUILD.gn b/components/brave_wallet/browser/BUILD.gn
+index 06d807c..4f4da7f 100644
+--- a/components/brave_wallet/browser/BUILD.gn
++++ b/components/brave_wallet/browser/BUILD.gn
+@@ -246,6 +246,8 @@ static_library("browser") {
+     "solana_message.h",
+     "solana_message_address_table_lookup.cc",
+     "solana_message_address_table_lookup.h",
++    "solana_message_config.cc",
++    "solana_message_config.h",
+     "solana_message_header.cc",
+     "solana_message_header.h",
+     "solana_provider_impl.cc",
+diff --git a/components/brave_wallet/browser/solana_message.cc b/components/brave_wallet/browser/solana_message.cc
+index 1a33884..14ed22a 100644
+--- a/components/brave_wallet/browser/solana_message.cc
++++ b/components/brave_wallet/browser/solana_message.cc
+@@ -6,13 +6,14 @@
+ #include "brave/components/brave_wallet/browser/solana_message.h"
+ 
+ #include <algorithm>
+-#include <bit>
+ #include <optional>
+ #include <utility>
+ 
+ #include "base/check.h"
+ #include "base/containers/extend.h"
+ #include "base/containers/span_reader.h"
++#include "base/containers/to_vector.h"
++#include "base/numerics/byte_conversions.h"
+ #include "base/strings/string_number_conversions.h"
+ #include "base/values.h"
+ #include "brave/components/brave_wallet/browser/solana_compiled_instruction.h"
+@@ -116,6 +117,27 @@ DeserializeAddressTableLookups(base::SpanReader<const uint8_t>& reader) {
+   return addr_table_lookups;
+ }
+ 
++// Checks header and addresses of a v1 message.
++bool IsValidV1(const SolanaMessageHeader& message_header,
++               const std::vector<SolanaAddress>& static_account_keys) {
++  // Fee payer is the first signer and must be writable.
++  if (message_header.num_readonly_signed_accounts >=
++      message_header.num_required_signatures) {
++    return false;
++  }
++
++  if (static_account_keys.size() <
++      size_t{message_header.num_required_signatures} +
++          message_header.num_readonly_unsigned_accounts) {
++    return false;
++  }
++
++  // Addresses must be unique.
++  return std::ranges::all_of(static_account_keys, [&](const auto& key) {
++    return std::ranges::count(static_account_keys, key) == 1;
++  });
++}
++
+ }  // namespace
+ 
+ SolanaMessage::SolanaMessage(
+@@ -242,6 +264,10 @@ std::vector<SolanaAccountMeta> SolanaMessage::GetUniqueAccountMetas(
+ // for details.
+ std::optional<std::vector<uint8_t>> SolanaMessage::Serialize(
+     std::vector<std::string>* signers) const {
++  if (version_ == mojom::SolanaMessageVersion::kV1) {
++    return SerializeV1(signers);
++  }
++
+   if (recent_blockhash_.empty() || instructions_.empty() ||
+       fee_payer_.empty()) {
+     return std::nullopt;
+@@ -344,9 +370,96 @@ std::optional<std::vector<uint8_t>> SolanaMessage::Serialize(
+   return message_bytes;
+ }
+ 
++// A v1 message contains a version byte, followed by a header, a config mask, a
++// recent blockhash, numbers of instructions and account addresses, account
++// addresses, config values, headers of all instructions and then account
++// indexes and data of each instruction.
++std::optional<std::vector<uint8_t>> SolanaMessage::SerializeV1(
++    std::vector<std::string>* signers) const {
++  if (!IsValidV1(message_header_, static_account_keys_)) {
++    return std::nullopt;
++  }
++
++  uint8_t num_instructions = 0;
++  uint8_t num_addresses = 0;
++  if (!base::CheckedNumeric<uint8_t>(instructions_.size())
++           .AssignIfValid(&num_instructions) ||
++      !base::CheckedNumeric<uint8_t>(static_account_keys_.size())
++           .AssignIfValid(&num_addresses)) {
++    return std::nullopt;
++  }
++
++  std::vector<uint8_t> message_bytes = {kV1MessagePrefix};
++  message_bytes.emplace_back(message_header_.num_required_signatures);
++  message_bytes.emplace_back(message_header_.num_readonly_signed_accounts);
++  message_bytes.emplace_back(message_header_.num_readonly_unsigned_accounts);
++  base::Extend(message_bytes, base::U32ToLittleEndian(config_.GetMask()));
++
++  std::vector<uint8_t> recent_blockhash_bytes;
++  if (!Base58Decode(recent_blockhash_, &recent_blockhash_bytes,
++                    kSolanaHashSize)) {
++    return std::nullopt;
++  }
++  base::Extend(message_bytes, recent_blockhash_bytes);
++
++  message_bytes.emplace_back(num_instructions);
++  message_bytes.emplace_back(num_addresses);
++  for (const auto& static_account_key : static_account_keys_) {
++    base::Extend(message_bytes, static_account_key.bytes());
++  }
++
++  config_.Serialize(message_bytes);
++
++  std::vector<uint8_t> instruction_payloads;
++  for (const auto& instruction : instructions_) {
++    auto compiled_instruction = SolanaCompiledInstruction::FromInstruction(
++        instruction, static_account_keys_, {}, 0);
++    if (!compiled_instruction) {
++      return std::nullopt;
++    }
++
++    uint8_t account_indexes_size = 0;
++    uint16_t data_size = 0;
++    if (!base::CheckedNumeric<uint8_t>(
++             compiled_instruction->account_indexes().size())
++             .AssignIfValid(&account_indexes_size) ||
++        !base::CheckedNumeric<uint16_t>(compiled_instruction->data().size())
++             .AssignIfValid(&data_size)) {
++      return std::nullopt;
++    }
++
++    message_bytes.emplace_back(compiled_instruction->program_id_index());
++    message_bytes.emplace_back(account_indexes_size);
++    base::Extend(message_bytes, base::U16ToLittleEndian(data_size));
++    base::Extend(instruction_payloads, compiled_instruction->account_indexes());
++    base::Extend(instruction_payloads, compiled_instruction->data());
++  }
++  base::Extend(message_bytes, instruction_payloads);
++
++  if (signers) {
++    *signers =
++        base::ToVector(base::span(static_account_keys_)
++                           .first(message_header_.num_required_signatures),
++                       &SolanaAddress::ToBase58);
++  }
++
++  return message_bytes;
++}
++
+ std::optional<std::vector<std::string>>
+ SolanaMessage::GetSignerAccountsFromSerializedMessage(
+     const std::vector<uint8_t>& serialized_message) {
++  if (HasV1Prefix(serialized_message)) {
++    auto message = Deserialize(serialized_message);
++    if (!message) {
++      return std::nullopt;
++    }
++    return base::ToVector(
++        base::span(message->static_account_keys_)
++            .first(message->message_header_.num_required_signatures),
++        &SolanaAddress::ToBase58);
++  }
++
+   base::SpanReader<const uint8_t> reader(serialized_message);
+ 
+   auto version = DeserializeVersion(reader);
+@@ -394,6 +507,15 @@ std::optional<SolanaMessage> SolanaMessage::Deserialize(
+     base::span<const uint8_t> bytes) {
+   base::SpanReader<const uint8_t> reader(bytes);
+ 
++  if (HasV1Prefix(bytes)) {
++    auto message = DeserializeV1(reader);
++    // Byte array needs to be exact without any left over bytes.
++    if (reader.remaining() != 0) {
++      return std::nullopt;
++    }
++    return message;
++  }
++
+   auto version = DeserializeVersion(reader);
+   if (!version) {
+     return std::nullopt;
+@@ -492,39 +614,36 @@ std::optional<SolanaMessage> SolanaMessage::Deserialize(
+ }
+ 
+ // static
+-bool SolanaMessage::DeserializeAsV1(base::span<const uint8_t> bytes) {
+-  if (bytes.empty()) {
+-    return false;
+-  }
+-
+-  base::SpanReader<const uint8_t> reader(bytes);
++bool SolanaMessage::HasV1Prefix(base::span<const uint8_t> bytes) {
++  return !bytes.empty() && bytes[0] == kV1MessagePrefix;
++}
+ 
++// static
++std::optional<SolanaMessage> SolanaMessage::DeserializeV1(
++    base::SpanReader<const uint8_t>& reader) {
+   // VersionByte (u8).
+   uint8_t version_byte = 0;
+   if (!reader.ReadU8LittleEndian(version_byte) ||
+       version_byte != kV1MessagePrefix) {
+-    return false;
++    return std::nullopt;
+   }
+ 
+   // LegacyHeader (u8, u8, u8).
+-  uint8_t num_required_signatures = 0;
+-  uint8_t num_readonly_signed_accounts = 0;
+-  uint8_t num_readonly_unsigned_accounts = 0;
+-  if (!reader.ReadU8LittleEndian(num_required_signatures) ||
+-      !reader.ReadU8LittleEndian(num_readonly_signed_accounts) ||
+-      !reader.ReadU8LittleEndian(num_readonly_unsigned_accounts)) {
+-    return false;
++  auto message_header = DeserializeMessageHeader(reader);
++  if (!message_header) {
++    return std::nullopt;
+   }
+ 
+   // TransactionConfigMask (u32).
+   uint32_t transaction_config_mask = 0;
+   if (!reader.ReadU32LittleEndian(transaction_config_mask)) {
+-    return false;
++    return std::nullopt;
+   }
+ 
+   // LifetimeSpecifier [u8; 32].
+-  if (!reader.Skip(kSolanaHashSize)) {
+-    return false;
++  auto blockhash_bytes = reader.Read<kSolanaHashSize>();
++  if (!blockhash_bytes) {
++    return std::nullopt;
+   }
+ 
+   // NumInstructions (u8).
+@@ -533,22 +652,28 @@ bool SolanaMessage::DeserializeAsV1(base::span<const uint8_t> bytes) {
+   uint8_t num_addresses = 0;
+   if (!reader.ReadU8LittleEndian(num_instructions) ||
+       !reader.ReadU8LittleEndian(num_addresses)) {
+-    return false;
++    return std::nullopt;
+   }
+ 
+   // Addresses [[u8; 32]].
++  std::vector<SolanaAddress> addresses;
+   for (uint8_t i = 0; i < num_addresses; ++i) {
+     auto address = SolanaAddress::ReadFrom(reader);
+     if (!address) {
+-      return false;
++      return std::nullopt;
+     }
++    addresses.push_back(std::move(*address));
++  }
++
++  if (!IsValidV1(*message_header, addresses)) {
++    return std::nullopt;
+   }
+ 
+   // ConfigValues [[u8; 4]].
+-  size_t config_values_byte_size =
+-      static_cast<size_t>(std::popcount(transaction_config_mask)) * 4u;
+-  if (!reader.Skip(config_values_byte_size)) {
+-    return false;
++  auto config =
++      SolanaMessageConfig::Deserialize(transaction_config_mask, reader);
++  if (!config) {
++    return std::nullopt;
+   }
+ 
+   // InstructionHeaders [(u8, u8, u16)].
+@@ -566,22 +691,46 @@ bool SolanaMessage::DeserializeAsV1(base::span<const uint8_t> bytes) {
+             instruction_header.num_instruction_accounts) ||
+         !reader.ReadU16LittleEndian(
+             instruction_header.num_instruction_data_bytes)) {
+-      return false;
++      return std::nullopt;
++    }
++    // Program can't be the fee payer.
++    if (instruction_header.program_account_index == 0) {
++      return std::nullopt;
+     }
+     instruction_headers.push_back(instruction_header);
+   }
+ 
+   // InstructionPayloads.
++  std::vector<SolanaInstruction> instructions;
+   for (const auto& instruction_header : instruction_headers) {
+-    if (!reader.Skip(instruction_header.num_instruction_accounts)) {
+-      return false;
++    auto account_indexes =
++        reader.Read(instruction_header.num_instruction_accounts);
++    if (!account_indexes) {
++      return std::nullopt;
+     }
+-    if (!reader.Skip(instruction_header.num_instruction_data_bytes)) {
+-      return false;
++    auto data = reader.Read(instruction_header.num_instruction_data_bytes);
++    if (!data) {
++      return std::nullopt;
+     }
++
++    auto instruction = SolanaInstruction::FromCompiledInstruction(
++        SolanaCompiledInstruction(instruction_header.program_account_index,
++                                  base::ToVector(*account_indexes),
++                                  base::ToVector(*data)),
++        *message_header, addresses, {}, 0, 0);
++    if (!instruction) {
++      return std::nullopt;
++    }
++    instructions.push_back(std::move(*instruction));
+   }
+ 
+-  return true;
++  const std::string fee_payer = addresses[0].ToBase58();
++  SolanaMessage message(mojom::SolanaMessageVersion::kV1,
++                        Base58Encode(*blockhash_bytes), 0, fee_payer,
++                        *message_header, std::move(addresses),
++                        std::move(instructions), {});
++  message.config_ = *config;
++  return message;
+ }
+ 
+ mojom::SolanaTxDataPtr SolanaMessage::ToSolanaTxData() const {
+@@ -649,6 +798,11 @@ std::optional<SolanaMessage> SolanaMessage::FromValue(
+     return std::nullopt;
+   }
+ 
++  // ToValue() does not save config of a v1 message.
++  if (*version == static_cast<int>(mojom::SolanaMessageVersion::kV1)) {
++    return std::nullopt;
++  }
++
+   const std::string* recent_blockhash = value.FindString(kRecentBlockhash);
+   if (!recent_blockhash) {
+     return std::nullopt;
+@@ -796,6 +950,11 @@ bool SolanaMessage::UsesPriorityFee() const {
+ 
+ bool SolanaMessage::AddPriorityFee(uint32_t compute_units,
+                                    uint64_t fee_per_compute_unit) {
++  // Compute budget instructions have no effect in v1 transactions.
++  if (version_ == mojom::SolanaMessageVersion::kV1) {
++    return false;
++  }
++
+   SolanaInstruction modify_compute_units_instruction =
+       solana::compute_budget_program::SetComputeUnitLimit(compute_units);
+   SolanaInstruction add_priority_fee_instruction =
+diff --git a/components/brave_wallet/browser/solana_message.h b/components/brave_wallet/browser/solana_message.h
+index 691e0c4..3938506 100644
+--- a/components/brave_wallet/browser/solana_message.h
++++ b/components/brave_wallet/browser/solana_message.h
+@@ -11,9 +11,12 @@
+ #include <utility>
+ #include <vector>
+ 
++#include "base/containers/span.h"
++#include "base/containers/span_reader.h"
+ #include "base/gtest_prod_util.h"
+ #include "brave/components/brave_wallet/browser/solana_instruction.h"
+ #include "brave/components/brave_wallet/browser/solana_message_address_table_lookup.h"
++#include "brave/components/brave_wallet/browser/solana_message_config.h"
+ #include "brave/components/brave_wallet/browser/solana_message_header.h"
+ #include "brave/components/brave_wallet/common/brave_wallet.mojom.h"
+ 
+@@ -52,10 +55,15 @@ class SolanaMessage {
+   GetSignerAccountsFromSerializedMessage(
+       const std::vector<uint8_t>& serialized_message);
+ 
+-  // Minimalistic attempt to deserialize a V1 transaction.
+-  // Returns true if layout matches spec.
+-  // https://github.com/solana-foundation/solana-improvement-documents/blob/cddb637c56916b7432f75d20ebf8bf74f69e794b/proposals/0385-transaction-v1.md
+-  static bool DeserializeAsV1(base::span<const uint8_t> bytes);
++  // Returns true if bytes start with the version byte of a v1 message. This is
++  // also how a v1 transaction starts, as signatures follow the message in it.
++  static bool HasV1Prefix(base::span<const uint8_t> bytes);
++
++  // Deserialize a v1 message. Leaves reader position pointing to the first byte
++  // after the message.
++  // https://github.com/solana-foundation/solana-improvement-documents/blob/6cc17538e26601e65beca89bbfa761e755720956/proposals/0385-transaction-v1.md
++  static std::optional<SolanaMessage> DeserializeV1(
++      base::SpanReader<const uint8_t>& reader);
+ 
+   void set_recent_blockhash(const std::string& recent_blockhash) {
+     recent_blockhash_ = recent_blockhash;
+@@ -87,6 +95,8 @@ class SolanaMessage {
+ 
+   const SolanaMessageHeader& message_header() const { return message_header_; }
+ 
++  const SolanaMessageConfig& config() const { return config_; }
++
+   mojom::SolanaMessageVersion version() const { return version_; }
+ 
+   // Returns true if transaction begins with a valid advance nonce instruction.
+@@ -97,7 +107,7 @@ class SolanaMessage {
+   // instruction.
+   bool ContainsCompressedNftTransfer() const;
+ 
+-  // Returns whether the priority fee was added.
++  // Returns whether the priority fee was added. Not supported for v1 messages.
+   bool AddPriorityFee(uint32_t compute_units, uint64_t fee_per_compute_unit);
+ 
+  private:
+@@ -108,6 +118,9 @@ class SolanaMessage {
+       const std::string& fee_payer,
+       const std::vector<SolanaInstruction>& instructions);
+ 
++  std::optional<std::vector<uint8_t>> SerializeV1(
++      std::vector<std::string>* signers) const;
++
+   static bool ProcessAccountMetas(
+       const std::vector<SolanaAccountMeta>& unique_account_metas,
+       std::vector<SolanaAddress>& static_accounts,
+@@ -138,7 +151,8 @@ class SolanaMessage {
+   std::vector<SolanaAddress> static_account_keys_;
+   std::vector<SolanaInstruction> instructions_;
+   std::vector<SolanaMessageAddressTableLookup>
+-      address_table_lookups_;  // Empty for legacy transactions.
++      address_table_lookups_;   // Empty for legacy and v1 transactions.
++  SolanaMessageConfig config_;  // Empty for legacy and v0 transactions.
+ };
+ 
+ }  // namespace brave_wallet
+diff --git a/components/brave_wallet/browser/solana_message_config.cc b/components/brave_wallet/browser/solana_message_config.cc
+new file mode 100644
+index 0000000..e1badc4
+--- /dev/null
++++ b/components/brave_wallet/browser/solana_message_config.cc
+@@ -0,0 +1,75 @@
++/* Copyright (c) 2026 The Brave Authors. All rights reserved.
++ * This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this file,
++ * You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++#include "brave/components/brave_wallet/browser/solana_message_config.h"
++
++#include <optional>
++
++#include "base/containers/extend.h"
++#include "base/numerics/byte_conversions.h"
++
++namespace brave_wallet {
++
++namespace {
++
++constexpr uint32_t kPriorityFeeBits = 0b11;
++constexpr uint32_t kComputeUnitLimitBit = 1 << 2;
++constexpr uint32_t kLoadedAccountsDataSizeLimitBit = 1 << 3;
++constexpr uint32_t kHeapSizeBit = 1 << 4;
++
++}  // namespace
++
++uint32_t SolanaMessageConfig::GetMask() const {
++  return (priority_fee ? kPriorityFeeBits : 0) |
++         (compute_unit_limit ? kComputeUnitLimitBit : 0) |
++         (loaded_accounts_data_size_limit ? kLoadedAccountsDataSizeLimitBit
++                                          : 0) |
++         (heap_size ? kHeapSizeBit : 0);
++}
++
++void SolanaMessageConfig::Serialize(std::vector<uint8_t>& bytes) const {
++  if (priority_fee) {
++    base::Extend(bytes, base::U64ToLittleEndian(*priority_fee));
++  }
++  if (compute_unit_limit) {
++    base::Extend(bytes, base::U32ToLittleEndian(*compute_unit_limit));
++  }
++  if (loaded_accounts_data_size_limit) {
++    base::Extend(bytes,
++                 base::U32ToLittleEndian(*loaded_accounts_data_size_limit));
++  }
++  if (heap_size) {
++    base::Extend(bytes, base::U32ToLittleEndian(*heap_size));
++  }
++}
++
++// static
++std::optional<SolanaMessageConfig> SolanaMessageConfig::Deserialize(
++    uint32_t mask,
++    base::SpanReader<const uint8_t>& reader) {
++  SolanaMessageConfig config;
++  if (mask & kPriorityFeeBits) {
++    config.priority_fee = reader.ReadU64LittleEndian();
++  }
++  if (mask & kComputeUnitLimitBit) {
++    config.compute_unit_limit = reader.ReadU32LittleEndian();
++  }
++  if (mask & kLoadedAccountsDataSizeLimitBit) {
++    config.loaded_accounts_data_size_limit = reader.ReadU32LittleEndian();
++  }
++  if (mask & kHeapSizeBit) {
++    config.heap_size = reader.ReadU32LittleEndian();
++  }
++
++  // The mask has unknown bits or only one of the priority fee bits, or there
++  // are not enough bytes for the values.
++  if (config.GetMask() != mask) {
++    return std::nullopt;
++  }
++
++  return config;
++}
++
++}  // namespace brave_wallet
+diff --git a/components/brave_wallet/browser/solana_message_config.h b/components/brave_wallet/browser/solana_message_config.h
+new file mode 100644
+index 0000000..cfe29a4
+--- /dev/null
++++ b/components/brave_wallet/browser/solana_message_config.h
+@@ -0,0 +1,38 @@
++/* Copyright (c) 2026 The Brave Authors. All rights reserved.
++ * This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this file,
++ * You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++#ifndef BRAVE_COMPONENTS_BRAVE_WALLET_BROWSER_SOLANA_MESSAGE_CONFIG_H_
++#define BRAVE_COMPONENTS_BRAVE_WALLET_BROWSER_SOLANA_MESSAGE_CONFIG_H_
++
++#include <cstdint>
++#include <optional>
++#include <vector>
++
++#include "base/containers/span_reader.h"
++
++namespace brave_wallet {
++
++// Priority fee and resource limits of a v1 message.
++// https://github.com/solana-foundation/solana-improvement-documents/blob/6cc17538e26601e65beca89bbfa761e755720956/proposals/0385-transaction-v1.md#transactionconfigmask
++struct SolanaMessageConfig {
++  bool operator==(const SolanaMessageConfig&) const = default;
++
++  // Each bit of the mask stands for 4 bytes of the serialized values.
++  uint32_t GetMask() const;
++  void Serialize(std::vector<uint8_t>& bytes) const;
++  static std::optional<SolanaMessageConfig> Deserialize(
++      uint32_t mask,
++      base::SpanReader<const uint8_t>& reader);
++
++  // Total priority fee in lamports.
++  std::optional<uint64_t> priority_fee;
++  std::optional<uint32_t> compute_unit_limit;
++  std::optional<uint32_t> loaded_accounts_data_size_limit;
++  std::optional<uint32_t> heap_size;
++};
++
++}  // namespace brave_wallet
++
++#endif  // BRAVE_COMPONENTS_BRAVE_WALLET_BROWSER_SOLANA_MESSAGE_CONFIG_H_
+diff --git a/components/brave_wallet/browser/solana_message_unittest.cc b/components/brave_wallet/browser/solana_message_unittest.cc
+index b6c6c3f..a78a77e 100644
+--- a/components/brave_wallet/browser/solana_message_unittest.cc
++++ b/components/brave_wallet/browser/solana_message_unittest.cc
+@@ -5,22 +5,50 @@
+ 
+ #include "brave/components/brave_wallet/browser/solana_message.h"
+ 
++#include <algorithm>
+ #include <optional>
++#include <string>
++#include <string_view>
+ #include <utility>
+ #include <vector>
+ 
+-#include "base/numerics/byte_conversions.h"
+-#include "base/strings/string_number_conversions.h"
++#include "base/containers/extend.h"
++#include "base/containers/span.h"
++#include "base/containers/span_reader.h"
++#include "base/containers/to_vector.h"
+ #include "base/test/values_test_util.h"
+ #include "brave/components/brave_wallet/browser/solana_account_meta.h"
+ #include "brave/components/brave_wallet/browser/solana_instruction.h"
+ #include "brave/components/brave_wallet/browser/solana_instruction_builder.h"
+ #include "brave/components/brave_wallet/browser/solana_test_utils.h"
+ #include "brave/components/brave_wallet/common/brave_wallet.mojom.h"
++#include "brave/components/brave_wallet/common/brave_wallet_constants.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ 
+ namespace brave_wallet {
+ 
++namespace {
++
++// Returns a v1 message without config, all its instructions are empty calls of
++// the second address.
++std::vector<uint8_t> MakeV1MessageBytes(uint8_t num_signers,
++                                        uint8_t num_addresses,
++                                        uint8_t num_instructions) {
++  std::vector<uint8_t> bytes = {0x81, num_signers, 0, 0, 0, 0, 0, 0};
++  bytes.insert(bytes.end(), kSolanaHashSize, 0);
++  bytes.push_back(num_instructions);
++  bytes.push_back(num_addresses);
++  for (uint8_t i = 0; i < num_addresses; ++i) {
++    bytes.insert(bytes.end(), kSolanaPubkeySize, i);
++  }
++  for (uint8_t i = 0; i < num_instructions; ++i) {
++    base::Extend(bytes, std::vector<uint8_t>({1, 0, 0, 0}));
++  }
++  return bytes;
++}
++
++}  // namespace
++
+ TEST(SolanaMessageUnitTest, SerializeDeserialize) {
+   std::vector<uint8_t> expected_bytes_legacy = {
+       // Message header
+@@ -544,7 +572,8 @@ TEST(SolanaMessageUnitTest, UsesDurableNonce) {
+ 
+   auto message1 = GetTestLegacyMessage();
+   auto message2 = GetTestV0Message();
+-  for (auto* message : {&message1, &message2}) {
++  auto message3 = GetTestV1Message();
++  for (auto* message : {&message1, &message2, &message3}) {
+     EXPECT_FALSE(message->UsesDurableNonce());
+ 
+     std::vector<SolanaInstruction> vec;
+@@ -659,6 +688,12 @@ TEST(SolanaMessageUnitTest, AddPriorityFeeV0) {
+       mojom::kSolanaComputeBudgetProgramId);  // Second priority fee instruction
+ }
+ 
++TEST(SolanaMessageUnitTest, AddPriorityFeeV1) {
++  auto v1_message = GetTestV1Message();
++  EXPECT_FALSE(v1_message.AddPriorityFee(300, 1000));
++  EXPECT_EQ(v1_message, GetTestV1Message());
++}
++
+ TEST(SolanaMessageUnitTest, UsesPriorityFee) {
+   // Legacy message without durable nonce
+   SolanaMessage message1 = GetTestLegacyMessage();
+@@ -754,56 +789,201 @@ TEST(SolanaMessageUnitTest, ContainsCompressedNftTransfer) {
+   EXPECT_TRUE(message1.ContainsCompressedNftTransfer());
+ }
+ 
+-TEST(SolanaMessageUnitTest, DeserializeAsV1_TestVector) {
+-  auto* hex_bytes =
+-      "81"        // VersionByte
+-      "010001"    // Legacy header
+-      "00000000"  // TransactionConfigMask
+-      "99026cfe2bf5dc185a3fa3dc4bda725f2437b5c82cedad1b8ae6e10caefd49c3"
+-      "01"  // NumInstructions
+-      "02"  // NumAddresses
+-      "658cda1407e9e8e1ab1da85dd3d469a0c43cc92c458b2f9f20f96c221965f53c"
+-      "0000000000000000000000000000000000000000000000000000000000000000"
+-      // ConfigValues: (none – mask popcount = 0)
+-      "01020c00"  // InstructionHeader
+-      "0000"      // InstructionPayload[0].InstructionAccountIndexes
+-      "0200000040420f0000000000";  // InstructionPayload[0].InstructionData
+-
+-  std::vector<uint8_t> valid_bytes;
+-  ASSERT_TRUE(base::HexStringToBytes(hex_bytes, &valid_bytes));
+-  EXPECT_TRUE(SolanaMessage::DeserializeAsV1(valid_bytes));
+-
+-  // Invalid version byte.
+-  {
+-    std::vector<uint8_t> bytes = valid_bytes;
+-    EXPECT_EQ(bytes[0], 0x81);
+-    bytes[0] = 0x80;
+-    EXPECT_FALSE(SolanaMessage::DeserializeAsV1(bytes));
++TEST(SolanaMessageUnitTest, SerializeDeserializeV1) {
++  const std::vector<uint8_t> bytes = GetTestV1MessageBytes();
++  auto message = SolanaMessage::Deserialize(bytes);
++  ASSERT_TRUE(message);
++
++  EXPECT_EQ(message->version(), mojom::SolanaMessageVersion::kV1);
++  EXPECT_EQ(message->message_header(), SolanaMessageHeader(2, 1, 2));
++  EXPECT_EQ(message->recent_blockhash(), kRecentBlockhash);
++  EXPECT_EQ(message->last_valid_block_height(), 0u);
++  EXPECT_EQ(message->fee_payer(), kFromAccount);
++  EXPECT_EQ(message->static_account_keys(),
++            std::vector<SolanaAddress>(
++                {*SolanaAddress::FromBase58(kFromAccount),
++                 *SolanaAddress::FromBase58(kTestAccount),
++                 *SolanaAddress::FromBase58(kToAccount),
++                 *SolanaAddress::FromBase58(mojom::kSolanaSystemProgramId),
++                 *SolanaAddress::FromBase58(
++                     "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr")}));
++  EXPECT_EQ(message->config().priority_fee, 1000000u);
++  EXPECT_EQ(message->config().compute_unit_limit, 200000u);
++  EXPECT_EQ(message->config().loaded_accounts_data_size_limit, 131072u);
++  EXPECT_EQ(message->config().heap_size, 65536u);
++  EXPECT_EQ(
++      message->instructions(),
++      std::vector<SolanaInstruction>(
++          {SolanaInstruction(
++               mojom::kSolanaSystemProgramId,
++               {SolanaAccountMeta(kFromAccount, std::nullopt, true, true),
++                SolanaAccountMeta(kToAccount, std::nullopt, false, true)},
++               std::vector<uint8_t>(
++                   {2, 0, 0, 0, 128, 150, 152, 0, 0, 0, 0, 0})),
++           SolanaInstruction(
++               "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
++               {SolanaAccountMeta(kTestAccount, std::nullopt, true, false)},
++               std::vector<uint8_t>({'B', 'r', 'a', 'v', 'e'}))}));
++
++  std::vector<std::string> signers;
++  EXPECT_EQ(message->Serialize(&signers), bytes);
++  EXPECT_EQ(signers, std::vector<std::string>({kFromAccount, kTestAccount}));
++  EXPECT_EQ(message->Serialize(nullptr), bytes);
++
++  for (size_t i = 0; i < bytes.size(); ++i) {
++    EXPECT_FALSE(SolanaMessage::Deserialize(base::span(bytes).first(i)));
++    EXPECT_FALSE(SolanaMessage::Deserialize(base::span(bytes).subspan(i + 1)));
+   }
+ 
+-  // Invalid NumInstructions.
+-  {
++  message->set_recent_blockhash("");
++  EXPECT_FALSE(message->Serialize(nullptr));
++}
++
++TEST(SolanaMessageUnitTest, HasV1Prefix) {
++  EXPECT_TRUE(SolanaMessage::HasV1Prefix(GetTestV1MessageBytes()));
++  EXPECT_FALSE(SolanaMessage::HasV1Prefix({}));
++  EXPECT_FALSE(SolanaMessage::HasV1Prefix(std::vector<uint8_t>({0x80})));
++  EXPECT_FALSE(SolanaMessage::HasV1Prefix(std::vector<uint8_t>({0x82})));
++}
++
++TEST(SolanaMessageUnitTest, DeserializeV1) {
++  std::vector<uint8_t> bytes = GetTestV1MessageBytes();
++  bytes.push_back(0);
++  base::SpanReader<const uint8_t> reader(bytes);
++  EXPECT_EQ(SolanaMessage::DeserializeV1(reader), GetTestV1Message());
++  EXPECT_EQ(reader.remaining(), 1u);
++
++  // Not a v1 message.
++  bytes[0] = 0x80;
++  base::SpanReader<const uint8_t> v0_reader(bytes);
++  EXPECT_FALSE(SolanaMessage::DeserializeV1(v0_reader));
++}
++
++TEST(SolanaMessageUnitTest, DeserializeV1InvalidBytes) {
++  const std::vector<uint8_t> valid_bytes = GetTestV1MessageBytes();
++  ASSERT_TRUE(SolanaMessage::Deserialize(valid_bytes));
++
++  const struct {
++    std::string_view name;
++    size_t offset;
++    std::vector<uint8_t> bytes;
++  } test_cases[] = {
++      {"Unknown version", 0, {0x82}},
++      {"No signers", 1, {0, 0}},
++      {"All signers are readonly", 2, {2}},
++      {"Fewer addresses than in header", 3, {4}},
++      {"Only the first bit of priority fee", 4, {0x1d}},
++      {"Only the second bit of priority fee", 4, {0x1e}},
++      {"Unknown bit in the first byte of config mask", 4, {0x3f}},
++      {"Unknown bit in the last byte of config mask", 7, {0x80}},
++      {"Too few instructions", 40, {1}},
++      {"Too many instructions", 40, {3}},
++      {"Too few addresses", 41, {4}},
++      {"Too many addresses", 41, {6}},
++      {"Duplicate address", 106,
++       base::ToVector(base::span(valid_bytes).subspan(42u, 32u))},
++      {"Fee payer as program", 222, {0}},
++      {"Program index out of bounds", 222, {5}},
++      {"Too few instruction accounts", 223, {1}},
++      {"Too many instruction accounts", 223, {3}},
++      {"Too little instruction data", 224, {0x0b}},
++      {"Too much instruction data", 224, {0x0c, 0x01}},
++      {"Account index out of bounds", 230, {5}},
++      {"Left over bytes", 250, {0}},
++  };
++  for (const auto& test_case : test_cases) {
++    SCOPED_TRACE(test_case.name);
+     std::vector<uint8_t> bytes = valid_bytes;
+-    EXPECT_EQ(bytes[40], 0x01);
+-    bytes[40] = 3;
+-    EXPECT_FALSE(SolanaMessage::DeserializeAsV1(bytes));
++    bytes.resize(
++        std::max(bytes.size(), test_case.offset + test_case.bytes.size()));
++    base::span(bytes)
++        .subspan(test_case.offset, test_case.bytes.size())
++        .copy_from(test_case.bytes);
++    EXPECT_NE(bytes, valid_bytes);
++    EXPECT_FALSE(SolanaMessage::Deserialize(bytes));
+   }
++}
+ 
+-  // Invalid NumAddresses.
+-  {
+-    std::vector<uint8_t> bytes = valid_bytes;
+-    EXPECT_EQ(bytes[41], 0x02);
+-    bytes[41] = 3;
+-    EXPECT_FALSE(SolanaMessage::DeserializeAsV1(bytes));
++TEST(SolanaMessageUnitTest, SerializeDeserializeV1Config) {
++  const struct {
++    uint8_t mask;
++    std::vector<uint8_t> values;
++    SolanaMessageConfig config;
++  } test_cases[] = {
++      {0b00000, {}, {}},
++      {0b00011, {1, 2, 3, 4, 5, 6, 7, 8}, {.priority_fee = 0x0807060504030201}},
++      {0b00100, {1, 2, 3, 4}, {.compute_unit_limit = 0x04030201}},
++      {0b01000, {1, 2, 3, 4}, {.loaded_accounts_data_size_limit = 0x04030201}},
++      {0b10000, {1, 2, 3, 4}, {.heap_size = 0x04030201}},
++      {0b10100,
++       {1, 0, 0, 0, 2, 0, 0, 0},
++       {.compute_unit_limit = 1, .heap_size = 2}},
++  };
++  for (const auto& test_case : test_cases) {
++    SCOPED_TRACE(testing::PrintToString(test_case.values));
++    std::vector<uint8_t> bytes = MakeV1MessageBytes(1, 1, 0);
++    bytes[4] = test_case.mask;
++    base::Extend(bytes, test_case.values);
++    auto message = SolanaMessage::Deserialize(bytes);
++    ASSERT_TRUE(message);
++    EXPECT_EQ(message->config(), test_case.config);
++    EXPECT_EQ(message->Serialize(nullptr), bytes);
+   }
++}
+ 
+-  // Invalid InstructionHeader.
+-  {
+-    std::vector<uint8_t> bytes = valid_bytes;
+-    EXPECT_EQ(bytes[108], 0x0c);
+-    bytes[108] = 0x0e;
+-    EXPECT_FALSE(SolanaMessage::DeserializeAsV1(bytes));
++TEST(SolanaMessageUnitTest, SerializeDeserializeV1Limits) {
++  // Min and max numbers of signers, addresses and instructions.
++  for (const auto& bytes :
++       {MakeV1MessageBytes(1, 1, 0), MakeV1MessageBytes(255, 255, 255)}) {
++    auto message = SolanaMessage::Deserialize(bytes);
++    ASSERT_TRUE(message);
++    EXPECT_EQ(message->Serialize(nullptr), bytes);
+   }
++
++  // Not enough addresses for signers.
++  EXPECT_FALSE(SolanaMessage::Deserialize(MakeV1MessageBytes(2, 1, 0)));
++
++  // Too many addresses.
++  auto addresses = SolanaMessage::Deserialize(MakeV1MessageBytes(1, 255, 0))
++                       ->static_account_keys();
++  addresses.push_back(*SolanaAddress::FromBase58(kFromAccount));
++  EXPECT_FALSE(SolanaMessage(mojom::SolanaMessageVersion::kV1, kRecentBlockhash,
++                             0, kFromAccount, SolanaMessageHeader(1, 0, 0),
++                             std::move(addresses), {}, {})
++                   .Serialize(nullptr));
++
++  // Too many instructions, too many accounts in an instruction and too much
++  // data in an instruction.
++  const SolanaAccountMeta account(kFromAccount, std::nullopt, true, true);
++  for (const auto& instructions :
++       {std::vector<SolanaInstruction>(
++            256, SolanaInstruction(mojom::kSolanaSystemProgramId, {}, {})),
++        std::vector<SolanaInstruction>({SolanaInstruction(
++            mojom::kSolanaSystemProgramId,
++            std::vector<SolanaAccountMeta>(256, account), {})}),
++        std::vector<SolanaInstruction>(
++            {SolanaInstruction(mojom::kSolanaSystemProgramId, {},
++                               std::vector<uint8_t>(UINT16_MAX + 1))})}) {
++    auto message = GetTestV1Message();
++    message.SetInstructionsForTesting(instructions);
++    EXPECT_FALSE(message.Serialize(nullptr));
++  }
++}
++
++TEST(SolanaMessageUnitTest, GetSignerAccountsFromSerializedMessageV1) {
++  std::vector<uint8_t> bytes = GetTestV1MessageBytes();
++  EXPECT_EQ(SolanaMessage::GetSignerAccountsFromSerializedMessage(bytes),
++            std::vector<std::string>({kFromAccount, kTestAccount}));
++
++  bytes.push_back(0);
++  EXPECT_FALSE(SolanaMessage::GetSignerAccountsFromSerializedMessage(bytes));
++  bytes.resize(bytes.size() - 2);
++  EXPECT_FALSE(SolanaMessage::GetSignerAccountsFromSerializedMessage(bytes));
++}
++
++TEST(SolanaMessageUnitTest, FromValueV1) {
++  // Config of the message would be lost.
++  EXPECT_FALSE(SolanaMessage::FromValue(GetTestV1Message().ToValue()));
+ }
+ 
+ }  // namespace brave_wallet
+diff --git a/components/brave_wallet/browser/solana_provider_impl.cc b/components/brave_wallet/browser/solana_provider_impl.cc
+index d040628..fb0c3ca 100644
+--- a/components/brave_wallet/browser/solana_provider_impl.cc
++++ b/components/brave_wallet/browser/solana_provider_impl.cc
+@@ -187,6 +187,11 @@ SolanaProviderImpl::GetDeserializedMessage(
+     return std::nullopt;
+   }
+ 
++  // V1 transactions are not supported yet.
++  if (SolanaMessage::HasV1Prefix(message_bytes)) {
++    return std::nullopt;
++  }
++
+   auto msg = SolanaMessage::Deserialize(message_bytes);
+   if (!msg) {
+     return std::nullopt;
+@@ -582,7 +587,7 @@ void SolanaProviderImpl::SignMessage(
+   }
+ 
+   // Prevent transaction payload from being signed
+-  if (SolanaMessage::DeserializeAsV1(blob_msg)) {
++  if (SolanaMessage::HasV1Prefix(blob_msg)) {
+     std::move(callback).Run(mojom::SolanaProviderError::kUnauthorized,
+                             l10n_util::GetStringUTF8(IDS_WALLET_NOT_AUTHED),
+                             base::DictValue());
+diff --git a/components/brave_wallet/browser/solana_test_utils.cc b/components/brave_wallet/browser/solana_test_utils.cc
+index 1e4ae6d..e91d5e1 100644
+--- a/components/brave_wallet/browser/solana_test_utils.cc
++++ b/components/brave_wallet/browser/solana_test_utils.cc
+@@ -8,8 +8,10 @@
+ #include <utility>
+ #include <vector>
+ 
++#include "base/check.h"
+ #include "base/containers/span.h"
+ #include "base/numerics/byte_conversions.h"
++#include "base/strings/string_number_conversions.h"
+ #include "brave/components/brave_wallet/browser/solana_account_meta.h"
+ #include "brave/components/brave_wallet/browser/solana_instruction.h"
+ #include "brave/components/brave_wallet/browser/solana_message.h"
+@@ -53,6 +55,43 @@ SolanaMessage GetTestV0Message() {
+       {instruction}, std::move(lookups));
+ }
+ 
++std::vector<uint8_t> GetTestV1MessageBytes() {
++  // Serialized with @solana/kit 8.7.0.
++  constexpr char kV1MessageHex[] =
++      "81"        // VersionByte
++      "020102"    // LegacyHeader
++      "1f000000"  // TransactionConfigMask
++      // LifetimeSpecifier: kRecentBlockhash
++      "83bf53c96cc1deffb04388d1db2a06a9f0898eb9a90611577b062a37a240785b"
++      "02"  // NumInstructions
++      "05"  // NumAddresses
++      // Addresses: kFromAccount, kTestAccount, kToAccount, system program, memo
++      // program
++      "22d035364b2e70377b0fe8092db2fcc43e40a9d54257c010986cfe94b72733c0"
++      "a133595b73d2d9d44c9fabc828969d46c547182cd16c8f043afbd73ec9ac9fc5"
++      "23d135364b2e70377b0fe8092db2fcc43e40a9d54257c010986cfe94b72733c0"
++      "0000000000000000000000000000000000000000000000000000000000000000"
++      "054a535a992921064d24e87160da387c7c35b5ddbc92bb81e41fa8404105448d"
++      "40420f0000000000"          // ConfigValues: priority fee
++      "400d0300"                  // ConfigValues: compute unit limit
++      "00000200"                  // ConfigValues: loaded accounts data size
++      "00000100"                  // ConfigValues: heap size
++      "03020c00"                  // InstructionHeaders[0]
++      "04010500"                  // InstructionHeaders[1]
++      "0002"                      // InstructionPayloads[0]: account indexes
++      "020000008096980000000000"  // InstructionPayloads[0]: data
++      "01"                        // InstructionPayloads[1]: account indexes
++      "4272617665";               // InstructionPayloads[1]: data
++  std::vector<uint8_t> bytes;
++  CHECK(base::HexStringToBytes(kV1MessageHex, &bytes));
++  return bytes;
++}
++
++SolanaMessage GetTestV1Message() {
++  auto message = SolanaMessage::Deserialize(GetTestV1MessageBytes());
++  return std::move(*message);
++}
++
+ SolanaInstruction GetAdvanceNonceAccountInstruction() {
+   return SolanaInstruction(
+       mojom::kSolanaSystemProgramId,
+diff --git a/components/brave_wallet/browser/solana_test_utils.h b/components/brave_wallet/browser/solana_test_utils.h
+index e6636ae..90af7a3 100644
+--- a/components/brave_wallet/browser/solana_test_utils.h
++++ b/components/brave_wallet/browser/solana_test_utils.h
+@@ -7,6 +7,7 @@
+ #define BRAVE_COMPONENTS_BRAVE_WALLET_BROWSER_SOLANA_TEST_UTILS_H_
+ 
+ #include <cstdint>
++#include <vector>
+ 
+ namespace brave_wallet {
+ 
+@@ -26,6 +27,10 @@ inline constexpr uint64_t kLastValidBlockHeight = 3090;
+ SolanaMessage GetTestLegacyMessage();
+ SolanaMessage GetTestV0Message();
+ 
++// V1 message with two signers, two instructions and all config values.
++std::vector<uint8_t> GetTestV1MessageBytes();
++SolanaMessage GetTestV1Message();
++
+ SolanaInstruction GetAdvanceNonceAccountInstruction();
+ 
+ }  // namespace brave_wallet
+diff --git a/components/brave_wallet/browser/solana_transaction.cc b/components/brave_wallet/browser/solana_transaction.cc
+index 1e89340..cb95aa2 100644
+--- a/components/brave_wallet/browser/solana_transaction.cc
++++ b/components/brave_wallet/browser/solana_transaction.cc
+@@ -10,6 +10,8 @@
+ #include "base/base64.h"
+ #include "base/check.h"
+ #include "base/containers/extend.h"
++#include "base/containers/span.h"
++#include "base/containers/span_reader.h"
+ #include "base/containers/to_vector.h"
+ #include "base/numerics/checked_math.h"
+ #include "base/strings/string_number_conversions.h"
+@@ -39,6 +41,13 @@ constexpr char kMaxRetries[] = "maxRetries";
+ constexpr char kPreflightCommitment[] = "preflightCommitment";
+ constexpr char kSkipPreflight[] = "skipPreflight";
+ 
++// Returns the size limit of a transaction. `bytes` are either its message or
++// the whole transaction.
++size_t GetMaxTxSize(base::span<const uint8_t> bytes) {
++  return SolanaMessage::HasV1Prefix(bytes) ? kSolanaMaxV1TxSize
++                                           : kSolanaMaxTxSize;
++}
++
+ }  // namespace
+ 
+ SolanaTransaction::SendOptions::SendOptions() = default;
+@@ -204,7 +213,8 @@ SolanaTransaction::GetSerializedMessage() const {
+   // the serialized message byte array.
+   std::vector<uint8_t> message_bytes;
+   if (!Base58Decode(sign_tx_param_->encoded_serialized_msg, &message_bytes,
+-                    kSolanaMaxTxSize, false)) {
++                    kSolanaMaxV1TxSize, false) ||
++      message_bytes.size() > GetMaxTxSize(message_bytes)) {
+     return std::nullopt;
+   }
+   auto signers =
+@@ -221,6 +231,8 @@ SolanaTransaction::GetSerializedMessage() const {
+ // A compact-array is serialized as the array length, followed by each array
+ // item. The array length is a special multi-byte encoding called compact-u16.
+ // See https://docs.solana.com/developing/programming-model/transactions.
++// A v1 transaction contains a message, followed by signatures. Their number is
++// only in the message header.
+ std::optional<std::vector<uint8_t>>
+ SolanaTransaction::GetSignedTransactionBytes(
+     KeyringService* keyring_service,
+@@ -249,7 +261,12 @@ SolanaTransaction::GetSignedTransactionBytes(
+            .AssignIfValid(&signers_size)) {
+     return std::nullopt;
+   }
+-  base::Extend(transaction_bytes, CompactU16Encode(signers_size));
++  const bool is_v1 = SolanaMessage::HasV1Prefix(message_bytes);
++  if (is_v1) {
++    base::Extend(transaction_bytes, message_bytes);
++  } else {
++    base::Extend(transaction_bytes, CompactU16Encode(signers_size));
++  }
+ 
+   // Assign selected account's signature, and keep signatures for other signers
+   // from dApp transaction if exists. Fill empty signatures for
+@@ -295,9 +312,11 @@ SolanaTransaction::GetSignedTransactionBytes(
+   DCHECK(num_of_sig == signers.size());
+ 
+   // Message.
+-  base::Extend(transaction_bytes, message_bytes);
++  if (!is_v1) {
++    base::Extend(transaction_bytes, message_bytes);
++  }
+ 
+-  if (transaction_bytes.size() > kSolanaMaxTxSize) {
++  if (transaction_bytes.size() > GetMaxTxSize(message_bytes)) {
+     return std::nullopt;
+   }
+   return transaction_bytes;
+@@ -320,12 +339,17 @@ std::string SolanaTransaction::GetUnsignedTransaction() const {
+     return "";
+   }
+ 
+-  base::Extend(transaction_bytes, CompactU16Encode(signers_size));
+   // Insert an empty (default) signature for each signer.
+-  ExtendWithEmptySignatures(transaction_bytes, signers_size);
+-  base::Extend(transaction_bytes, message_bytes);
++  if (SolanaMessage::HasV1Prefix(message_bytes)) {
++    base::Extend(transaction_bytes, message_bytes);
++    ExtendWithEmptySignatures(transaction_bytes, signers_size);
++  } else {
++    base::Extend(transaction_bytes, CompactU16Encode(signers_size));
++    ExtendWithEmptySignatures(transaction_bytes, signers_size);
++    base::Extend(transaction_bytes, message_bytes);
++  }
+ 
+-  if (transaction_bytes.size() > kSolanaMaxTxSize) {
++  if (transaction_bytes.size() > GetMaxTxSize(message_bytes)) {
+     return "";
+   }
+ 
+@@ -563,6 +587,11 @@ std::unique_ptr<SolanaTransaction> SolanaTransaction::FromValue(
+ // static
+ std::unique_ptr<SolanaTransaction> SolanaTransaction::FromSolanaTxData(
+     mojom::SolanaTxDataPtr solana_tx_data) {
++  // SolanaTxData has no field for config of a v1 message.
++  if (solana_tx_data->version == mojom::SolanaMessageVersion::kV1) {
++    return nullptr;
++  }
++
+   std::vector<SolanaInstruction> instructions;
+   SolanaInstruction::FromMojomSolanaInstructions(solana_tx_data->instructions,
+                                                  &instructions);
+@@ -603,15 +632,32 @@ std::unique_ptr<SolanaTransaction> SolanaTransaction::FromSolanaTxData(
+ std::unique_ptr<SolanaTransaction>
+ SolanaTransaction::FromSignedTransactionBytes(
+     const std::vector<uint8_t>& bytes) {
+-  if (bytes.empty() || bytes.size() > kSolanaMaxTxSize) {
++  if (bytes.empty() || bytes.size() > GetMaxTxSize(bytes)) {
+     return nullptr;
+   }
+ 
++  base::SpanReader<const uint8_t> reader(bytes);
++
++  // V1 transaction is Message followed by signatures(64 bytes each).
++  if (SolanaMessage::HasV1Prefix(bytes)) {
++    auto message = SolanaMessage::DeserializeV1(reader);
++    if (!message) {
++      return nullptr;
++    }
++    auto raw_signatures =
++        reader.Read(message->message_header().num_required_signatures *
++                    kSolanaSignatureSize);
++    if (!raw_signatures || reader.remaining() != 0) {
++      return nullptr;
++    }
++
++    return std::make_unique<SolanaTransaction>(std::move(*message),
++                                               base::ToVector(*raw_signatures));
++  }
++
+   // https://solana.com/docs/core/transactions/transaction-structure
+   // For Legacy and V0 transactions it is vector of signatures(64 bytes each)
+   // followed by Message.
+-  base::SpanReader<const uint8_t> reader(bytes);
+-
+   std::optional<uint16_t> num_of_signatures = CompactU16Decode(reader);
+   if (!num_of_signatures) {
+     return nullptr;
+@@ -623,6 +669,11 @@ SolanaTransaction::FromSignedTransactionBytes(
+     return nullptr;
+   }
+ 
++  // V1 transaction can't start with signatures.
++  if (SolanaMessage::HasV1Prefix(reader.remaining_span())) {
++    return nullptr;
++  }
++
+   auto message = SolanaMessage::Deserialize(reader.remaining_span());
+   if (!message) {
+     return nullptr;
+diff --git a/components/brave_wallet/browser/solana_transaction_unittest.cc b/components/brave_wallet/browser/solana_transaction_unittest.cc
+index 9b08f23..3f37f56 100644
+--- a/components/brave_wallet/browser/solana_transaction_unittest.cc
++++ b/components/brave_wallet/browser/solana_transaction_unittest.cc
+@@ -10,7 +10,9 @@
+ #include <utility>
+ 
+ #include "base/base64.h"
++#include "base/check.h"
+ #include "base/containers/extend.h"
++#include "base/strings/string_number_conversions.h"
+ #include "base/test/gtest_util.h"
+ #include "base/test/task_environment.h"
+ #include "base/test/test_future.h"
+@@ -42,6 +44,33 @@ constexpr char kTestAccount2[] = "3QpJ3j1vq1PfqJdvCcHKWuePykqoUYSvxyRb3Cnh79BD";
+ constexpr char kRecentBlockhash[] =
+     "9sHcv6xwn9YkB8nxTUGKDwPwNnmqVp5oAXxU8Fdkm4J6";
+ 
++// Transfer from kFromAccount to kToAccount where kTestAccount is the fee payer.
++// Serialized with @solana/kit 8.7.0.
++constexpr char kV1MessageHex[] =
++    "81"        // VersionByte
++    "020001"    // LegacyHeader
++    "07000000"  // TransactionConfigMask
++    // LifetimeSpecifier: kRecentBlockhash
++    "83bf53c96cc1deffb04388d1db2a06a9f0898eb9a90611577b062a37a240785b"
++    "01"  // NumInstructions
++    "04"  // NumAddresses
++    // Addresses: kTestAccount, kFromAccount, kToAccount, system program
++    "22d035364b2e70377b0fe8092db2fcc43e40a9d54257c010986cfe94b72733c0"
++    "22429cf97be77c370ae100ca86fd67dd76f3784f3ebd41a43162c2b6616fa1fe"
++    "ffe0e4f55eee1784ce2852f9dbcb679e6edb5df98f86cfacb34c4306a9a49526"
++    "0000000000000000000000000000000000000000000000000000000000000000"
++    "8813000000000000"           // ConfigValues: priority fee
++    "c2010000"                   // ConfigValues: compute unit limit
++    "03020c00"                   // InstructionHeaders[0]
++    "0102"                       // InstructionPayloads[0]: account indexes
++    "020000008096980000000000";  // InstructionPayloads[0]: data
++
++std::vector<uint8_t> GetV1MessageBytes() {
++  std::vector<uint8_t> bytes;
++  CHECK(base::HexStringToBytes(kV1MessageHex, &bytes));
++  return bytes;
++}
++
+ }  // namespace
+ 
+ class SolanaTransactionUnitTest : public testing::Test {
+@@ -371,6 +400,40 @@ TEST_F(SolanaTransactionUnitTest, FromSignedTransactionBytes) {
+   EXPECT_EQ(result->raw_signatures(), empty_signature);
+ }
+ 
++TEST_F(SolanaTransactionUnitTest, FromSignedTransactionBytesV1) {
++  std::vector<uint8_t> signatures(kSolanaSignatureSize, 1);
++  signatures.insert(signatures.end(), kSolanaSignatureSize, 2);
++  std::vector<uint8_t> transaction_bytes = GetV1MessageBytes();
++  base::Extend(transaction_bytes, signatures);
++
++  auto transaction =
++      SolanaTransaction::FromSignedTransactionBytes(transaction_bytes);
++  ASSERT_TRUE(transaction);
++  EXPECT_EQ(transaction->message()->version(),
++            mojom::SolanaMessageVersion::kV1);
++  EXPECT_EQ(transaction->message()->Serialize(nullptr), GetV1MessageBytes());
++  EXPECT_EQ(transaction->raw_signatures(), signatures);
++
++  for (size_t i = 0; i < transaction_bytes.size(); ++i) {
++    EXPECT_FALSE(
++        SolanaTransaction::FromSignedTransactionBytes(std::vector<uint8_t>(
++            transaction_bytes.begin() + i + 1, transaction_bytes.end())));
++    EXPECT_FALSE(
++        SolanaTransaction::FromSignedTransactionBytes(std::vector<uint8_t>(
++            transaction_bytes.begin(), transaction_bytes.begin() + i)));
++  }
++  transaction_bytes.push_back(0);
++  EXPECT_FALSE(
++      SolanaTransaction::FromSignedTransactionBytes(transaction_bytes));
++
++  // V1 message after signatures.
++  transaction_bytes = {2};
++  base::Extend(transaction_bytes, signatures);
++  base::Extend(transaction_bytes, GetV1MessageBytes());
++  EXPECT_FALSE(
++      SolanaTransaction::FromSignedTransactionBytes(transaction_bytes));
++}
++
+ TEST_F(SolanaTransactionUnitTest, FromToSolanaTxData) {
+   std::string from_account = "BrG44HdsEhzapvs8bEqzvkq4egwevS3fRE6ze2ENo6S8";
+   std::string to_account = "JDqrvDz8d8tFCADashbUKQDKfJZFobNy13ugN65t1wvV";
+@@ -496,6 +559,15 @@ TEST_F(SolanaTransactionUnitTest, FromToSolanaTxData) {
+   EXPECT_EQ(*transaction_from_solana_tx_data, transaction);
+ }
+ 
++TEST_F(SolanaTransactionUnitTest, FromSolanaTxDataV1) {
++  auto message = SolanaMessage::Deserialize(GetV1MessageBytes());
++  ASSERT_TRUE(message);
++  SolanaTransaction transaction(std::move(*message));
++  // Config of the message would be lost.
++  EXPECT_FALSE(
++      SolanaTransaction::FromSolanaTxData(transaction.ToSolanaTxData()));
++}
++
+ TEST_F(SolanaTransactionUnitTest, FromToValue) {
+   std::string from_account = "BrG44HdsEhzapvs8bEqzvkq4egwevS3fRE6ze2ENo6S8";
+   std::string to_account = "JDqrvDz8d8tFCADashbUKQDKfJZFobNy13ugN65t1wvV";
+@@ -870,6 +942,16 @@ TEST_F(SolanaTransactionUnitTest, GetSerializedMessage) {
+             std::make_pair(*expected_message_bytes2,
+                            std::vector<std::string>(
+                                {kFromAccount, kTestAccount, kToAccount})));
++
++  // Message is too big.
++  tx1.set_sign_tx_param(mojom::SolanaSignTransactionParam::New(
++      Base58Encode(std::vector<uint8_t>(kSolanaMaxTxSize, 1)),
++      std::vector<mojom::SignaturePubkeyPairPtr>()));
++  EXPECT_TRUE(tx1.GetSerializedMessage());
++  tx1.set_sign_tx_param(mojom::SolanaSignTransactionParam::New(
++      Base58Encode(std::vector<uint8_t>(kSolanaMaxTxSize + 1, 1)),
++      std::vector<mojom::SignaturePubkeyPairPtr>()));
++  EXPECT_FALSE(tx1.GetSerializedMessage());
+ }
+ 
+ TEST_F(SolanaTransactionUnitTest, GetSignedTransactionBytes) {
+@@ -1004,6 +1086,98 @@ TEST_F(SolanaTransactionUnitTest, GetSignedTransactionBytes) {
+   EXPECT_EQ(*result, expect_signed_tx_bytes);
+ }
+ 
++TEST_F(SolanaTransactionUnitTest, GetSignedTransactionBytesV1) {
++  ASSERT_TRUE(
++      RestoreWallet(keyring_service(), kMnemonicDivideCruise, "brave", false));
++  ASSERT_TRUE(AddAccount(keyring_service(), "Account 1"));
++  auto from_account = AddAccount(keyring_service(), "Account 2");
++  ASSERT_TRUE(from_account);
++  ASSERT_EQ(from_account->address, kFromAccount);
++
++  const std::vector<uint8_t> message_bytes = GetV1MessageBytes();
++  const std::vector<uint8_t> signature =
++      keyring_service()->SignMessageBySolanaKeyring(from_account->account_id,
++                                                    message_bytes);
++  ASSERT_EQ(signature.size(), kSolanaSignatureSize);
++
++  auto message = SolanaMessage::Deserialize(message_bytes);
++  ASSERT_TRUE(message);
++  SolanaTransaction transaction(std::move(*message));
++
++  // Signatures follow the message in the order of signers, missing signatures
++  // are empty.
++  std::vector<uint8_t> expected_bytes = message_bytes;
++  base::Extend(expected_bytes, std::vector<uint8_t>(kSolanaSignatureSize, 0));
++  base::Extend(expected_bytes, signature);
++  EXPECT_EQ(transaction.GetSignedTransactionBytes(
++                keyring_service(), from_account->account_id, nullptr),
++            expected_bytes);
++
++  expected_bytes = message_bytes;
++  base::Extend(expected_bytes,
++               std::vector<uint8_t>(kSolanaSignatureSize * 2, 0));
++  EXPECT_EQ(transaction.GetUnsignedTransaction(),
++            base::Base64Encode(expected_bytes));
++
++  // Signature of the fee payer is passed by dApp.
++  const std::vector<uint8_t> fee_payer_signature(kSolanaSignatureSize, 1);
++  auto sign_tx_param = mojom::SolanaSignTransactionParam::New();
++  sign_tx_param->encoded_serialized_msg = Base58Encode(message_bytes);
++  sign_tx_param->signatures.push_back(mojom::SignaturePubkeyPair::New(
++      mojom::SolanaSignature::New(fee_payer_signature), kTestAccount));
++  transaction.set_sign_tx_param(sign_tx_param.Clone());
++  expected_bytes = message_bytes;
++  base::Extend(expected_bytes, fee_payer_signature);
++  base::Extend(expected_bytes, signature);
++  EXPECT_EQ(transaction.GetSignedTransactionBytes(
++                keyring_service(), from_account->account_id, nullptr),
++            expected_bytes);
++}
++
++TEST_F(SolanaTransactionUnitTest, MaxTransactionSizeV1) {
++  ASSERT_TRUE(
++      RestoreWallet(keyring_service(), kMnemonicDivideCruise, "brave", false));
++  ASSERT_TRUE(AddAccount(keyring_service(), "Account 1"));
++  auto from_account = AddAccount(keyring_service(), "Account 2");
++  ASSERT_TRUE(from_account);
++
++  auto message = SolanaMessage::Deserialize(GetV1MessageBytes());
++  ASSERT_TRUE(message);
++  SolanaTransaction transaction(std::move(*message));
++
++  // Message without instruction data has 188 bytes, two signatures have 128.
++  const size_t max_data_size = kSolanaMaxV1TxSize - 188 - 128;
++  for (size_t data_size : {max_data_size, max_data_size + 1}) {
++    SCOPED_TRACE(data_size);
++    transaction.set_sign_tx_param(nullptr);
++    transaction.message()->SetInstructionsForTesting({SolanaInstruction(
++        mojom::kSolanaSystemProgramId,
++        {SolanaAccountMeta(kFromAccount, std::nullopt, true, true),
++         SolanaAccountMeta(kToAccount, std::nullopt, false, true)},
++        std::vector<uint8_t>(data_size, 1))});
++    auto message_bytes = transaction.message()->Serialize(nullptr);
++    ASSERT_TRUE(message_bytes);
++    std::vector<uint8_t> transaction_bytes = *message_bytes;
++    base::Extend(transaction_bytes,
++                 std::vector<uint8_t>(kSolanaSignatureSize * 2, 0));
++
++    const bool is_valid = transaction_bytes.size() <= kSolanaMaxV1TxSize;
++    EXPECT_EQ(is_valid, data_size == max_data_size);
++    EXPECT_EQ(is_valid, !!SolanaTransaction::FromSignedTransactionBytes(
++                            transaction_bytes));
++    EXPECT_EQ(is_valid, !transaction.GetUnsignedTransaction().empty());
++
++    transaction.set_sign_tx_param(mojom::SolanaSignTransactionParam::New(
++        Base58Encode(*message_bytes),
++        std::vector<mojom::SignaturePubkeyPairPtr>()));
++    EXPECT_EQ(is_valid,
++              transaction
++                  .GetSignedTransactionBytes(keyring_service(),
++                                             from_account->account_id, nullptr)
++                  .has_value());
++  }
++}
++
+ TEST_F(SolanaTransactionUnitTest, IsPartialSigned) {
+   auto msg = SolanaMessage::CreateLegacyMessage("", 0, kFromAccount, {});
+   ASSERT_TRUE(msg);
+diff --git a/components/brave_wallet/browser/solana_tx_manager.cc b/components/brave_wallet/browser/solana_tx_manager.cc
+index f079942..ecc5524 100644
+--- a/components/brave_wallet/browser/solana_tx_manager.cc
++++ b/components/brave_wallet/browser/solana_tx_manager.cc
+@@ -834,8 +834,10 @@ void SolanaTxManager::MakeTxDataFromBase64EncodedTransaction(
+     MakeTxDataFromBase64EncodedTransactionCallback callback) {
+   std::optional<std::vector<std::uint8_t>> transaction_bytes =
+       base::Base64Decode(encoded_transaction);
++  // V1 transactions are not supported yet.
+   if (!transaction_bytes || transaction_bytes->empty() ||
+-      transaction_bytes->size() > kSolanaMaxTxSize) {
++      transaction_bytes->size() > kSolanaMaxTxSize ||
++      SolanaMessage::HasV1Prefix(*transaction_bytes)) {
+     std::move(callback).Run(
+         nullptr, mojom::SolanaProviderError::kInternalError,
+         l10n_util::GetStringUTF8(IDS_WALLET_INTERNAL_ERROR));
+diff --git a/components/brave_wallet/browser/solana_tx_manager_unittest.cc b/components/brave_wallet/browser/solana_tx_manager_unittest.cc
+index ded84e7..67b4767 100644
+--- a/components/brave_wallet/browser/solana_tx_manager_unittest.cc
++++ b/components/brave_wallet/browser/solana_tx_manager_unittest.cc
+@@ -1467,6 +1467,15 @@ TEST_F(SolanaTxManagerUnitTest, MakeTxDataFromBase64EncodedTransaction) {
+       "YW5p", mojom::TransactionType::SolanaSwap, nullptr, nullptr,
+       mojom::SolanaProviderError::kInternalError,
+       l10n_util::GetStringUTF8(IDS_WALLET_INTERNAL_ERROR));
++
++  // KO: v1 transaction
++  auto v1_transaction = GetTestV1MessageBytes();
++  ExtendWithEmptySignatures(v1_transaction, uint8_t{2u});
++  ASSERT_TRUE(SolanaTransaction::FromSignedTransactionBytes(v1_transaction));
++  TestMakeTxDataFromBase64EncodedTransaction(
++      base::Base64Encode(v1_transaction), mojom::TransactionType::SolanaSwap,
++      nullptr, nullptr, mojom::SolanaProviderError::kInternalError,
++      l10n_util::GetStringUTF8(IDS_WALLET_INTERNAL_ERROR));
+ }
+ 
+ TEST_F(SolanaTxManagerUnitTest, DropTxWithInvalidBlockhash) {
+diff --git a/components/brave_wallet/common/brave_wallet.mojom b/components/brave_wallet/common/brave_wallet.mojom
+index fa7d5a7..231fc54 100644
+--- a/components/brave_wallet/common/brave_wallet.mojom
++++ b/components/brave_wallet/common/brave_wallet.mojom
+@@ -3418,6 +3418,7 @@ struct SolanaInstruction {
+ enum SolanaMessageVersion {
+   kLegacy = 0,
+   kV0 = 1,
++  kV1 = 2,
+ };
+ 
+ struct SolanaMessageAddressTableLookup {
+diff --git a/components/brave_wallet/common/brave_wallet_constants.h b/components/brave_wallet/common/brave_wallet_constants.h
+index 7bb2798..b50dfc0 100644
+--- a/components/brave_wallet/common/brave_wallet_constants.h
++++ b/components/brave_wallet/common/brave_wallet_constants.h
+@@ -16,6 +16,7 @@ inline constexpr size_t kSolanaHashSize = 32;
+ // 1232 = 1280(IPv6 minimum MTU) - 40(size of the IPv6 header) - 8(size of the
+ // fragment header)
+ inline constexpr size_t kSolanaMaxTxSize = 1232;
++inline constexpr size_t kSolanaMaxV1TxSize = 4096;
+ 
+ // https://docs.rs/schnorrkel/0.11.4/schnorrkel/keys/index.html#constants
+ inline constexpr size_t kSr25519SeedSize = 32;

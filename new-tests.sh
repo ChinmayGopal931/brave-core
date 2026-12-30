@@ -12,7 +12,7 @@ while read -r id t note; do
   else echo "ok ($1, exit $rc) $id $t"; [ "$1" = fail ] && grep -m1 -A6 "Failure" "/work/logs/$1-$t.log"; fi
 done < "$D/patches/tests.txt"
 if [ "$1" = pass ]; then
-  cd /work/src/brave; xvfb-run -a pnpm run test $W_PROGRAM --skip_build --filter="*Wallet*:*Eth*:*Solana*:*Bitcoin*:*Cardano*:*Keyring*:*Asset*:*SimpleHash*:*Tx*:*RLP*:*Bip39*:*Eip*:*ValueConversion*:*BlockchainRegistry*" > /work/logs/wider-all.log 2>&1 || bad=1
+  cd /work/src/brave; xvfb-run -a pnpm run test $W_PROGRAM --skip_build --filter="*Wallet*:*Eth*:*Solana*:*Bitcoin*:*Cardano*:*Keyring*:*Asset*:*SimpleHash*:*Tx*:*RLP*:*Bip39*:*Eip*:*ValueConversion*:*BlockchainRegistry*:*Orchard*:*ZCash*" > /work/logs/wider-all.log 2>&1 || bad=1
   tail -25 /work/logs/wider-all.log
 fi
 exit $bad
