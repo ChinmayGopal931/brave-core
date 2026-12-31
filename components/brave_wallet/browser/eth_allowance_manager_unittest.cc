@@ -428,6 +428,9 @@ class EthAllowanceManagerUnitTest : public testing::Test {
               ASSERT_FALSE(response.empty());
               if (get_logs_from_blocks_.size() <= refused_get_logs_count_) {
                 response = kEthAllowanceErrorResponse;
+              } else if (no_recent_logs_ &&
+                         get_logs_from_blocks_.back() != "earliest") {
+                response = R"({"jsonrpc":"2.0","id":1,"result":[]})";
               }
               url_loader_factory_.ClearResponses();
               url_loader_factory_.AddResponse(request.url.spec(), response);
@@ -578,6 +581,7 @@ class EthAllowanceManagerUnitTest : public testing::Test {
   std::vector<size_t> get_logs_contract_counts_;
   // How many of these requests, counted from the first one, fail.
   size_t refused_get_logs_count_ = 0;
+  bool no_recent_logs_ = false;
   // From the last discovery of TestAllowancesLoading.
   std::vector<std::string> incomplete_chain_ids_;
 };
@@ -999,6 +1003,17 @@ TEST_F(EthAllowanceManagerUnitTest, SplitsLongListsOfContracts) {
   EXPECT_THAT(get_logs_contract_counts_, testing::ElementsAre(1000u, 1u));
   EXPECT_THAT(incomplete_chain_ids_,
               testing::Not(testing::Contains(mojom::kMainnetChainId)));
+}
+
+TEST_F(EthAllowanceManagerUnitTest, KeepsHistoryFromSuccessfulBatch) {
+  // One full-history batch fails and one returns an older approval.
+  // No recent approvals were made.
+  refused_get_logs_count_ = 1;
+  no_recent_logs_ = true;
+  ExpectAllowancesDiscovered(CreateLongTokenListJson(), 1);
+  EXPECT_THAT(get_logs_contract_counts_,
+              testing::ElementsAre(1000u, 1u, 1000u));
+  EXPECT_THAT(incomplete_chain_ids_, testing::Contains(mojom::kMainnetChainId));
 }
 
 TEST_F(EthAllowanceManagerUnitTest, KeepsAllowancesIfAnotherRequestFails) {

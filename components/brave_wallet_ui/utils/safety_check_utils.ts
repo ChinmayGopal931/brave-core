@@ -7,6 +7,7 @@
 import { BraveWallet, SerializableTransactionInfo } from '../constants/types'
 
 // utils
+import { addressesMatch } from './account-utils'
 import { reduceAddress } from './reduce-address'
 import {
   getSetApprovalForAllOperator,
@@ -71,12 +72,17 @@ const countEqualCharacters = (first: string, second: string) => {
 const reverse = (text: string) => [...text].reverse().join('')
 
 /** Tells if someone could mistake an address for another one. */
-export const isLookalikeAddress = (address: string, otherAddress: string) => {
-  const first = address.toLowerCase().replace(ADDRESS_PREFIX, '')
-  const second = otherAddress.toLowerCase().replace(ADDRESS_PREFIX, '')
-  if (first === second) {
+export const isLookalikeAddress = (
+  address: string,
+  otherAddress: string,
+  coin = BraveWallet.CoinType.ETH,
+) => {
+  if (addressesMatch(address, otherAddress, coin)) {
     return false
   }
+  // Case can make addresses different without making them easy to tell apart.
+  const first = address.toLowerCase().replace(ADDRESS_PREFIX, '')
+  const second = otherAddress.toLowerCase().replace(ADDRESS_PREFIX, '')
   const startCount = countEqualCharacters(first, second)
   const endCount = countEqualCharacters(reverse(first), reverse(second))
   return (
@@ -187,9 +193,8 @@ export const getRecipientChecks = ({
     ]
   }
 
-  const normalizedRecipient = recipient.toLowerCase()
-  const paymentsToRecipient = pastPayments.filter(
-    ({ address }) => address.toLowerCase() === normalizedRecipient,
+  const paymentsToRecipient = pastPayments.filter(({ address }) =>
+    addressesMatch(address, recipient, coin),
   )
   if (paymentsToRecipient.length) {
     const lastTime = Math.max(...paymentsToRecipient.map(({ time }) => time))
@@ -206,7 +211,7 @@ export const getRecipientChecks = ({
   }
 
   const similarPayment = pastPayments.find(({ address }) =>
-    isLookalikeAddress(address, recipient),
+    isLookalikeAddress(address, recipient, coin),
   )
   if (similarPayment) {
     return [

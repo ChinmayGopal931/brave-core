@@ -286,6 +286,21 @@ describe('getRecipientChecks', () => {
     ])
   })
 
+  it('preserves the case of Solana addresses when checking past payments', () => {
+    const address = mockSolanaAccount.address
+    const args = {
+      coin: BraveWallet.CoinType.SOL,
+      pastPayments: [{ address, time: NOW - DAY }],
+    }
+    expect(getChecks(address, args)[0].level).toBe('ok')
+    // Both base58 strings decode to 32 bytes and refer to different accounts.
+    const other = address.replace('DrG', 'Drg')
+    expect(getChecks(other, args)[0].level).toBe('danger')
+    expect(getChecks(address.replace('DrG', 'Dra'), args)[0].level).toBe(
+      'danger',
+    )
+  })
+
   it('checks addresses on Polkadot', () => {
     const args = {
       coin: BraveWallet.CoinType.DOT,

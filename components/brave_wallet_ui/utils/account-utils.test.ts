@@ -94,6 +94,21 @@ describe('Account Utils', () => {
     )
   })
   describe('findAccountFromRegistry', () => {
+    it('ignores Ethereum checksum case but preserves Solana address case', () => {
+      expect(
+        findAccountByAddress(
+          mockAccount.address.toLowerCase(),
+          mockAccountsRegistry,
+        ),
+      ).toBe(mockAccount)
+      expect(
+        findAccountByAddress(
+          mockSolanaAccount.address.replace('DrG', 'Drg'),
+          mockAccountsRegistry,
+        ),
+      ).toBeUndefined()
+    })
+
     it.each(mockAccounts.filter((account) => account.address))(
       'should return account when address matches',
       (account) => {

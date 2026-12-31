@@ -8,7 +8,6 @@
 
 #include <map>
 #include <memory>
-#include <optional>
 #include <set>
 #include <string>
 #include <tuple>
@@ -16,6 +15,7 @@
 
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
+#include "base/types/expected.h"
 #include "base/values.h"
 #include "brave/components/brave_wallet/common/brave_wallet.mojom.h"
 #include "brave/components/brave_wallet/common/brave_wallet_types.h"
@@ -46,9 +46,11 @@ class EthAllowanceManager {
   void Reset();
 
  private:
-  // `responses` has one item per request, without a value if it failed.
+  // Keep the addresses of failed batches so only those are retried.
+  using BatchResult = base::expected<std::vector<Log>, base::ListValue>;
   void OnGetAllowances(int task_id,
-                       std::vector<std::optional<std::vector<Log>>> responses);
+                       std::vector<Log> logs,
+                       std::vector<BatchResult> responses);
 
   void LoadCachedAllowances(
       const std::string& chain_id,
@@ -84,15 +86,16 @@ class EthAllowanceManager {
                          uint256_t block_num,
                          mojom::ProviderError error,
                          const std::string& error_message);
-  void RequestAllowances(int task_id, const uint256_t& from_block);
+  void RequestAllowances(int task_id,
+                         const uint256_t& from_block,
+                         std::vector<base::ListValue> address_filters,
+                         std::vector<Log> logs);
   bool IsAllTasksCompleted() const;
   void MaybeMergeAllResultsAndCallBack();
   void OnDiscoverEthAllowancesCompleted(
       const std::vector<mojom::AllowanceInfoPtr>& result,
       const std::vector<std::string>& incomplete_chain_ids);
 
-  // By chain id.
-  std::map<std::string, base::ListValue> contract_addresses_;
   std::set<std::string> incomplete_chain_ids_;
   int get_block_tasks_{0};
   std::map<int, std::unique_ptr<EthAllowanceTask>> allowance_discovery_tasks_;

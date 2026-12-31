@@ -81,17 +81,17 @@ export const getTokenApprovalKey = ({
 }: Pick<
   TokenApproval,
   'accountId' | 'chainId' | 'tokenAddress' | 'spenderAddress' | 'solanaDelegate'
->) =>
-  [
+>) => {
+  const key = [
     accountId.uniqueKey,
     chainId,
     tokenAddress,
     spenderAddress,
     // An account can have more than one token account for the same token.
     solanaDelegate?.tokenAccount,
-  ]
-    .join('_')
-    .toLowerCase()
+  ].join('_')
+  return solanaDelegate ? key : key.toLowerCase()
+}
 
 export const isUnlimitedAllowance = ({
   allowance,
@@ -176,7 +176,8 @@ export const groupTokenApprovals = (
 ): TokenApprovalGroup[] => {
   const groups = new Map<string, TokenApproval[]>()
   for (const approval of approvals) {
-    const key = `${approval.chainId}_${approval[groupBy]}`.toLowerCase()
+    const address = approval[groupBy]
+    const key = `${approval.chainId}_${approval.solanaDelegate ? address : address.toLowerCase()}`
     groups.set(key, [...(groups.get(key) ?? []), approval])
   }
   return [...groups].map(([key, groupApprovals]) => ({

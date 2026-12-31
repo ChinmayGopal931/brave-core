@@ -11,6 +11,7 @@ import { BraveWallet } from '$wallet/constants/types'
 // queries
 import {
   useGetAccountDelegationsQuery,
+  useGetERC20AllowanceQuery,
   useGetTokenApprovalsQuery,
   useRemoveAccountDelegationMutation,
   useRevokeTokenApprovalsMutation,
@@ -89,7 +90,7 @@ const makeStore = (transactionInfos: BraveWallet.TransactionInfo[] = []) => {
     .mockResolvedValue({ allowances: [], incompleteChainIds: [] })
   jsonRpcService.getERC20TokenAllowance = jest
     .fn()
-    .mockResolvedValue({ allowance: '0x32' })
+    .mockResolvedValue({ allowance: '0x32', error: ProviderError.kSuccess })
   jsonRpcService.getERC20TokenBalance = jest
     .fn()
     .mockResolvedValue({ balance: '0x64' })
@@ -140,6 +141,36 @@ const solanaApproval: TokenApproval = {
   balance: '100',
   solanaDelegate,
 }
+
+it('refreshes a deposit allowance when an earlier spend confirms', async () => {
+  const { store, jsonRpcService } = makeStore()
+  const { result } = renderHook(
+    () =>
+      useGetERC20AllowanceQuery({
+        chainId: mockEthMainnet.chainId,
+        ownerAddress: mockAccount.accountId.address,
+        contractAddress: TOKEN,
+        spenderAddress: SPENDER,
+      }),
+    renderHookOptionsWithMockStore(store),
+  )
+  await waitFor(() => expect(result.current.currentData).toEqual('0x32'))
+  jsonRpcService.getERC20TokenAllowance = jest
+    .fn()
+    .mockResolvedValue({ allowance: '0x0', error: ProviderError.kSuccess })
+  await act(async () => {
+    await store.dispatch(
+      walletApi.endpoints.transactionStatusChanged.initiate({
+        chainId: mockEthMainnet.chainId,
+        coinType: BraveWallet.CoinType.ETH,
+        fromAccountId: mockAccount.accountId,
+        id: 'earlier-deposit',
+        txStatus: TransactionStatus.Confirmed,
+      }),
+    )
+  })
+  await waitFor(() => expect(result.current.currentData).toEqual('0x0'))
+})
 
 describe('getTokenApprovals', () => {
   it('asks the token how much a spender can take now', async () => {
@@ -363,8 +394,118 @@ describe('revokeTokenApprovals', () => {
     })
   })
 
+  it('skips a permission that was already revoked since the list loaded', async () => {
+    const { store, txService, jsonRpcService } = makeStore()
+    jsonRpcService.getERC20TokenAllowance = jest.fn().mockResolvedValue({
+      allowance: '0x0',
+      error: ProviderError.kSuccess,
+      errorMessage: '',
+    })
+    await revoke(store, [{ ...approval, allowance: '0x32', balance: '0x64' }])
+    expect(txService.addUnapprovedEvmTransaction).not.toHaveBeenCalled()
+  })
+
+  it('refreshes a stale row and continues the remaining ERC-20 revokes', async () => {
+    const { store, txService, jsonRpcService, braveWalletService } = makeStore()
+    await getData(store, useGetTokenApprovalsQuery)
+    jest.mocked(jsonRpcService.getERC20TokenAllowance).mockResolvedValueOnce({
+      allowance: '0x0000',
+      error: ProviderError.kSuccess,
+      errorMessage: '',
+    })
+    const selected = { ...approval, allowance: '0x32', balance: '0x64' }
+    const other = { ...selected, tokenAddress: SPENDER, spenderAddress: TOKEN }
+    const { isSuccess } = await revoke(store, [selected, other])
+    expect(isSuccess).toBe(true)
+    expect(txService.addUnapprovedEvmTransaction).toHaveBeenCalledTimes(1)
+    expect(txService.addUnapprovedEvmTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({ to: other.tokenAddress }),
+    )
+    await waitFor(() =>
+      expect(braveWalletService.discoverEthAllowances).toHaveBeenCalledTimes(2),
+    )
+  })
+
+  it.each([
+    ['0x12', ProviderError.kInternalError],
+    ['invalid', ProviderError.kSuccess],
+  ])(
+    'rejects an invalid allowance response (%s, %s)',
+    async (allowance, error) => {
+      const { store, txService, jsonRpcService } = makeStore()
+      jsonRpcService.getERC20TokenAllowance = jest.fn().mockResolvedValue({
+        allowance,
+        error,
+        errorMessage: 'invalid',
+      })
+      const { isError } = await revoke(store, [
+        { ...approval, allowance: '0x32', balance: '0x64' },
+      ])
+      expect(isError).toBe(true)
+      expect(txService.addUnapprovedEvmTransaction).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([
+    ['delegate', [{ ...solanaDelegate, delegate: 'other' }]],
+    ['token account', [{ ...solanaDelegate, tokenAccount: 'other' }]],
+    ['program', [{ ...solanaDelegate, tokenProgramId: 'other' }]],
+    ['mint', [{ ...solanaDelegate, mint: 'other' }]],
+    ['owner', []],
+  ] as const)(
+    'does not queue a revoke for a different Solana %s',
+    async (_, delegates) => {
+      const { store, txService, jsonRpcService } = makeStore()
+      jsonRpcService.getSolanaTokenDelegates = jest.fn().mockResolvedValue({
+        delegates,
+        error: SolanaProviderError.kSuccess,
+        errorMessage: '',
+      })
+      getAPIProxy().solanaTxManagerProxy.makeTokenProgramRevokeTxData = jest
+        .fn()
+        .mockResolvedValue({
+          txData: mockSolanaTransactionInfo.txDataUnion.solanaTxData,
+        })
+      txService.addUnapprovedSolanaTransaction = jest
+        .fn()
+        .mockResolvedValue({ success: true })
+      const { isError } = await revoke(store, [solanaApproval])
+      expect(isError).toBe(true)
+      expect(jsonRpcService.getSolanaTokenDelegates).toHaveBeenCalledWith(
+        mockSolanaAccount.address,
+        mockSolanaMainnetNetwork.chainId,
+      )
+      expect(txService.addUnapprovedSolanaTransaction).not.toHaveBeenCalled()
+    },
+  )
+
+  it('stops a bulk revoke on a failed delegate lookup and refreshes the list', async () => {
+    const { store, braveWalletService, jsonRpcService } = makeStore()
+    await getData(store, useGetTokenApprovalsQuery)
+    jsonRpcService.getSolanaTokenDelegates = jest.fn().mockResolvedValue({
+      delegates: [solanaDelegate],
+      error: SolanaProviderError.kInternalError,
+      errorMessage: 'offline',
+    })
+    const { solanaTxManagerProxy } = getAPIProxy()
+    solanaTxManagerProxy.makeTokenProgramRevokeTxData = jest.fn()
+    const { isError } = await revoke(store, [solanaApproval, solanaApproval])
+    expect(isError).toBe(true)
+    expect(
+      solanaTxManagerProxy.makeTokenProgramRevokeTxData,
+    ).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(braveWalletService.discoverEthAllowances).toHaveBeenCalledTimes(2),
+    )
+  })
+
   it('adds a transaction that frees a token account on Solana', async () => {
-    const { store, txService } = makeStore()
+    const { store, txService, jsonRpcService } = makeStore()
+    jsonRpcService.getSolanaTokenDelegates = jest.fn().mockResolvedValue({
+      delegates: [solanaDelegate],
+      error: SolanaProviderError.kSuccess,
+      errorMessage: '',
+    })
     const { solanaTxManagerProxy } = getAPIProxy()
     const txData = mockSolanaTransactionInfo.txDataUnion.solanaTxData
     solanaTxManagerProxy.makeTokenProgramRevokeTxData = jest
@@ -392,7 +533,12 @@ describe('revokeTokenApprovals', () => {
   })
 
   it('returns an error if the token program is unknown', async () => {
-    const { store, txService } = makeStore()
+    const { store, txService, jsonRpcService } = makeStore()
+    jsonRpcService.getSolanaTokenDelegates = jest.fn().mockResolvedValue({
+      delegates: [solanaDelegate],
+      error: SolanaProviderError.kSuccess,
+      errorMessage: '',
+    })
     getAPIProxy().solanaTxManagerProxy.makeTokenProgramRevokeTxData = jest
       .fn()
       .mockResolvedValue({ txData: null, errorMessage: 'invalid' })

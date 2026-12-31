@@ -146,7 +146,6 @@ void EthAllowanceManager::DiscoverEthAllowancesOnAllSupportedChains(
   }
 
   allowance_discovery_tasks_.clear();
-  contract_addresses_.clear();
   incomplete_chain_ids_.clear();
   get_block_tasks_ = 0;
 
@@ -191,7 +190,6 @@ void EthAllowanceManager::OnGetCurrentBlock(
     return;
   }
 
-  contract_addresses_.insert_or_assign(chain_id, std::move(contract_addresses));
   for (const auto& account_address : account_addresses) {
     std::string account_address_hex;
     if (!PadHexEncodedParameter(account_address, &account_address_hex)) {
@@ -201,37 +199,49 @@ void EthAllowanceManager::OnGetCurrentBlock(
     allowance_discovery_tasks_.insert_or_assign(
         task_id, std::make_unique<EthAllowanceTask>(
                      task_id, chain_id, account_address_hex, block_num));
+    std::vector<base::ListValue> address_filters;
+    for (const auto& contract_address : contract_addresses) {
+      if (address_filters.empty() ||
+          address_filters.back().size() == kMaxContractsPerRequest) {
+        address_filters.emplace_back();
+      }
+      address_filters.back().Append(contract_address.Clone());
+    }
+
     RequestAllowances(
-        task_id, GetFirstBlockToSearch(prefs_, chain_id, account_address_hex));
+        task_id, GetFirstBlockToSearch(prefs_, chain_id, account_address_hex),
+        std::move(address_filters), {});
   }
   get_block_tasks_--;
 }
 
-void EthAllowanceManager::RequestAllowances(int task_id,
-                                            const uint256_t& from_block) {
+void EthAllowanceManager::RequestAllowances(
+    int task_id,
+    const uint256_t& from_block,
+    std::vector<base::ListValue> address_filters,
+    std::vector<Log> logs) {
   const auto& task = *allowance_discovery_tasks_.at(task_id);
-  const auto& contract_addresses = contract_addresses_.at(task.chain_id_);
 
   base::ListValue topics;
   topics.Append(ToHex(KeccakHash(
       base::byte_span_from_cstring(kApprovalTopicFunctionSignature))));
   topics.Append(task.account_address_);
 
-  std::vector<base::ListValue> address_filters;
-  for (const auto& contract_address : contract_addresses) {
-    if (address_filters.empty() ||
-        address_filters.back().size() == kMaxContractsPerRequest) {
-      address_filters.emplace_back();
-    }
-    address_filters.back().Append(contract_address.Clone());
-  }
-
-  const auto barrier_callback =
-      base::BarrierCallback<std::optional<std::vector<Log>>>(
-          address_filters.size(),
-          base::BindOnce(&EthAllowanceManager::OnGetAllowances,
-                         weak_ptr_factory_.GetWeakPtr(), task_id));
+  const auto barrier_callback = base::BarrierCallback<BatchResult>(
+      address_filters.size(),
+      base::BindOnce(&EthAllowanceManager::OnGetAllowances,
+                     weak_ptr_factory_.GetWeakPtr(), task_id, std::move(logs)));
   for (auto& address_filter : address_filters) {
+    auto result = base::BindOnce(
+        [](base::ListValue addresses, const std::vector<Log>& logs,
+           base::Value rawlogs, mojom::ProviderError error,
+           const std::string& error_message) -> BatchResult {
+          if (error != mojom::ProviderError::kSuccess) {
+            return base::unexpected(std::move(addresses));
+          }
+          return logs;
+        },
+        address_filter.Clone());
     json_rpc_service_->EthGetLogs(
         task.chain_id_,
         base::DictValue()
@@ -240,12 +250,7 @@ void EthAllowanceManager::RequestAllowances(int task_id,
             .Set(kFromBlock, from_block == 0 ? kEarliestBlock
                                              : Uint256ValueToHex(from_block))
             .Set(kToBlock, Uint256ValueToHex(task.latest_block_number_)),
-        base::BindOnce([](const std::vector<Log>& logs, base::Value rawlogs,
-                          mojom::ProviderError error,
-                          const std::string& error_message) {
-          return error == mojom::ProviderError::kSuccess ? std::optional(logs)
-                                                         : std::nullopt;
-        }).Then(barrier_callback));
+        std::move(result).Then(barrier_callback));
   }
 }
 
@@ -311,16 +316,24 @@ void EthAllowanceManager::LoadCachedAllowances(
 }
 
 // Processes each data portion retrieved from logs
-void EthAllowanceManager::OnGetAllowances(
-    int task_id,
-    std::vector<std::optional<std::vector<Log>>> responses) {
+void EthAllowanceManager::OnGetAllowances(int task_id,
+                                          std::vector<Log> logs,
+                                          std::vector<BatchResult> responses) {
   auto* task = base::FindPtrOrNull(allowance_discovery_tasks_, task_id);
   if (!task) {
     MaybeMergeAllResultsAndCallBack();
     return;
   }
 
-  const bool has_failed = std::ranges::contains(responses, std::nullopt);
+  std::vector<base::ListValue> failed;
+  for (auto& response : responses) {
+    if (response.has_value()) {
+      base::Extend(logs, std::move(*response));
+    } else {
+      failed.push_back(std::move(response.error()));
+    }
+  }
+  const bool has_failed = !failed.empty();
   if (has_failed && !task->only_recent_blocks_) {
     const uint256_t from_block =
         task->latest_block_number_ > kRecentBlocks
@@ -330,18 +343,12 @@ void EthAllowanceManager::OnGetAllowances(
     task->is_incomplete_ =
         from_block >
         GetFirstBlockToSearch(prefs_, task->chain_id_, task->account_address_);
-    RequestAllowances(task_id, from_block);
+    RequestAllowances(task_id, from_block, std::move(failed), std::move(logs));
     return;
   }
   task->is_incomplete_ |= has_failed;
 
-  std::vector<Log> logs_tmp;
-  for (auto& response : responses) {
-    if (response) {
-      base::Extend(logs_tmp, std::move(*response));
-    }
-  }
-  std::sort(logs_tmp.begin(), logs_tmp.end(),
+  std::sort(logs.begin(), logs.end(),
             [](const Log& first, const Log& second) -> bool {
               return std::tie(first.block_number, first.log_index) <
                      std::tie(second.block_number, second.log_index);
@@ -351,7 +358,7 @@ void EthAllowanceManager::OnGetAllowances(
   std::map<std::string, mojom::AllowanceInfoPtr> allowance_map;
   // Put cached data into the map first if available.
   LoadCachedAllowances(task->chain_id_, task->account_address_, allowance_map);
-  for (const auto& log_item : logs_tmp) {
+  for (const auto& log_item : logs) {
     // Skip pending logs.
     if (log_item.block_number == 0) {
       continue;

@@ -104,7 +104,7 @@ const renderWithService = async (
   braveWalletService.discoverEthAllowances = search
   jsonRpcService.getERC20TokenAllowance = jest
     .fn()
-    .mockResolvedValue({ allowance })
+    .mockResolvedValue({ allowance, error: ProviderError.kSuccess })
   jsonRpcService.getERC20TokenBalance = jest.fn().mockResolvedValue({ balance })
   jsonRpcService.getSolanaTokenDelegates = jest
     .fn()

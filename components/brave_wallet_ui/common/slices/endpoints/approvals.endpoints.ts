@@ -166,20 +166,24 @@ export const approvalsEndpoints = ({
       queryFn: async (approvals, { endpoint }, _extraOptions, baseQuery) => {
         try {
           const { data: api } = baseQuery(undefined)
+          let allQueued = true
           for (const approval of approvals) {
-            const { success, errorMessage } = approval.solanaDelegate
+            const result = approval.solanaDelegate
               ? await addRevokeSolanaDelegateTransaction(
                   api,
                   approval,
                   approval.solanaDelegate,
                 )
               : await addRevokeEthAllowanceTransaction(api, approval)
-            if (!success) {
-              throw new Error(errorMessage)
+            if (!result) {
+              // Already revoked. Continue the other rows of a bulk request.
+              allQueued = false
+            } else if (!result.success) {
+              throw new Error(result.errorMessage)
             }
           }
 
-          return { data: true }
+          return { data: allQueued }
         } catch (error) {
           return handleEndpointError(
             endpoint,
@@ -188,7 +192,8 @@ export const approvalsEndpoints = ({
           )
         }
       },
-      invalidatesTags: ['Transactions'],
+      invalidatesTags: (allQueued) =>
+        allQueued ? ['Transactions'] : ['Transactions', 'TokenApprovals'],
     }),
 
     /** Adds a transaction that the user must confirm. */
@@ -423,15 +428,21 @@ async function addRevokeEthAllowanceTransaction(
 ) {
   // Only an ERC-20 token answers. On an NFT contract, this transaction would
   // give access to the NFT with the ID 0.
-  const { allowance, errorMessage } =
+  const { allowance, error, errorMessage } =
     await api.jsonRpcService.getERC20TokenAllowance(
       tokenAddress,
       accountId.address,
       spenderAddress,
       chainId,
     )
-  if (!allowance) {
+  if (
+    error !== BraveWallet.ProviderError.kSuccess
+    || !/^(0x[0-9a-f]+|[0-9]+)$/i.test(allowance)
+  ) {
     return { success: false, errorMessage }
+  }
+  if (new Amount(allowance).isZero()) {
+    return undefined
   }
 
   // Fails for an address that is on the sanctions list.
@@ -455,14 +466,33 @@ async function addRevokeEthAllowanceTransaction(
 
 async function addRevokeSolanaDelegateTransaction(
   api: WalletApiProxy,
-  { accountId, chainId }: TokenApproval,
+  { accountId, chainId, tokenAddress, spenderAddress }: TokenApproval,
   delegate: BraveWallet.SolanaTokenDelegate,
 ) {
+  // Revoke acts on a token account's current delegate, not a specific spender.
+  const current = await api.jsonRpcService.getSolanaTokenDelegates(
+    accountId.address,
+    chainId,
+  )
+  if (current.error !== BraveWallet.SolanaProviderError.kSuccess) {
+    return { success: false, errorMessage: current.errorMessage }
+  }
+  if (
+    !current.delegates.some(
+      (item) =>
+        item.tokenAccount === delegate.tokenAccount
+        && item.tokenProgramId === delegate.tokenProgramId
+        && item.mint === tokenAddress
+        && item.delegate === spenderAddress,
+    )
+  ) {
+    return { success: false, errorMessage: 'Solana delegation changed' }
+  }
   const { txData, errorMessage } =
     await api.solanaTxManagerProxy.makeTokenProgramRevokeTxData(
       delegate.tokenProgramId,
       delegate.tokenAccount,
-      delegate.mint,
+      tokenAddress,
       accountId.address,
     )
   if (!txData) {

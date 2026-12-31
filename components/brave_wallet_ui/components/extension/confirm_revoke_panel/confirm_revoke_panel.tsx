@@ -79,6 +79,7 @@ export const ConfirmRevokePanel = () => {
   )
   const { data: tokenApprovals } = useGetTokenApprovalsQuery(
     solanaTxData ? undefined : skipToken,
+    { refetchOnMountOrArgChange: true },
   )
 
   if (!fromAccount || !selectedPendingTransaction || !transactionDetails) {
@@ -89,9 +90,11 @@ export const ConfirmRevokePanel = () => {
   const solanaApproval =
     solanaTxData
     && tokenApprovals?.approvals.find(
-      ({ chainId, solanaDelegate }) =>
+      ({ accountId, chainId, solanaDelegate }) =>
         chainId === selectedPendingTransaction.chainId
-        && solanaDelegate?.tokenAccount === solanaTxData.toWalletAddress,
+        && accountId.uniqueKey === fromAccount.accountId.uniqueKey
+        && solanaDelegate?.tokenAccount === solanaTxData.toWalletAddress
+        && solanaDelegate.mint === solanaTxData.tokenAddress,
     )
   const solanaDelegate = solanaApproval?.solanaDelegate
   const token = erc20ApproveTokenInfo ?? transactionDetails.token

@@ -76,6 +76,19 @@ describe('getTokenApprovalKey', () => {
     )
   })
 
+  it('keeps case-sensitive Solana delegates in separate revoke groups', () => {
+    const approvals = ['DrG', 'Drg'].map((spenderAddress) =>
+      makeApproval({
+        spenderAddress,
+        solanaDelegate: makeSolanaDelegate('same'),
+      }),
+    )
+    expect(getTokenApprovalKey(approvals[0])).not.toBe(
+      getTokenApprovalKey(approvals[1]),
+    )
+    expect(groupTokenApprovals(approvals, 'spenderAddress')).toHaveLength(2)
+  })
+
   it('tells the token accounts on Solana apart', () => {
     expect(
       getTokenApprovalKey(
