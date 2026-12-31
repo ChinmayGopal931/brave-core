@@ -20,7 +20,6 @@ import {
   parseAaveReserve,
   parseLidoReport,
   parseSkyRate,
-  SECONDS_PER_YEAR,
   SolanaVoteAccount,
 } from '$wallet/utils/earn_rate_utils'
 import {
@@ -197,14 +196,9 @@ export async function getSolanaRate(api: WalletApiProxy): Promise<EarnRate> {
     0,
   )
   const secondsPerSlot = slots ? seconds / slots : DEFAULT_SECONDS_PER_SLOT
-  const validators = getGoodValidators(
-    current,
-    epoch,
-    SECONDS_PER_YEAR / (slotsInEpoch * secondsPerSlot),
-  )
-  const rates = validators.map(({ rate }) => rate).sort((a, b) => a - b)
+  // Vote credits measure participation. These RPCs provide no staking rewards.
+  const validators = getGoodValidators(current, epoch)
   return {
-    perYear: rates[Math.floor(rates.length / 2)],
     isOpen: validators.length > 0,
     staking: {
       validators,

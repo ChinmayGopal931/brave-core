@@ -435,6 +435,9 @@ export const tokenEndpoints = ({
           )
         }
       },
+      // A confirmed approval or spend can change the available allowance
+      // while the next deposit is still waiting for confirmation.
+      providesTags: ['TokenApprovals'],
     }),
     discoverAssets: mutation<true, void>({
       queryFn: async (

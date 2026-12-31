@@ -168,6 +168,7 @@ export const {
   useAcknowledgeSwitchChainRequestMutation,
   useAddAccountMutation,
   useAddEarnTransactionsMutation,
+  useAddEvmTransactionsMutation,
   useAddHiddenAccountMutation,
   useAddUserTokenMutation,
   useApproveERC20AllowanceMutation,

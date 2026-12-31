@@ -21,6 +21,7 @@ import {
 
 // utils
 import { handleEndpointError } from '$wallet/utils/api-utils'
+import { handleAddTransactionsError } from './add_evm_transactions'
 import {
   getEarnMoves,
   getEthBalances,
@@ -150,11 +151,7 @@ export const earnEndpoints = ({
           await addEarnTransactions(baseQuery(undefined).data, request)
           return { data: true }
         } catch (error) {
-          return handleEndpointError(
-            endpoint,
-            'Unable to add the transactions',
-            error,
-          )
+          return handleAddTransactionsError(endpoint, error)
         }
       },
       invalidatesTags: ['Transactions'],

@@ -18,7 +18,7 @@ import {
   useEarnRate,
   useEarnRates,
   useEarnTokens,
-  useIsEarnTransactionPending,
+  usePendingEarnAccounts,
 } from '$wallet/common/hooks/use_earn'
 import { useAddEarnTransactions } from './hooks/use_add_earn_transactions'
 import { useEarnedAmount } from './hooks/use_earned_amount'
@@ -103,10 +103,17 @@ const renderEarn = async (props: {
     getFiat: (id, value) =>
       id === withoutPrice ? undefined : new Amount(value),
   })
-  jest.mocked(useIsEarnTransactionPending).mockReturnValue(isPending)
   jest
-    .mocked(useAddEarnTransactions)
-    .mockReturnValue({ add, isError: false, isLoading: false })
+    .mocked(usePendingEarnAccounts)
+    .mockReturnValue(
+      new Set(isPending ? [mockAccount.accountId.uniqueKey] : []),
+    )
+  jest.mocked(useAddEarnTransactions).mockReturnValue({
+    add,
+    approvalCleanupFailed: false,
+    isError: false,
+    isLoading: false,
+  })
   jest
     .mocked(useEarnedAmount)
     .mockImplementation((_, { accountId }) => earned[accountId.uniqueKey])
@@ -170,6 +177,22 @@ describe('Earn', () => {
     expect(container).toHaveTextContent('$230.00')
     expect(container).toHaveTextContent(
       `${S.BRAVE_WALLET_EARN_YEARLY_ESTIMATE} $10.00`,
+    )
+  })
+
+  it('does not need a rate for a stopped stake to estimate other positions', async () => {
+    const { container } = await renderEarn({
+      balances: [
+        createMockEarnBalance('sol', {
+          deposited: '1000',
+          stakes: [createMockStake('stopped', '1000')],
+        }),
+        createMockEarnBalance('usdc', { deposited: '100' }),
+      ],
+      rates: { usdc: { perYear: 0.03, isOpen: true } },
+    })
+    expect(container).toHaveTextContent(
+      `${S.BRAVE_WALLET_EARN_YEARLY_ESTIMATE} $3.00`,
     )
   })
 
@@ -411,6 +434,65 @@ describe('Earn', () => {
     expect(container).not.toHaveTextContent('9 USDC')
   })
 
+  it('withdraws from the position the user selected on the overview', async () => {
+    await renderEarn({
+      balances: [
+        createMockEarnBalance('usdc', { deposited: '5000000' }),
+        createMockEarnBalance('usdc', {
+          accountId: mockEthAccount.accountId,
+          deposited: '7000000',
+        }),
+      ],
+      rates: { usdc: { isOpen: true } },
+    })
+
+    await clickText('7 USDC')
+    expect(usePendingEarnAccounts).toHaveBeenLastCalledWith(
+      getEarnOption('usdc'),
+      mockEthAccount.accountId.uniqueKey,
+    )
+    await clickText(S.BRAVE_WALLET_EARN_TAKE_OUT)
+    await typeText(S.BRAVE_WALLET_SWAP_FROM, '1')
+    await clickButton(`${S.BRAVE_WALLET_EARN_TAKE_OUT_AMOUNT} 1 USDC`)
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'withdraw',
+        accountId: mockEthAccount.accountId,
+      }),
+    )
+  })
+
+  it('keeps the selected position through a partial refresh and reordering', async () => {
+    const first = createMockEarnBalance('usdc', { deposited: '5000000' })
+    const balances = [
+      first,
+      createMockEarnBalance('usdc', {
+        accountId: mockEthAccount.accountId,
+        deposited: '7000000',
+      }),
+    ]
+    const { container, rerender } = await renderEarn({
+      balances,
+      rates: { usdc: { isOpen: true } },
+    })
+    await clickText('5 USDC')
+    balances.shift()
+    await rerender()
+    expect(container).toHaveTextContent(S.BRAVE_WALLET_EARN_BALANCES_INCOMPLETE)
+    expect(container).not.toHaveTextContent(S.BRAVE_WALLET_EARN_TAKE_OUT)
+    balances.push(first)
+    await rerender()
+    await clickText(S.BRAVE_WALLET_EARN_TAKE_OUT)
+    await typeText(S.BRAVE_WALLET_SWAP_FROM, '1')
+    await clickButton(`${S.BRAVE_WALLET_EARN_TAKE_OUT_AMOUNT} 1 USDC`)
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'withdraw',
+        accountId: mockAccount.accountId,
+      }),
+    )
+  })
+
   it('never offers another deposit when opened from Private Earn', async () => {
     const { container } = await renderEarn({
       optionId: 'usdc',
@@ -427,6 +509,26 @@ describe('Earn', () => {
     expect(container).not.toHaveTextContent(S.BRAVE_WALLET_EARN_TAKE_OUT)
     expect(container).not.toHaveTextContent(mockAccount.name)
     expect(container).toHaveTextContent(mockEthAccount.name)
+  })
+
+  it('does not use a cached balance of an account that is gone', async () => {
+    const { container } = await renderEarn({
+      optionId: 'usdc',
+      accountKey: 'gone',
+      balances: [
+        createMockEarnBalance('usdc', { available: '5000000' }),
+        createMockEarnBalance('usdc', {
+          accountId: { ...mockEthAccount.accountId, uniqueKey: 'gone' },
+          deposited: '7000000',
+          available: '8000000',
+        }),
+      ],
+      rates: { usdc: { isOpen: true } },
+    })
+    expect(container).toHaveTextContent(S.BRAVE_WALLET_EARN_BALANCES_INCOMPLETE)
+    expect(container).not.toHaveTextContent(S.BRAVE_WALLET_EARN_TAKE_OUT)
+    await typeText(S.BRAVE_WALLET_SWAP_FROM, '1')
+    expect(getButton(`${S.BRAVE_WALLET_DEPOSIT_X} 1 USDC`)).toBeDisabled()
   })
 
   it('keeps the requested account when its first balance is missing', async () => {
@@ -540,10 +642,47 @@ describe('Earn', () => {
     expect(container).toHaveTextContent(S.BRAVE_WALLET_EARN_PENDING)
     expect(refetch).not.toHaveBeenCalled()
 
-    jest.mocked(useIsEarnTransactionPending).mockReturnValue(false)
+    jest.mocked(usePendingEarnAccounts).mockReturnValue(new Set<string>())
     await rerender()
     expect(getButton(`${S.BRAVE_WALLET_DEPOSIT_X} 4 USDC`)).toBeEnabled()
     expect(container).not.toHaveTextContent(S.BRAVE_WALLET_EARN_PENDING)
+    expect(refetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('only waits on the affected account when switching between positions', async () => {
+    const { refetch, rerender } = await renderEarn({
+      optionId: 'usdc',
+      balances: [
+        createMockEarnBalance('usdc', {
+          available: '5000000',
+          deposited: '5000000',
+        }),
+        createMockEarnBalance('usdc', {
+          accountId: mockEthAccount.accountId,
+          available: '4000000',
+          deposited: '4000000',
+        }),
+      ],
+      isPending: true,
+      rates: { usdc: { isOpen: true } },
+    })
+    await typeText(S.BRAVE_WALLET_SWAP_FROM, '1')
+    const deposit = `${S.BRAVE_WALLET_DEPOSIT_X} 1 USDC`
+    expect(getButton(deposit)).toBeDisabled()
+    await clickText(`${mockEthAccount.name} (4 USDC)`)
+    expect(getButton(deposit)).toBeEnabled()
+
+    await clickText(S.BRAVE_WALLET_EARN_TAKE_OUT)
+    await typeText(S.BRAVE_WALLET_SWAP_FROM, '1')
+    const withdraw = `${S.BRAVE_WALLET_EARN_TAKE_OUT_AMOUNT} 1 USDC`
+    expect(getButton(withdraw)).toBeDisabled()
+    await clickText(`${mockEthAccount.name} (4 USDC)`)
+    expect(getButton(withdraw)).toBeEnabled()
+    jest
+      .mocked(usePendingEarnAccounts)
+      .mockReturnValue(new Set([mockEthAccount.accountId.uniqueKey]))
+    await rerender()
+    expect(getButton(withdraw)).toBeDisabled()
     expect(refetch).toHaveBeenCalledTimes(1)
   })
 

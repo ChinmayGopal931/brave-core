@@ -60,13 +60,13 @@ std::vector<mojom::TransactionInfoPtr> TxManager::GetAllTransactionInfo(
 void TxManager::RejectTransaction(const std::string& tx_meta_id,
                                   RejectTransactionCallback callback) {
   std::unique_ptr<TxMeta> meta = tx_state_manager_->GetTx(tx_meta_id);
-  if (!meta) {
+  // A queued approval may already have been signed while its deposit failed.
+  if (!meta || meta->status() != mojom::TransactionStatus::Unapproved) {
     std::move(callback).Run(false);
     return;
   }
   meta->set_status(mojom::TransactionStatus::Rejected);
-  tx_state_manager_->AddOrUpdateTx(*meta);
-  std::move(callback).Run(true);
+  std::move(callback).Run(tx_state_manager_->AddOrUpdateTx(*meta));
 }
 
 bool TxManager::RevalidateTransactionForApproval(

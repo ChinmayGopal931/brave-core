@@ -60,8 +60,8 @@ const SOLANA_ANSWERS: Record<string, unknown> = {
       commission,
       epochCredits: [94, 95, 96, 97, 98, 99].map((epoch) => [
         epoch,
-        (epoch - 93) * 14_650_000_000,
-        (epoch - 94) * 14_650_000_000,
+        (epoch - 93) * 6_000_000,
+        (epoch - 94) * 6_000_000,
       ]),
     })),
   },
@@ -212,16 +212,16 @@ describe('getSolanaRate', () => {
     )
     expect(isOpen).toBe(true)
     expect(staking).toEqual({
-      validators: [0, 1, 2, 4].map((commission) =>
-        expect.objectContaining({ address: `validator ${commission}` }),
-      ),
+      validators: [0, 1, 2, 4].map((commission) => ({
+        address: `validator ${commission}`,
+        commission,
+      })),
       // 10,000 slots of 0.25 seconds.
       secondsUntilNextEpoch: 2500,
       minimumStake: '1000000000',
       accountDeposit: '2282880',
     })
-    expect(perYear).toBe(staking?.validators[1].rate)
-    expect(perYear).toBeCloseTo(0.0433, 4)
+    expect(perYear).toBeUndefined()
   })
 
   it('expects slots of 0.2 seconds if the last ones are unknown', async () => {
@@ -229,7 +229,7 @@ describe('getSolanaRate', () => {
       makeApi({ ...SOLANA_ANSWERS, getRecentPerformanceSamples: [] }),
     )
     expect(staking?.secondsUntilNextEpoch).toBe(2000)
-    expect(perYear).toBeCloseTo(0.0544, 4)
+    expect(perYear).toBeUndefined()
   })
 
   it('is closed without a good validator', async () => {

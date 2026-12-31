@@ -152,8 +152,11 @@ export const useEarnBalances = () => {
   }
 }
 
-/** Tells if a deposit or a withdrawal is on its way. */
-export const useIsEarnTransactionPending = (option?: EarnOption) => {
+/** Accounts with a deposit or withdrawal on its way. */
+export const usePendingEarnAccounts = (
+  option?: EarnOption,
+  accountKey?: string,
+) => {
   // queries
   const { data: ethTransactions = [] } = useGetTransactionsQuery({
     accountId: null,
@@ -166,13 +169,23 @@ export const useIsEarnTransactionPending = (option?: EarnOption) => {
     coinType: BraveWallet.CoinType.SOL,
   })
 
-  // computed
-  return [...ethTransactions, ...solanaTransactions].some((tx) => {
-    const action = isTransactionInProgress(tx) ? getEarnAction(tx) : undefined
-    // DAI and USDS become the same deposit. Only SOL has no receipt.
-    return (
-      !!action
-      && (!option || action.option.receipt?.address === option.receipt?.address)
-    )
-  })
+  return React.useMemo(() => {
+    const pending = new Set<string>()
+    for (const tx of [...ethTransactions, ...solanaTransactions]) {
+      const key = tx.fromAccountId.uniqueKey
+      if (accountKey !== undefined && key !== accountKey) {
+        continue
+      }
+      const action = isTransactionInProgress(tx) ? getEarnAction(tx) : undefined
+      // DAI and USDS become the same deposit. Only SOL has no receipt.
+      if (
+        action
+        && (!option
+          || action.option.receipt?.address === option.receipt?.address)
+      ) {
+        pending.add(key)
+      }
+    }
+    return pending
+  }, [accountKey, ethTransactions, option, solanaTransactions])
 }

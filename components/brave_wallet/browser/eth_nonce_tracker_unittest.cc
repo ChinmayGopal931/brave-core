@@ -80,6 +80,35 @@ class EthNonceTrackerUnitTest : public testing::Test {
   sync_preferences::TestingPrefServiceSyncable prefs_;
 };
 
+TEST_F(EthNonceTrackerUnitTest, FillsGapBeforeSubmittedTx) {
+  base::ScopedTempDir temp_dir;
+  CHECK(temp_dir.CreateUniqueTempDir());
+  auto tx_storage = CreateTxStorageForTest(temp_dir.GetPath());
+  auto account_resolver_delegate =
+      std::make_unique<AccountResolverDelegateForTest>();
+  EthTxStateManager tx_state_manager(*tx_storage, *account_resolver_delegate);
+  EthNonceTracker nonce_tracker(&tx_state_manager, json_rpc_service());
+
+  SetTransactionCount(7);
+
+  auto eth_acc = account_resolver_delegate->RegisterAccount(
+      MakeAccountId(mojom::CoinType::ETH, mojom::KeyringId::kDefault,
+                    mojom::AccountKind::kDerived,
+                    "0x2f015c60e0be116b1f0cd534704db9c92118fb6a"));
+
+  base::test::TestFuture<bool, uint256_t> future;
+
+  EthTxMeta meta(eth_acc, std::make_unique<EthTransaction>());
+  meta.set_id(TxMeta::GenerateMetaID());
+  meta.set_chain_id(mojom::kMainnetChainId);
+  meta.set_status(mojom::TransactionStatus::Submitted);
+  meta.tx()->set_nonce(uint256_t(8));
+  ASSERT_TRUE(tx_state_manager.AddOrUpdateTx(meta));
+  nonce_tracker.GetNextNonce(mojom::kMainnetChainId, eth_acc,
+                             future.GetCallback());
+  EXPECT_EQ(future.Take(), std::make_tuple(true, uint256_t{7}));
+}
+
 TEST_F(EthNonceTrackerUnitTest, GetNonce) {
   base::ScopedTempDir temp_dir;
   CHECK(temp_dir.CreateUniqueTempDir());

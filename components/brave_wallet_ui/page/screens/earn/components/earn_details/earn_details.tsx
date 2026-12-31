@@ -22,7 +22,7 @@ import {
   useEarnBalances,
   useEarnRate,
   useEarnTokens,
-  useIsEarnTransactionPending,
+  usePendingEarnAccounts,
 } from '$wallet/common/hooks/use_earn'
 import { useExplorer } from '$wallet/common/hooks/explorer'
 import { useEarnedAmount } from '../../hooks/use_earned_amount'
@@ -124,6 +124,7 @@ export const EarnDetails = ({
 
   // hooks
   const token = useEarnTokens()[option.id]
+  const { accounts, hasData: hasAccounts } = useAccountsQuery()
   const { isLoading: isRateLoading, rate } = useEarnRate(option)
   const validatorChoice = useValidatorChoice(rate?.staking?.validators)
   const {
@@ -132,8 +133,8 @@ export const EarnDetails = ({
     isLoading: areBalancesLoading,
     refetch,
   } = useEarnBalances()
-  const isPending = useIsEarnTransactionPending(option)
-  const wasPending = React.useRef(isPending)
+  const pendingAccounts = usePendingEarnAccounts(option, accountKey)
+  const previousPending = React.useRef(pendingAccounts)
   const { data: networks } = useGetNetworksQuery()
   const openExplorer = useExplorer(
     networks?.find(({ chainId }) => chainId === option.chainId),
@@ -141,14 +142,16 @@ export const EarnDetails = ({
 
   // computed
   const { name, url } = EARN_PLACES[option.placeId]
-  // Private Earn is scoped to one account, including when only other
-  // accounts have deposits or the node returned a partial result.
-  const allBalances =
-    accountKey === undefined
-      ? walletBalances
-      : walletBalances.filter(
-          ({ accountId }) => accountId.uniqueKey === accountKey,
-        )
+  // A cached balance can outlive its account. Never fall back to another
+  // account while opening a position or refreshing Private Earn.
+  const accountKeys = new Set(
+    accounts.map(({ accountId }) => accountId.uniqueKey),
+  )
+  const allBalances = walletBalances.filter(
+    ({ accountId }) =>
+      accountKeys.has(accountId.uniqueKey)
+      && (accountKey === undefined || accountId.uniqueKey === accountKey),
+  )
   const balances = allBalances
     .filter(({ optionId }) => optionId === option.id)
     .sort((a, b) => new Amount(b.available).minus(a.available).toNumber())
@@ -163,11 +166,11 @@ export const EarnDetails = ({
 
   // effects
   React.useEffect(() => {
-    if (wasPending.current && !isPending) {
+    if ([...previousPending.current].some((key) => !pendingAccounts.has(key))) {
       refetch()
     }
-    wasPending.current = isPending
-  }, [isPending, refetch])
+    previousPending.current = pendingAccounts
+  }, [pendingAccounts, refetch])
 
   // render
   return (
@@ -216,12 +219,13 @@ export const EarnDetails = ({
         >
           {getLocale(S.BRAVE_WALLET_EARN_RATES_NOTE)}
         </Text>
-        {isPending && <PendingNote />}
+        {pendingAccounts.size > 0 && <PendingNote />}
       </BalanceCard>
 
       {(isIncomplete
         || (accountKey !== undefined
           && !areBalancesLoading
+          && hasAccounts
           && !balances.length)) && (
         <Section>
           <Alert type='warning'>
@@ -264,8 +268,8 @@ export const EarnDetails = ({
           validatorChoice={validatorChoice}
           balances={balances}
           allBalances={allBalances}
-          isLoading={isRateLoading || areBalancesLoading}
-          isPending={isPending}
+          isLoading={isRateLoading || areBalancesLoading || !hasAccounts}
+          pendingAccounts={pendingAccounts}
         />
       ) : option.placeId === 'lido' ? (
         <LidoExit
@@ -277,14 +281,14 @@ export const EarnDetails = ({
           option={option}
           balances={deposits}
           staking={rate?.staking}
-          isPending={isPending}
+          pendingAccounts={pendingAccounts}
         />
       ) : (
         <WithdrawForm
           option={depositOption}
           rate={rate}
           balances={deposits}
-          isPending={isPending}
+          pendingAccounts={pendingAccounts}
         />
       )}
 

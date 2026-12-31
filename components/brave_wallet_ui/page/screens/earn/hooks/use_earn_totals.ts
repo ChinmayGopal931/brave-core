@@ -42,12 +42,14 @@ export const useEarnTotals = (positions: EarnPosition[]) => {
       getFiat(option.id, getEarningAmount(balance, ['earning', 'stopping'])),
     ),
     totalPerYear: addUp(({ balance, option }) => {
+      const earning = getEarningAmount(balance, ['earning'])
+      if (earning === '0') {
+        return Amount.zero()
+      }
       const perYear = rates[option.id]?.perYear
       return perYear === undefined
         ? undefined
-        : getFiat(option.id, getEarningAmount(balance, ['earning']))?.times(
-            perYear,
-          )
+        : getFiat(option.id, earning)?.times(perYear)
     }),
   }
 }

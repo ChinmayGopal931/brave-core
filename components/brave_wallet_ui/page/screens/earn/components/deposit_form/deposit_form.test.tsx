@@ -92,7 +92,7 @@ const renderForm = async (
             ...balances,
           ]}
           isLoading={false}
-          isPending={false}
+          pendingAccounts={new Set<string>()}
           {...overrides}
         />
       </MemoryRouter>,
@@ -108,9 +108,12 @@ const getError = () => document.querySelector('[slot="errors"]')
 describe('DepositForm', () => {
   beforeEach(() => {
     add.mockResolvedValue(true)
-    jest
-      .mocked(useAddEarnTransactions)
-      .mockReturnValue({ add, isError: false, isLoading: false })
+    jest.mocked(useAddEarnTransactions).mockReturnValue({
+      add,
+      approvalCleanupFailed: false,
+      isError: false,
+      isLoading: false,
+    })
     jest
       .mocked(useEarnTokens)
       .mockReturnValue({ usdc: mockUSDCoin, dai: mockDaiToken })
@@ -149,22 +152,40 @@ describe('DepositForm', () => {
   })
 
   it('waits until the network confirmed the last change', async () => {
-    await renderForm('usdc', { isOpen: true }, '5000000', { isPending: true })
+    await renderForm('usdc', { isOpen: true }, '5000000', {
+      pendingAccounts: new Set([mockAccount.accountId.uniqueKey]),
+    })
     await typeText(S.BRAVE_WALLET_SWAP_FROM, '4')
     expect(getButton(`${S.BRAVE_WALLET_DEPOSIT_X} 4 USDC`)).toBeDisabled()
   })
 
   it('keeps the amount if it added no transaction', async () => {
     add.mockResolvedValue(false)
-    jest
-      .mocked(useAddEarnTransactions)
-      .mockReturnValue({ add, isError: true, isLoading: false })
+    jest.mocked(useAddEarnTransactions).mockReturnValue({
+      add,
+      approvalCleanupFailed: false,
+      isError: true,
+      isLoading: false,
+    })
     await renderForm('usdc', { isOpen: true }, '5000000')
     await typeText(S.BRAVE_WALLET_SWAP_FROM, '4')
     await clickButton(`${S.BRAVE_WALLET_DEPOSIT_X} 4 USDC`)
     expect(getInput(S.BRAVE_WALLET_SWAP_FROM)).toHaveValue('4')
     expect(
       screen.getByText(S.BRAVE_WALLET_CREATE_TRANSACTION_ERROR),
+    ).toBeInTheDocument()
+  })
+
+  it('warns when an approval may still be awaiting confirmation', async () => {
+    jest.mocked(useAddEarnTransactions).mockReturnValue({
+      add,
+      approvalCleanupFailed: true,
+      isError: true,
+      isLoading: false,
+    })
+    await renderForm('usdc', { isOpen: true }, '5000000')
+    expect(
+      screen.getByText(S.BRAVE_WALLET_DEPOSIT_APPROVAL_CLEANUP_ERROR),
     ).toBeInTheDocument()
   })
 
@@ -270,6 +291,23 @@ describe('DepositForm', () => {
       validatorAddress: mockValidatorAddress,
     })
     expect(getInput(S.BRAVE_WALLET_SWAP_FROM)).toHaveValue('')
+  })
+
+  it('still allows staking with commission but no yield estimate', async () => {
+    const validators = [{ address: mockValidatorAddress, commission: 3 }]
+    await renderForm(
+      'sol',
+      { isOpen: true, staking: { ...mockStaking, validators } },
+      '3007282880',
+    )
+    await typeText(S.BRAVE_WALLET_SWAP_FROM, '2')
+    expect(
+      document.querySelector(`leo-option[value="${mockValidatorAddress}"]`),
+    ).toHaveTextContent('3%')
+    expect(
+      screen.queryByText(S.BRAVE_WALLET_EARN_YOU_EARN),
+    ).not.toBeInTheDocument()
+    expect(getButton(`${S.BRAVE_WALLET_EARN_STAKE_AMOUNT} 2 SOL`)).toBeEnabled()
   })
 
   it("doesn't stake less than the network allows", async () => {

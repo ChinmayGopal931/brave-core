@@ -20,6 +20,7 @@ import {
   SELECTORS,
 } from '$wallet/utils/earn_transaction_utils'
 import { callContract } from './earn_network'
+import { addEvmTransactions } from '../add_evm_transactions'
 
 // 350,000. The network can't estimate a deposit before it has the approval. A
 // deposit of DAI needs the most, about 240,000.
@@ -45,28 +46,20 @@ export const addEarnTransactions = (
     : addEthTransactions(api, request)
 
 async function addEthTransactions(api: WalletApiProxy, request: EarnRequest) {
-  const { chainId, coin } = getEarnOption(request.optionId)
-  const addedIds: string[] = []
-  for (const { data, gasLimit, to, value } of await getEthCalls(api, request)) {
-    const { errorMessage, success, txMetaId } =
-      await api.txService.addUnapprovedEvmTransaction({
-        chainId,
-        from: request.accountId,
-        to,
-        value,
-        gasLimit: gasLimit ?? '',
-        data,
-        swapInfo: undefined,
-      })
-    if (!success) {
-      // Nobody should confirm an approval if the deposit isn't there.
-      for (const id of addedIds) {
-        await api.txService.rejectTransaction(coin, chainId, id)
-      }
-      throw new Error(errorMessage)
-    }
-    addedIds.push(txMetaId)
-  }
+  const { chainId } = getEarnOption(request.optionId)
+  const calls = await getEthCalls(api, request)
+  await addEvmTransactions(
+    api.txService,
+    calls.map(({ data, gasLimit, to, value }) => ({
+      chainId,
+      from: request.accountId,
+      to,
+      value,
+      gasLimit: gasLimit ?? '',
+      data,
+      swapInfo: undefined,
+    })),
+  )
 }
 
 /** The calls depend on each other, so the user has to confirm them in order. */

@@ -11,7 +11,6 @@ import type { SolanaValidator } from '$wallet/utils/earn_rate_utils'
 // utils
 import { formatLocale, getLocale } from '$web-common/locale'
 import { getAddressLabel } from '$wallet/utils/account-utils'
-import { formatRate } from '$wallet/utils/earn_utils'
 
 // components
 import {
@@ -32,6 +31,11 @@ interface Props {
 
 export const ValidatorDropdown = (props: Props) => {
   const { count, onChange, selected, validators } = props
+  const label = ({ address, commission }: SolanaValidator) =>
+    formatLocale(S.BRAVE_WALLET_EARN_VALIDATOR_OPTION, {
+      $1: getAddressLabel(address),
+      $2: `${commission}%`,
+    })
 
   return (
     <>
@@ -42,20 +46,13 @@ export const ValidatorDropdown = (props: Props) => {
         <div slot='label'>
           <FieldLabel>{getLocale(S.BRAVE_WALLET_EARN_VALIDATOR)}</FieldLabel>
         </div>
-        <div slot='value'>
-          {selected
-            && `${getAddressLabel(selected.address)} \u00b7 ${formatRate(selected.rate)}`}
-        </div>
-        {validators.map(({ address, commission, rate }) => (
+        <div slot='value'>{selected && label(selected)}</div>
+        {validators.map((validator) => (
           <leo-option
-            key={address}
-            value={address}
+            key={validator.address}
+            value={validator.address}
           >
-            {formatLocale(S.BRAVE_WALLET_EARN_VALIDATOR_OPTION, {
-              $1: getAddressLabel(address),
-              $2: formatRate(rate),
-              $3: `${commission}%`,
-            })}
+            {label(validator)}
           </leo-option>
         ))}
       </Dropdown>

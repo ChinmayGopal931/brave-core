@@ -101,35 +101,34 @@ describe('earn_rate_utils', () => {
       ]),
       ...other,
     })
-    const AVERAGE = 14_650_000_000
+    const TYPICAL = 6_000_000
 
-    it('leaves out validators that pay less, keep much or are too large', () => {
+    it('filters on votes, commission, history and stake size', () => {
       const validators = getGoodValidators(
         [
-          makeVoteAccount('good', AVERAGE),
-          makeVoteAccount('better', 1.1 * AVERAGE),
-          makeVoteAccount('lazy', 0.5 * AVERAGE),
+          makeVoteAccount('good', TYPICAL),
+          makeVoteAccount('better', TYPICAL + 600_000),
+          makeVoteAccount('lazy', 0.5 * TYPICAL),
           makeVoteAccount('offline', 0),
-          makeVoteAccount('greedy', 2 * AVERAGE, { commission: 10 }),
-          makeVoteAccount('large', 100 * AVERAGE, {
+          makeVoteAccount('greedy', 2 * TYPICAL, { commission: 10 }),
+          makeVoteAccount('large', 100 * TYPICAL, {
             activatedStake: 10_000_000 * 1e9,
           }),
-          makeVoteAccount('unused', AVERAGE, { activatedStake: 0 }),
-          makeVoteAccount('new', AVERAGE, {
-            epochCredits: [[99, 1.2 * AVERAGE, 0]],
+          makeVoteAccount('unused', TYPICAL, { activatedStake: 0 }),
+          makeVoteAccount('new', TYPICAL, {
+            epochCredits: [[99, 1.2 * TYPICAL, 0]],
           }),
-          makeVoteAccount('offline since epoch 99', AVERAGE, {
+          makeVoteAccount('offline since epoch 99', TYPICAL, {
             epochCredits: [94, 95, 96, 97, 98, 99].map((epoch) => [
               epoch,
-              epoch < 99 ? AVERAGE : 0,
+              epoch < 99 ? TYPICAL : 0,
               0,
             ]),
           }),
-          makeVoteAccount('lazier', 0.4 * AVERAGE),
-          makeVoteAccount('laziest', 0.3 * AVERAGE),
+          makeVoteAccount('lazier', 0.4 * TYPICAL),
+          makeVoteAccount('laziest', 0.3 * TYPICAL),
         ],
         100,
-        337.7,
       )
       expect(validators.map(({ address }) => address)).toEqual([
         'good',
@@ -137,41 +136,72 @@ describe('earn_rate_utils', () => {
       ])
     })
 
-    it('never promises more than the network pays on average', () => {
+    it('does not favor a smaller validator with fewer votes', () => {
       const validators = getGoodValidators(
         [
-          ...Array.from({ length: 50 }, (_, i) =>
-            makeVoteAccount(`normal ${i}`, AVERAGE),
-          ),
-          // Earned 20 times as much as its stake usually would.
-          makeVoteAccount('lucky', AVERAGE / 5, {
+          makeVoteAccount('normal', TYPICAL, { commission: 5 }),
+          makeVoteAccount('small', TYPICAL / 5, {
             activatedStake: 1_000 * 1e9,
+          }),
+          makeVoteAccount('also normal', TYPICAL),
+        ],
+        100,
+      )
+      expect(validators).toEqual([
+        { address: 'normal', commission: 5 },
+        { address: 'also normal', commission: 0 },
+      ])
+    })
+
+    it('ignores the current epoch and requires the previous one', () => {
+      const history = makeVoteAccount('one', TYPICAL).epochCredits
+      const validators = getGoodValidators(
+        [
+          makeVoteAccount('ongoing', TYPICAL, {
+            epochCredits: [...history, [100, 10, 0]],
+          }),
+          makeVoteAccount('missing', TYPICAL, {
+            epochCredits: [...history.slice(0, -1), [100, TYPICAL, 0]],
+          }),
+          makeVoteAccount('only four completed', TYPICAL, {
+            epochCredits: [...history.slice(-4), [100, TYPICAL, 0]],
           }),
         ],
         100,
-        337.7,
       )
-      expect(validators).toHaveLength(51)
-      expect(validators[0].rate).toBeCloseTo(0.0507, 4)
-      expect(validators[50].address).toBe('lucky')
-      expect(validators[50].rate).toBeCloseTo(0.051, 3)
+      expect(validators).toEqual([{ address: 'ongoing', commission: 0 }])
     })
 
-    it('takes what the validator keeps from the rate', () => {
-      const [validator] = getGoodValidators(
-        [makeVoteAccount('one', AVERAGE, { commission: 5 })],
+    it('treats equal vote performance equally below the stake cap', () => {
+      const validators = getGoodValidators(
+        [
+          makeVoteAccount('A', 6_000_000, { commission: 2 }),
+          makeVoteAccount('B', 6_000_000, {
+            commission: 2,
+            activatedStake: 200_000 * 1e9,
+          }),
+        ],
         100,
-        337.7,
       )
-      expect(validator.rate).toBeCloseTo(0.0481, 4)
+      expect(validators.map(({ address }) => address).sort()).toEqual([
+        'A',
+        'B',
+      ])
+    })
+
+    it('offers no validator if none earned vote credits last epoch', () => {
+      const validators = getGoodValidators(
+        [makeVoteAccount('A', 0), makeVoteAccount('B', 0)],
+        100,
+      )
+      expect(validators).toHaveLength(0)
     })
 
     it('offers nobody if no validator is good enough', () => {
       expect(
         getGoodValidators(
-          [makeVoteAccount('greedy', AVERAGE, { commission: 10 })],
+          [makeVoteAccount('greedy', TYPICAL, { commission: 10 })],
           100,
-          337.7,
         ),
       ).toEqual([])
     })

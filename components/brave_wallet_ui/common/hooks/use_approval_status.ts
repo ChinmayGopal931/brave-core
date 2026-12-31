@@ -68,14 +68,25 @@ const hasSufficientApproval = (
         === spending.tokenAddress.toLowerCase(),
   )
   if (!approval) {
-    return new Amount(allowance).gte(spending.amount)
+    // A submitted call to this spender may consume the allowance before
+    // this deposit. Wait for its receipt and a fresh allowance in that case.
+    return (
+      !submitted.some(
+        (tx) =>
+          getTransactionInteractionAddress(tx).toLowerCase()
+          === spender.toLowerCase(),
+      ) && new Amount(allowance).gte(spending.amount)
+    )
   }
 
+  // When the deposit has no nonce yet, the wallet can fill a gap before
+  // the approval. Only count it early if both nonces establish the order.
   const nonce = getTransactionNonce(approval)
   return (
     submitted.length === 1
     && !!nonce
-    && (!depositNonce || new Amount(nonce).plus(1).eq(depositNonce))
+    && !!depositNonce
+    && new Amount(nonce).plus(1).eq(depositNonce)
     && new Amount(approval.txArgs[1]).gte(spending.amount)
   )
 }

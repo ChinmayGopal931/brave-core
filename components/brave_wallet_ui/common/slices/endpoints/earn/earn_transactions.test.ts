@@ -18,6 +18,7 @@ import {
   SELECTORS,
 } from '$wallet/utils/earn_transaction_utils'
 import { hexStrToNumberArray } from '$wallet/utils/hex-utils'
+import { APPROVAL_CLEANUP_ERROR } from '../add_evm_transactions'
 import { addEarnTransactions } from './earn_transactions'
 
 // mocks
@@ -47,7 +48,7 @@ const makeApi = (props: {
       ? { success: false, txMetaId: '', errorMessage: 'Not added' }
       : { success: true, txMetaId: `transaction ${count}`, errorMessage: '' }
   })
-  const rejectTransaction = jest.fn()
+  const rejectTransaction = jest.fn().mockResolvedValue({ status: true })
   const getAllowance = jest.fn(async (..._: string[]) => ({
     allowance,
     error: isAllowanceKnown
@@ -198,6 +199,54 @@ describe('addEarnTransactions', () => {
     const { addTransaction, api } = makeApi(answers)
     await expect(deposit(api, 'usdc')).rejects.toThrow()
     expect(addTransaction).not.toHaveBeenCalled()
+  })
+
+  it('rejects a pending approval when adding the deposit throws', async () => {
+    const { api, addTransaction, rejectTransaction } = makeApi({})
+    addTransaction
+      .mockResolvedValueOnce({
+        success: true,
+        txMetaId: 'approval',
+        errorMessage: '',
+      })
+      .mockRejectedValueOnce(new Error('Disconnected'))
+    await expect(deposit(api, 'usdc')).rejects.toThrow()
+    expect(rejectTransaction).toHaveBeenCalledWith(
+      BraveWallet.CoinType.ETH,
+      BraveWallet.MAINNET_CHAIN_ID,
+      'approval',
+    )
+  })
+
+  it.each(['refused', 'disconnected'])(
+    'attempts both USDT approvals if cleanup of the first is %s',
+    async (failure) => {
+      const { api, rejectTransaction } = makeApi({
+        allowance: '0x1',
+        failsAt: 3,
+      })
+      if (failure === 'refused') {
+        rejectTransaction.mockResolvedValueOnce({ status: false })
+      } else {
+        rejectTransaction.mockRejectedValueOnce(new Error('Disconnected'))
+      }
+      await expect(deposit(api, 'usdt')).rejects.toThrow(APPROVAL_CLEANUP_ERROR)
+      expect(rejectTransaction.mock.calls.map(([, , id]) => id)).toEqual([
+        'transaction 1',
+        'transaction 2',
+      ])
+    },
+  )
+
+  it('only rolls back the failed attempt and allows a retry', async () => {
+    const { api, addTransaction, rejectTransaction } = makeApi({ failsAt: 4 })
+    await deposit(api, 'usdc')
+    await expect(deposit(api, 'usdc')).rejects.toThrow('Not added')
+    await deposit(api, 'usdc')
+    expect(addTransaction).toHaveBeenCalledTimes(6)
+    expect(rejectTransaction.mock.calls).toEqual([
+      [BraveWallet.CoinType.ETH, BraveWallet.MAINNET_CHAIN_ID, 'transaction 3'],
+    ])
   })
 
   it('never deposits without an amount', async () => {

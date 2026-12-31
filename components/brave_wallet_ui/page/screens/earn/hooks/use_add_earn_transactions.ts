@@ -12,9 +12,12 @@ import type {
 import {
   useAddEarnTransactionsMutation, //
 } from '$wallet/common/slices/api.slice'
+import {
+  APPROVAL_CLEANUP_ERROR, //
+} from '$wallet/common/slices/endpoints/add_evm_transactions'
 
 export const useAddEarnTransactions = () => {
-  const [addEarnTransactions, { isError, isLoading }] =
+  const [addEarnTransactions, { error, isError, isLoading }] =
     useAddEarnTransactionsMutation()
 
   /** Returns true if the user can confirm the transactions now. */
@@ -27,5 +30,10 @@ export const useAddEarnTransactions = () => {
     }
   }
 
-  return { add, isError, isLoading }
+  return {
+    add,
+    isError,
+    isLoading,
+    approvalCleanupFailed: error === APPROVAL_CLEANUP_ERROR,
+  }
 }

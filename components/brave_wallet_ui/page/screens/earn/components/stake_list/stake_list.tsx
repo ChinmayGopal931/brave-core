@@ -116,11 +116,16 @@ interface Props {
   balances: EarnBalance[]
   staking?: SolanaStaking
   /** Tells if the network still has to confirm another change. */
-  isPending: boolean
+  pendingAccounts: ReadonlySet<string>
 }
 
 /** Shows the stakes of all accounts, and lets the user stop them. */
-export const StakeList = ({ balances, isPending, option, staking }: Props) => (
+export const StakeList = ({
+  balances,
+  pendingAccounts,
+  option,
+  staking,
+}: Props) => (
   <Form>
     <List>
       {balances.flatMap(({ accountId, stakes }) =>
@@ -131,7 +136,7 @@ export const StakeList = ({ balances, isPending, option, staking }: Props) => (
             option={option}
             stake={stake}
             staking={staking}
-            isPending={isPending}
+            isPending={pendingAccounts.has(accountId.uniqueKey)}
           />
         )),
       )}

@@ -31,7 +31,11 @@ import {
 import { getEarnRate, getSolanaRate } from '../slices/endpoints/earn/earn_rates'
 
 // mocks
-import { mockAccount, mockSolanaAccount } from '../constants/mocks'
+import {
+  mockAccount,
+  mockEthAccount,
+  mockSolanaAccount,
+} from '../constants/mocks'
 import { mockUSDCoin } from '$wallet/stories/mock-data/mock-asset-options'
 import {
   mockBNBChainNetwork,
@@ -50,7 +54,7 @@ import {
   useEarnFiat,
   useEarnRate,
   useEarnRates,
-  useIsEarnTransactionPending,
+  usePendingEarnAccounts,
 } from './use_earn'
 
 jest.mock('../slices/endpoints/earn/earn_rates')
@@ -177,16 +181,21 @@ describe('use_earn', () => {
     expect(isIncomplete).toBe(true)
   })
 
-  describe('useIsEarnTransactionPending', () => {
+  describe('usePendingEarnAccounts', () => {
     const isPending = (
       tx: SerializableTransactionInfo,
       txStatus: BraveWallet.TransactionStatus,
       optionId?: EarnOptionId,
+      accountKey?: string,
     ) =>
       render(
-        () => useIsEarnTransactionPending(optionId && getEarnOption(optionId)),
+        () =>
+          usePendingEarnAccounts(
+            optionId && getEarnOption(optionId),
+            accountKey,
+          ).size > 0,
         {
-          accountInfos: [mockAccount, mockSolanaAccount],
+          accountInfos: [mockAccount, mockEthAccount, mockSolanaAccount],
           transactionInfos: [deserializeTransaction({ ...tx, txStatus })],
         },
       )
@@ -236,6 +245,21 @@ describe('use_earn', () => {
         ).toBe(expected)
       },
     )
+
+    it.each([
+      ['usdc', 'usdc'],
+      ['dai', 'usds'],
+    ] as const)('only blocks %s for the same account', async (id, optionId) => {
+      const pendingFor = (accountKey: string) =>
+        isPending(
+          makeDeposit(id),
+          TransactionStatus.Submitted,
+          optionId,
+          accountKey,
+        )
+      expect(await pendingFor(mockEthAccount.accountId.uniqueKey)).toBe(false)
+      expect(await pendingFor(mockAccount.accountId.uniqueKey)).toBe(true)
+    })
 
     it('ignores other transactions', async () => {
       expect(

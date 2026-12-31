@@ -10,7 +10,7 @@ import Alert from '@brave/nala/react/alert'
 import {
   useEarnBalances,
   useEarnFiat,
-  useIsEarnTransactionPending,
+  usePendingEarnAccounts,
 } from '$wallet/common/hooks/use_earn'
 
 // options
@@ -38,7 +38,7 @@ export const EarnOverview = () => {
   // hooks
   const { balances, isIncomplete } = useEarnBalances()
   const { getFiat } = useEarnFiat()
-  const isPending = useIsEarnTransactionPending()
+  const isPending = usePendingEarnAccounts().size > 0
 
   // computed
   const positions = EARN_OPTIONS.flatMap((option) =>

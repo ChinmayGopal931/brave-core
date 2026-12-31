@@ -64,6 +64,10 @@ import {
 import { getTrezorHardwareKeyring } from '../../api/hardware_keyrings'
 import { getLocale } from '../../../../common/locale'
 import { bigIntToUint128 } from '../../../utils/polkadot-utils'
+import {
+  addEvmTransactions,
+  handleAddTransactionsError,
+} from './add_evm_transactions'
 
 interface ProcessSignSolTransactionsRequestPayload {
   approved: boolean
@@ -1019,6 +1023,24 @@ export const transactionEndpoints = ({
     }),
 
     // EVM Transactions
+    addEvmTransactions: mutation<
+      boolean,
+      BraveWallet.NewEvmTransactionParams[]
+    >({
+      queryFn: async (transactions, { endpoint }, _extraOptions, baseQuery) => {
+        try {
+          await addEvmTransactions(
+            baseQuery(undefined).data.txService,
+            transactions,
+          )
+          return { data: true }
+        } catch (error) {
+          return handleAddTransactionsError(endpoint, error)
+        }
+      },
+      invalidatesTags: ['Transactions'],
+    }),
+
     sendEvmTransaction: mutation<
       { success: boolean },
       SendEthTransactionParams

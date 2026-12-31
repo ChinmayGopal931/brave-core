@@ -2865,6 +2865,16 @@ TEST_F(EthTxManagerUnitTest,
   EXPECT_EQ(eth_tx_manager()->GetSignedTransaction(tx_meta_id), std::nullopt);
 }
 
+TEST_F(EthTxManagerUnitTest, CannotRejectSubmittedTransaction) {
+  const auto id = TxMeta::GenerateMetaID();
+  AddSubmittedDappTx(id, "0x1");
+  base::test::TestFuture<bool> rejected;
+  eth_tx_manager()->RejectTransaction(id, rejected.GetCallback());
+  EXPECT_FALSE(rejected.Get());
+  EXPECT_EQ(eth_tx_manager()->GetTransactionInfo(id)->tx_status,
+            mojom::TransactionStatus::Submitted);
+}
+
 TEST_F(EthTxManagerUnitTest, ApproveTransaction_RejectedDuringNonceFetch) {
   // Simulate the user rejecting a transaction in the panel.
 

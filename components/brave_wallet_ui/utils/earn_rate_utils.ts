@@ -77,7 +77,7 @@ export const parseSkyRate = (hex: string): number =>
 // Solana
 
 const MAX_COMMISSION_PERCENT = 5
-const MIN_SHARE_OF_AVERAGE_RATE = 0.95
+const MIN_SHARE_OF_MEDIAN_CREDITS = 0.95
 // Larger validators have enough influence on the network already.
 const MAX_VALIDATOR_STAKE_LAMPORTS = 1_000_000 * 1e9
 const MIN_VALIDATOR_EPOCHS = 5
@@ -96,7 +96,8 @@ export interface SolanaValidator {
   address: string
   /** What the validator keeps, in percent. */
   commission: number
-  rate: number
+  /** Only available with reward data for this validator. */
+  rate?: number
 }
 
 /** What people need to know before they stake SOL. */
@@ -109,42 +110,51 @@ export interface SolanaStaking {
   accountDeposit: string
 }
 
-/**
- * Finds validators that earn about as much as the average one, keep little, and
- * aren't among the largest.
- */
+/** Compare voting activity in the last completed epoch, independent of stake. */
 export const getGoodValidators = (
   voteAccounts: SolanaVoteAccount[],
   epoch: number,
-  epochsPerYear: number,
 ): SolanaValidator[] => {
-  const accounts = voteAccounts
-    .filter(({ activatedStake }) => activatedStake > 0)
-    .map((account) => {
-      // Credits are what the stake of a validator earned, in lamports.
-      const [, end, start] = account.epochCredits.find(
-        ([creditsEpoch]) => creditsEpoch === epoch - 1,
-      ) ?? [0, 0, 0]
-      return { ...account, earned: end - start }
-    })
-  const averageRate =
-    accounts.reduce((sum, { earned }) => sum + earned, 0)
-    / accounts.reduce((sum, { activatedStake }) => sum + activatedStake, 0)
+  const accounts = voteAccounts.flatMap(
+    ({ activatedStake, commission, epochCredits, votePubkey }) => {
+      const completed = epochCredits.filter(([number]) => number < epoch)
+      const last = completed.find(([number]) => number === epoch - 1)
+      if (
+        !last
+        || completed.length < MIN_VALIDATOR_EPOCHS
+        || !(activatedStake > 0)
+      ) {
+        return []
+      }
+      const credits = last[1] - last[2]
+      return Number.isSafeInteger(credits) && credits > 0
+        ? [{ activatedStake, commission, credits, votePubkey }]
+        : []
+    },
+  )
+  if (!accounts.length) {
+    return []
+  }
+
+  // Outliers should not set the threshold for the rest of the network.
+  const credits = accounts
+    .map((account) => account.credits)
+    .sort((a, b) => a - b)
+  const middle = Math.floor(credits.length / 2)
+  const median =
+    credits.length % 2
+      ? credits[middle]
+      : (credits[middle - 1] + credits[middle]) / 2
   return accounts
     .filter(
-      ({ activatedStake, commission, earned, epochCredits }) =>
-        earned / activatedStake >= MIN_SHARE_OF_AVERAGE_RATE * averageRate
+      ({ activatedStake, commission, credits }) =>
+        credits >= MIN_SHARE_OF_MEDIAN_CREDITS * median
+        && commission >= 0
         && commission <= MAX_COMMISSION_PERCENT
-        && activatedStake <= MAX_VALIDATOR_STAKE_LAMPORTS
-        && epochCredits.length >= MIN_VALIDATOR_EPOCHS,
+        && activatedStake <= MAX_VALIDATOR_STAKE_LAMPORTS,
     )
-    .map(({ activatedStake, commission, earned, votePubkey }) => ({
+    .map(({ commission, votePubkey }) => ({
       address: votePubkey,
       commission,
-      rate: compound(
-        // More than the average is luck, or a stake that has just changed.
-        Math.min(earned / activatedStake, averageRate) * (1 - commission / 100),
-        epochsPerYear,
-      ),
     }))
 }

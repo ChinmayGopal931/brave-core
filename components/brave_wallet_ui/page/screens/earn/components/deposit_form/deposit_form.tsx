@@ -66,8 +66,7 @@ interface Props {
   /** Of all coins, to see which accounts can pay the network. */
   allBalances: EarnBalance[]
   isLoading: boolean
-  /** Tells if the network still has to confirm another change. */
-  isPending: boolean
+  pendingAccounts: ReadonlySet<string>
 }
 
 /** Puts coins into a place. */
@@ -76,7 +75,7 @@ export const DepositForm = (props: Props) => {
     allBalances,
     balances,
     isLoading,
-    isPending,
+    pendingAccounts,
     option,
     rate,
     validatorChoice,
@@ -92,7 +91,12 @@ export const DepositForm = (props: Props) => {
   const [selected, setAccountKey] = useSelectedBalance(balances)
   const token = useEarnTokens()[option.id]
   const { accounts } = useAccountsQuery()
-  const { add, isError, isLoading: isAdding } = useAddEarnTransactions()
+  const {
+    add,
+    isError,
+    isLoading: isAdding,
+    approvalCleanupFailed,
+  } = useAddEarnTransactions()
 
   // computed
   const staking = rate?.staking
@@ -253,7 +257,11 @@ export const DepositForm = (props: Props) => {
       )}
       {isError && (
         <Alert type='error'>
-          {getLocale(S.BRAVE_WALLET_CREATE_TRANSACTION_ERROR)}
+          {getLocale(
+            approvalCleanupFailed
+              ? S.BRAVE_WALLET_DEPOSIT_APPROVAL_CLEANUP_ERROR
+              : S.BRAVE_WALLET_CREATE_TRANSACTION_ERROR,
+          )}
         </Alert>
       )}
       <Button
@@ -261,7 +269,7 @@ export const DepositForm = (props: Props) => {
         isDisabled={
           !amount
           || !selected
-          || isPending
+          || pendingAccounts.has(selected.accountId.uniqueKey)
           || isTooMuch
           || isTooLittle
           || needsEther

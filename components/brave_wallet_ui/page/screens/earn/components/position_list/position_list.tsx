@@ -32,6 +32,7 @@ const PositionRow = ({ balance, option }: EarnPosition) => {
   return (
     <OptionRow
       option={option}
+      accountKey={balance.accountId.uniqueKey}
       title={formatCoins(balance.deposited, option)}
       description={[
         getEarnPlaceName(option),

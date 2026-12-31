@@ -15,6 +15,9 @@ import { BraveWallet } from '$wallet/constants/types'
 import {
   MAINNET_USDC_CONTRACT_ADDRESS, //
 } from '$wallet/common/constants/magics'
+import {
+  APPROVAL_CLEANUP_ERROR, //
+} from '$wallet/common/slices/endpoints/add_evm_transactions'
 
 // queries
 import {
@@ -22,9 +25,9 @@ import {
   useGetCombinedTokensListQuery,
 } from '$wallet/common/slices/api.slice.extra'
 import {
+  useAddEvmTransactionsMutation,
   useGetAccountTokenCurrentBalanceQuery,
   useGetNetworkQuery,
-  useSendEvmTransactionMutation,
 } from '$wallet/common/slices/api.slice'
 
 // hooks
@@ -87,7 +90,7 @@ export const ShieldForm = ({ balance, isShielding }: Props) => {
   const [accountKey, setAccountKey] = React.useState<string>()
   const [amountText, setAmountText] = React.useState('')
   const [isCreating, setIsCreating] = React.useState(false)
-  const [hasFailed, setHasFailed] = React.useState(false)
+  const [error, setError] = React.useState<string>()
 
   // queries
   const { accounts } = useAccountsQuery()
@@ -96,7 +99,7 @@ export const ShieldForm = ({ balance, isShielding }: Props) => {
     chainId: BraveWallet.MAINNET_CHAIN_ID,
     coin: BraveWallet.CoinType.ETH,
   })
-  const [sendEvmTransaction] = useSendEvmTransactionMutation()
+  const [addEvmTransactions] = useAddEvmTransactionsMutation()
 
   // computed
   const ethereumAccounts = accounts.filter(
@@ -143,27 +146,32 @@ export const ShieldForm = ({ balance, isShielding }: Props) => {
       return
     }
     setIsCreating(true)
-    setHasFailed(false)
+    setError(undefined)
     try {
       const { transactions } =
         await getWalletShieldHandler().createDeposit(amount)
-      for (const { to, data } of transactions) {
-        await sendEvmTransaction({
-          network,
-          fromAccount: account,
+      if (!transactions.length) {
+        setError(S.BRAVE_WALLET_PRIVATE_BALANCE_DEPOSIT_ERROR)
+        return
+      }
+      await addEvmTransactions(
+        transactions.map(({ to, data }) => ({
+          chainId: network.chainId,
+          from: account.accountId,
           to,
           value: '0x0',
           data,
           gasLimit: parseShieldDeposit({ to, data }) ? DEPOSIT_GAS_LIMIT : '',
-        }).unwrap()
-      }
-      if (transactions.length > 0) {
-        setAmountText('')
-      } else {
-        setHasFailed(true)
-      }
-    } catch {
-      setHasFailed(true)
+          swapInfo: undefined,
+        })),
+      ).unwrap()
+      setAmountText('')
+    } catch (reason) {
+      setError(
+        reason === APPROVAL_CLEANUP_ERROR
+          ? S.BRAVE_WALLET_DEPOSIT_APPROVAL_CLEANUP_ERROR
+          : S.BRAVE_WALLET_PRIVATE_BALANCE_DEPOSIT_ERROR,
+      )
     } finally {
       setIsCreating(false)
     }
@@ -241,11 +249,7 @@ export const ShieldForm = ({ balance, isShielding }: Props) => {
           usdc={usdc}
         />
       )}
-      {hasFailed && (
-        <Alert type='error'>
-          {getLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_DEPOSIT_ERROR)}
-        </Alert>
-      )}
+      {error && <Alert type='error'>{getLocale(error)}</Alert>}
       <Button
         isLoading={isCreating || isShielding}
         isDisabled={!amount || !!amountError || needsEther || isShielding}

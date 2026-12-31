@@ -35,13 +35,12 @@ interface Props {
   option: EarnOption
   rate?: EarnRate
   balances: EarnBalance[]
-  /** Tells if the network still has to confirm another change. */
-  isPending: boolean
+  pendingAccounts: ReadonlySet<string>
 }
 
 /** Takes coins out of places that pay back at once. */
 export const WithdrawForm = (props: Props) => {
-  const { balances, isPending, option, rate } = props
+  const { balances, pendingAccounts, option, rate } = props
 
   // state
   const [amountText, setAmountText] = React.useState('')
@@ -120,7 +119,13 @@ export const WithdrawForm = (props: Props) => {
       )}
       <Button
         isLoading={isLoading}
-        isDisabled={!amount || !selected || isPending || isTooMuch || hasNoCash}
+        isDisabled={
+          !amount
+          || !selected
+          || pendingAccounts.has(selected.accountId.uniqueKey)
+          || isTooMuch
+          || hasNoCash
+        }
         onClick={onWithdraw}
       >
         {formatLocale(S.BRAVE_WALLET_EARN_TAKE_OUT_AMOUNT, {

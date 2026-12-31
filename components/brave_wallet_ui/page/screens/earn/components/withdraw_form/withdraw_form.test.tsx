@@ -51,7 +51,7 @@ const makeForm = (
       option={getEarnOption('usdc')}
       rate={{ isOpen: true }}
       balances={[createMockEarnBalance('usdc', { deposited })]}
-      isPending={false}
+      pendingAccounts={new Set<string>()}
       {...overrides}
     />
   </MemoryRouter>
@@ -70,9 +70,12 @@ const getError = () => document.querySelector('[slot="errors"]')
 describe('WithdrawForm', () => {
   beforeEach(() => {
     add.mockResolvedValue(true)
-    jest
-      .mocked(useAddEarnTransactions)
-      .mockReturnValue({ add, isError: false, isLoading: false })
+    jest.mocked(useAddEarnTransactions).mockReturnValue({
+      add,
+      approvalCleanupFailed: false,
+      isError: false,
+      isLoading: false,
+    })
   })
 
   it('takes out an exact amount', async () => {
@@ -190,7 +193,9 @@ describe('WithdrawForm', () => {
   })
 
   it('waits until the network confirmed the last change', async () => {
-    renderForm('5000000', { isPending: true })
+    renderForm('5000000', {
+      pendingAccounts: new Set([mockAccount.accountId.uniqueKey]),
+    })
     await typeText(S.BRAVE_WALLET_SWAP_FROM, '2')
     expect(
       getButton(`${S.BRAVE_WALLET_EARN_TAKE_OUT_AMOUNT} 2 USDC`),
@@ -199,9 +204,12 @@ describe('WithdrawForm', () => {
 
   it('keeps the amount if it added no transaction', async () => {
     add.mockResolvedValue(false)
-    jest
-      .mocked(useAddEarnTransactions)
-      .mockReturnValue({ add, isError: true, isLoading: false })
+    jest.mocked(useAddEarnTransactions).mockReturnValue({
+      add,
+      approvalCleanupFailed: false,
+      isError: true,
+      isLoading: false,
+    })
     renderForm('5000000')
     await typeText(S.BRAVE_WALLET_SWAP_FROM, '2')
     await clickButton(`${S.BRAVE_WALLET_EARN_TAKE_OUT_AMOUNT} 2 USDC`)

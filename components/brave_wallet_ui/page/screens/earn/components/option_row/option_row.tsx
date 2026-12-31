@@ -38,6 +38,7 @@ import {
 
 interface Props {
   option: EarnOption
+  accountKey?: string
   title: string
   /** Parts without a text are left out. */
   description: Array<string | false | undefined>
@@ -45,7 +46,7 @@ interface Props {
 
 /** Leads to the page of a way to earn. */
 export const OptionRow = (props: Props) => {
-  const { description, option, title } = props
+  const { accountKey, description, option, title } = props
 
   // routing
   const history = useHistory()
@@ -56,7 +57,9 @@ export const OptionRow = (props: Props) => {
 
   // render
   return (
-    <ExploreButton onClick={() => history.push(makeEarnRoute(option.id))}>
+    <ExploreButton
+      onClick={() => history.push(makeEarnRoute(option.id, accountKey))}
+    >
       <ExploreTokenIcon token={token} />
       <ListTexts
         title={title}

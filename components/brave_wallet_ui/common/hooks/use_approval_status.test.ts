@@ -17,7 +17,11 @@ import { defaultQuerySubscriptionOptions } from '../slices/constants'
 // hooks
 import { useApprovalStatus } from './use_approval_status'
 
+// options
+import { getEarnOption } from '$wallet/options/earn_options'
+
 // utils
+import { getDepositCall } from '$wallet/utils/earn_transaction_utils'
 import { getAPIProxy } from '../async/bridge'
 import {
   deserializeTransaction, //
@@ -67,6 +71,7 @@ const approval: SerializableTransactionInfo = {
 const renderApproval = async (
   allowance: string,
   transactions: SerializableTransactionInfo[] = [],
+  target = deposit,
 ) => {
   const store = createMockStore(
     {},
@@ -80,7 +85,7 @@ const renderApproval = async (
   getAPIProxy().jsonRpcService.getERC20TokenAllowance = getAllowance
   const { result } = await act(async () =>
     renderHook(
-      () => useApprovalStatus(deposit, { tokenAddress: TOKEN, amount: '100' }),
+      () => useApprovalStatus(target, { tokenAddress: TOKEN, amount: '100' }),
       renderHookOptionsWithMockStore(store),
     ),
   )
@@ -135,13 +140,47 @@ describe('useApprovalStatus', () => {
     }
   })
 
-  it('accepts a matching, submitted approval', async () => {
+  it('accepts a submitted approval immediately before a numbered deposit', async () => {
     expect(await getApprovalStatus('0x0', [approval])).toBe('ready')
+  })
+
+  it('waits for proof that a pending approval precedes an unnumbered deposit', async () => {
+    // An approval is queued at 8. If the network is at 7, the wallet assigns
+    // the deposit 7. See EthNonceTrackerUnitTest.FillsGapBeforeSubmittedTx.
+    const pending = {
+      ...approval,
+      txDataUnion: { ethTxData: { ...approvalData, nonce: '0x8' } },
+    }
+    const unnumbered = {
+      ...deposit,
+      txDataUnion: { ethTxData: { ...approvalData, to: SPENDER, nonce: '' } },
+    }
+    const { result } = await renderApproval('0x0', [pending], unnumbered)
+    expect(result.current).not.toBe('ready')
   })
 
   it('accounts for a submitted revocation even if the current allowance is enough', async () => {
     const revoke = { ...approval, txArgs: [SPENDER, '0x0'] }
     expect(await getApprovalStatus('0x64', [revoke])).toBe('missing')
+  })
+
+  it('uses a confirmed allowance for an unnumbered deposit', async () => {
+    const target = {
+      ...deposit,
+      txDataUnion: { ethTxData: { ...approvalData, to: SPENDER, nonce: '' } },
+    }
+    const { result } = await renderApproval('0x64', [], target)
+    expect(result.current).toBe('ready')
+  })
+
+  it('does not block a deposit for a pending call to another contract', async () => {
+    const other = {
+      ...deposit,
+      id: 'other',
+      txStatus: TransactionStatus.Submitted,
+      txDataUnion: { ethTxData: { ...approvalData, to: TOKEN } },
+    }
+    expect(await getApprovalStatus('0x64', [other])).toBe('ready')
   })
 
   it('ignores a revocation that can only execute after the deposit', async () => {
@@ -205,6 +244,42 @@ describe('useApprovalStatus', () => {
     expect(await getApprovalStatus('0x0', [{ ...approval, ...tx }])).toBe(
       'missing',
     )
+  })
+
+  it('does not count allowance that an earlier Aave deposit will use', async () => {
+    const option = getEarnOption('usdc')
+    const call = getDepositCall(option, '100000000', mockAccount.address)
+    const prior = createMockContractCall(call, {
+      id: 'first-deposit',
+      txStatus: TransactionStatus.Submitted,
+    })
+    prior.txDataUnion.ethTxData1559!.baseData.nonce = '0x0'
+    const next = createMockContractCall(call, { id: 'second-deposit' })
+    next.txDataUnion.ethTxData1559!.baseData.nonce = '0x1'
+    const store = createMockStore(
+      {},
+      {
+        transactionInfos: [deserializeTransaction(prior)],
+      },
+    )
+    getAPIProxy().jsonRpcService.getERC20TokenAllowance = jest
+      .fn()
+      .mockResolvedValue({
+        allowance: '0x5f5e100', // Exactly 100 USDC for two deposits of 100 USDC each.
+        error: ProviderError.kSuccess,
+        errorMessage: '',
+      })
+    const { result } = await act(async () =>
+      renderHook(
+        () =>
+          useApprovalStatus(next, {
+            tokenAddress: option.assetAddress,
+            amount: '100000000',
+          }),
+        renderHookOptionsWithMockStore(store),
+      ),
+    )
+    expect(result.current).not.toBe('ready')
   })
 
   it('asks nothing if the transaction takes no tokens', () => {

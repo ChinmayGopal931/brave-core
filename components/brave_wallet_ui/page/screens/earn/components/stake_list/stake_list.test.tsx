@@ -56,7 +56,7 @@ const renderStake = (
         createMockEarnBalance('sol', { stakes: [stake] }),
       ]}
       staking={mockStaking}
-      isPending={false}
+      pendingAccounts={new Set<string>()}
       {...overrides}
     />,
   )
@@ -65,9 +65,12 @@ const renderStake = (
 
 describe('StakeList', () => {
   beforeEach(() => {
-    jest
-      .mocked(useAddEarnTransactions)
-      .mockReturnValue({ add, isError: false, isLoading: false })
+    jest.mocked(useAddEarnTransactions).mockReturnValue({
+      add,
+      approvalCleanupFailed: false,
+      isError: false,
+      isLoading: false,
+    })
   })
 
   it.each([
@@ -117,14 +120,24 @@ describe('StakeList', () => {
     ['earning', S.BRAVE_WALLET_EARN_STOP],
     ['stopped', S.BRAVE_WALLET_EARN_TAKE_OUT],
   ] as const)('waits for the last change of a stake: %s', (state, button) => {
-    renderStake(state, { isPending: true })
+    renderStake(state, {
+      pendingAccounts: new Set([mockSolanaAccount.accountId.uniqueKey]),
+    })
     expect(getButton(button)).toBeDisabled()
   })
 
+  it('allows stopping a stake while another account is busy', () => {
+    renderStake('earning', { pendingAccounts: new Set(['other']) })
+    expect(getButton(S.BRAVE_WALLET_EARN_STOP)).toBeEnabled()
+  })
+
   it('tells that it added no transaction', () => {
-    jest
-      .mocked(useAddEarnTransactions)
-      .mockReturnValue({ add, isError: true, isLoading: false })
+    jest.mocked(useAddEarnTransactions).mockReturnValue({
+      add,
+      approvalCleanupFailed: false,
+      isError: true,
+      isLoading: false,
+    })
     const { container } = renderStake('earning')
     expect(container).toHaveTextContent(S.BRAVE_WALLET_CREATE_TRANSACTION_ERROR)
   })

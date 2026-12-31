@@ -174,6 +174,74 @@ describe('ShieldForm', () => {
     )
   })
 
+  it('rejects the pending approval if adding the deposit fails', async () => {
+    jest.spyOn(console, 'log').mockImplementation()
+    jest.spyOn(console, 'error').mockImplementation()
+    const { container, txService } = await renderForm({})
+    const reject = jest.fn().mockResolvedValue({ status: true })
+    txService.rejectTransaction = reject
+    const add = jest
+      .mocked(txService.addUnapprovedEvmTransaction)
+      .mockResolvedValueOnce({
+        success: true,
+        txMetaId: 'approval',
+        errorMessage: '',
+      })
+      .mockResolvedValueOnce({
+        success: false,
+        txMetaId: '',
+        errorMessage: 'Deposit failed',
+      })
+
+    await typeText(S.BRAVE_WALLET_SWAP_FROM, '100')
+    await clickButton(getShieldButtonText('100'))
+    expect(add).toHaveBeenCalledTimes(2)
+    expect(container).toHaveTextContent(
+      S.BRAVE_WALLET_PRIVATE_BALANCE_DEPOSIT_ERROR,
+    )
+    expect(reject).toHaveBeenCalledWith(
+      BraveWallet.CoinType.ETH,
+      BraveWallet.MAINNET_CHAIN_ID,
+      'approval',
+    )
+  })
+
+  it('warns when an interrupted deposit may have left an approval and allows a retry', async () => {
+    jest.spyOn(console, 'log').mockImplementation()
+    jest.spyOn(console, 'error').mockImplementation()
+    const { container, txService } = await renderForm({})
+    const reject = jest.fn().mockResolvedValue({ status: false })
+    txService.rejectTransaction = reject
+    const add = jest
+      .mocked(txService.addUnapprovedEvmTransaction)
+      .mockResolvedValueOnce({
+        success: true,
+        txMetaId: 'first approval',
+        errorMessage: '',
+      })
+      .mockRejectedValueOnce(new Error('Disconnected'))
+
+    await typeText(S.BRAVE_WALLET_SWAP_FROM, '100')
+    await clickButton(getShieldButtonText('100'))
+    expect(reject).toHaveBeenCalledWith(
+      BraveWallet.CoinType.ETH,
+      BraveWallet.MAINNET_CHAIN_ID,
+      'first approval',
+    )
+    expect(container).toHaveTextContent(
+      S.BRAVE_WALLET_DEPOSIT_APPROVAL_CLEANUP_ERROR,
+    )
+    expect(getInput(S.BRAVE_WALLET_SWAP_FROM)).toHaveValue('100')
+
+    await clickButton(getShieldButtonText('100'))
+    expect(add).toHaveBeenCalledTimes(4)
+    expect(reject).toHaveBeenCalledTimes(1)
+    expect(container).not.toHaveTextContent(
+      S.BRAVE_WALLET_DEPOSIT_APPROVAL_CLEANUP_ERROR,
+    )
+    expect(getInput(S.BRAVE_WALLET_SWAP_FROM)).toHaveValue('')
+  })
+
   it('takes the USDC from the chosen account', async () => {
     const { container, jsonRpcService, txService } = await renderForm({})
     jest
