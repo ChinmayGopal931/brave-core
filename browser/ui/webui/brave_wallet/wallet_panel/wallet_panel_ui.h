@@ -22,6 +22,8 @@
 #include "brave/components/brave_wallet/common/polkadot_bridge.mojom.h"
 #include "brave/components/brave_wallet/common/wallet_privacy.mojom-forward.h"
 #include "brave/components/brave_wallet/common/wallet_site.mojom-forward.h"
+#include "brave/components/brave_wallet/common/wallet_touch_id.mojom-forward.h"
+#include "build/build_config.h"
 #include "chrome/browser/ui/webui/top_chrome/top_chrome_web_ui_controller.h"
 #include "chrome/browser/ui/webui/top_chrome/top_chrome_webui_config.h"
 #include "content/public/browser/web_ui_message_handler.h"
@@ -43,6 +45,7 @@ namespace brave_wallet {
 class PolkadotWalletPanelUIBrowserTest;
 class WalletPrivacyHandler;
 class WalletSiteHandler;
+class WalletTouchIdHandler;
 }  // namespace brave_wallet
 
 class WalletPanelUI : public TopChromeWebUIController,
@@ -93,6 +96,12 @@ class WalletPanelUI : public TopChromeWebUIController,
 
   void BindInterface(
       mojo::PendingReceiver<brave_wallet::mojom::WalletSiteHandler> receiver);
+
+#if BUILDFLAG(IS_MAC)
+  void BindInterface(
+      mojo::PendingReceiver<brave_wallet::mojom::WalletTouchIdHandler>
+          receiver);
+#endif
 
   // The bubble disappears by default when Trezor opens a popup window
   // from the wallet panel bubble. In order to prevent it we set a callback
@@ -170,6 +179,9 @@ class WalletPanelUI : public TopChromeWebUIController,
 #endif
   std::unique_ptr<brave_wallet::WalletPrivacyHandler> privacy_handler_;
   std::unique_ptr<brave_wallet::WalletSiteHandler> site_handler_;
+#if BUILDFLAG(IS_MAC)
+  std::unique_ptr<brave_wallet::WalletTouchIdHandler> touch_id_handler_;
+#endif
   base::WeakPtr<content::WebContents> tab_web_contents_;
   // Held until `tab_web_contents_` is set.
   mojo::PendingReceiver<brave_wallet::mojom::PanelHandler>

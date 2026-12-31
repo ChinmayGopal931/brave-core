@@ -137,6 +137,7 @@ mojom("mojom") {
     "polkadot_bridge.mojom",
     "wallet_privacy.mojom",
     "wallet_site.mojom",
+    "wallet_touch_id.mojom",
   ]
   if (enable_zcash_wasm_core) {
     sources += [ "zcash_core.mojom" ]

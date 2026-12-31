@@ -44,6 +44,11 @@
 #include "ui/base/webui/web_ui_util.h"
 #include "ui/webui/webui_util.h"
 
+#if BUILDFLAG(IS_MAC)
+#include "brave/components/brave_wallet/browser/touch_id/touch_id_cipher.h"
+#include "brave/components/brave_wallet/browser/touch_id/wallet_touch_id_handler.h"
+#endif
+
 #if BUILDFLAG(ENABLE_BRAVE_ADS)
 #include "brave/browser/brave_ads/ads_service_factory.h"
 #endif  // BUILDFLAG(ENABLE_BRAVE_ADS)
@@ -194,6 +199,20 @@ void WalletPanelUI::BindInterface(
       HistoryServiceFactory::GetForProfile(Profile::FromWebUI(web_ui()),
                                            ServiceAccessType::EXPLICIT_ACCESS));
 }
+
+#if BUILDFLAG(IS_MAC)
+void WalletPanelUI::BindInterface(
+    mojo::PendingReceiver<brave_wallet::mojom::WalletTouchIdHandler> receiver) {
+  auto* profile = Profile::FromWebUI(web_ui());
+  if (auto* wallet_service =
+          brave_wallet::BraveWalletServiceFactory::GetServiceForContext(
+              profile)) {
+    touch_id_handler_ = std::make_unique<brave_wallet::WalletTouchIdHandler>(
+        std::move(receiver), *wallet_service->keyring_service(),
+        *profile->GetPrefs(), brave_wallet::TouchIdCipher::Create());
+  }
+}
+#endif  // BUILDFLAG(IS_MAC)
 
 void WalletPanelUI::CreatePanelHandler(
     mojo::PendingReceiver<brave_wallet::mojom::PanelHandler> panel_receiver,

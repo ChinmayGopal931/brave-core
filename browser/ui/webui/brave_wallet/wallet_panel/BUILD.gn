@@ -68,6 +68,10 @@ source_set("wallet_panel") {
   if (enable_brave_ads) {
     deps += [ "//brave/browser/brave_ads" ]
   }
+
+  if (is_mac) {
+    deps += [ "//brave/components/brave_wallet/browser/touch_id" ]
+  }
 }
 
 source_set("browser_tests") {

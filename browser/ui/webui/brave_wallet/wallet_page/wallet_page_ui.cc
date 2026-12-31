@@ -46,6 +46,11 @@
 #include "chrome/browser/ui/webui/plural_string_handler.h"
 #endif
 
+#if BUILDFLAG(IS_MAC)
+#include "brave/components/brave_wallet/browser/touch_id/touch_id_cipher.h"
+#include "brave/components/brave_wallet/browser/touch_id/wallet_touch_id_handler.h"
+#endif
+
 #if BUILDFLAG(ENABLE_BRAVE_ADS)
 #include "brave/browser/brave_ads/ads_service_factory.h"
 #endif  // BUILDFLAG(ENABLE_BRAVE_ADS)
@@ -189,6 +194,19 @@ void WalletPageUI::BindInterface(
       HistoryServiceFactory::GetForProfile(Profile::FromWebUI(web_ui()),
                                            ServiceAccessType::EXPLICIT_ACCESS));
 }
+
+#if BUILDFLAG(IS_MAC)
+void WalletPageUI::BindInterface(
+    mojo::PendingReceiver<mojom::WalletTouchIdHandler> receiver) {
+  auto* profile = Profile::FromWebUI(web_ui());
+  if (auto* wallet_service =
+          BraveWalletServiceFactory::GetServiceForContext(profile)) {
+    touch_id_handler_ = std::make_unique<WalletTouchIdHandler>(
+        std::move(receiver), *wallet_service->keyring_service(),
+        *profile->GetPrefs(), TouchIdCipher::Create());
+  }
+}
+#endif  // BUILDFLAG(IS_MAC)
 
 void WalletPageUI::CreatePageHandler(
     mojo::PendingReceiver<mojom::PageHandler> page_receiver,

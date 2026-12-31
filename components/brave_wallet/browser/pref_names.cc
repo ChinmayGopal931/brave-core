@@ -173,6 +173,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterBooleanPref(kBraveWalletNftDiscoveryEnabled, false);
   registry->RegisterBooleanPref(kBraveWalletPrivateWindowsEnabled, false);
   registry->RegisterBooleanPref(kBraveWalletUseTor, false);
+  registry->RegisterDictionaryPref(kBraveWalletTouchId);
 
   registry->RegisterStringPref(kBraveWalletSelectedWalletAccount, "");
   registry->RegisterStringPref(kBraveWalletSelectedEthDappAccount, "");
@@ -274,6 +275,7 @@ void ClearKeyringServiceProfilePrefs(PrefService* prefs) {
   prefs->ClearPref(kBraveWalletLegacyEthSeedFormat);
   prefs->ClearPref(kBraveWalletMnemonicBackedUp);
   prefs->ClearPref(kBraveWalletAutoLockMinutes);
+  prefs->ClearPref(kBraveWalletTouchId);
   prefs->ClearPref(kBraveWalletSelectedWalletAccount);
   prefs->ClearPref(kBraveWalletSelectedEthDappAccount);
   prefs->ClearPref(kBraveWalletSelectedSolDappAccount);
