@@ -24,24 +24,43 @@ const MAX_LOG_REQUESTS: u64 = 20_000;
 /// What a sync waits for.
 pub(super) enum Round {
     /// The lists of the server and the number of the last block.
-    Head,
+    Head { first_leaf: Option<usize> },
     /// The contracts in block `head` and the events since block `from`.
-    Chain { lists: Lists, from: u64, head: u64, request_count: usize },
+    Chain { lists: Lists, from: u64, head: u64, request_count: usize, first_leaf: usize },
 }
 
 impl Wallet {
     /// Starts a sync and returns its first requests. Give the answers to
     /// [`Self::continue_sync`], and so on until there are no more requests.
     pub fn start_sync(&mut self) -> Vec<Request> {
-        self.round = Some(Round::Head);
         let Config { lists, chain_id, .. } = &self.config;
-        vec![
+        let mut requests = vec![
             Request::get(
                 format!("{lists}/{chain_id}/public/mt-leaves"),
                 ("X-Pool-Scope", self.config.scope().to_string()),
             ),
             Request::node("eth_blockNumber", json!([])),
-        ]
+        ];
+        let config = &self.config;
+        let default = Config::default();
+        let first_leaf = if let Some(pool) = &self.pool {
+            Some(pool.first_leaf)
+        } else if config.start_block == 0
+            || (config.pool == default.pool && config.start_block <= default.start_block)
+        {
+            Some(0)
+        } else {
+            // A wallet can start scanning after other people already deposited.
+            let before = format!("{:#x}", config.start_block - 1);
+            let data = Words::call("currentTreeSize()").hex();
+            requests.push(Request::node(
+                "eth_call",
+                json!([{ "to": config.pool, "data": data }, before]),
+            ));
+            None
+        };
+        self.round = Some(Round::Head { first_leaf });
+        requests
     }
 
     /// `answers` is a JSON array with the bodies in the order of the requests
@@ -50,9 +69,25 @@ impl Wallet {
     pub fn continue_sync(&mut self, answers: &str) -> Result<Vec<Request>, Error> {
         let answers: Vec<Answer> = serde_json::from_str(answers)?;
         match self.round.take().ok_or(Error::NoSyncRunning)? {
-            Round::Head => {
-                let [lists, head] = answers[..] else { return Err(Error::MissingAnswer) };
-                let Quantity(head) = node_result(head)?;
+            Round::Head { first_leaf } => {
+                let [lists, head, prefix @ ..] = &answers[..] else {
+                    return Err(Error::MissingAnswer);
+                };
+                let first_leaf = match (first_leaf, prefix) {
+                    (Some(size), []) => size,
+                    (None, [answer]) => {
+                        let size: String = node_result(*answer)?;
+                        // An undeployed pool has no return data.
+                        if size == "0x" {
+                            0
+                        } else {
+                            usize::try_from(Quantity::try_from(size)?.0)
+                                .map_err(|_| Error::InvalidNodeAnswer("tree size"))?
+                        }
+                    }
+                    _ => return Err(Error::MissingAnswer),
+                };
+                let Quantity(head) = node_result(*head)?;
                 let from = self
                     .pool
                     .as_ref()
@@ -64,19 +99,21 @@ impl Wallet {
                 }
                 let requests = self.chain_requests(from, head);
                 self.round = Some(Round::Chain {
-                    lists: Lists::parse(lists),
+                    lists: Lists::parse(*lists),
+                    first_leaf,
                     from,
                     head,
                     request_count: requests.len(),
                 });
                 Ok(requests)
             }
-            Round::Chain { lists, from, head, request_count } => {
+            Round::Chain { lists, from, head, request_count, first_leaf } => {
                 if answers.len() != request_count {
                     return Err(Error::MissingAnswer);
                 }
                 let chain = ChainState::parse(&answers)?;
-                let pool = Pool::new(self.pool.take(), lists, chain, from, head);
+                chain.check_history(self.pool.as_ref(), from, first_leaf)?;
+                let pool = Pool::new(self.pool.take(), lists, chain, from, head, first_leaf);
                 self.notes = find_notes(&self.keys, &pool.events);
                 self.pool = Some(pool);
                 Ok(vec![])

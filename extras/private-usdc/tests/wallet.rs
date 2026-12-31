@@ -590,3 +590,86 @@ fn exits_have_valid_proofs() {
         assert_eq!(transaction.data[start..], signals.hex()[2..]);
     }
 }
+
+#[test]
+fn an_incomplete_history_page_is_retried_on_the_next_sync() {
+    let mut pool = FakePool::new();
+    let first = pool.deposit(0, 100_000_000);
+    pool.head += 2_100;
+    let second = pool.deposit(1, 50_000_000);
+    pool.approved = vec![first, second];
+    let mut wallet = FakePool::wallet();
+
+    // The first page of logs comes back empty once. The lists are complete.
+    let result = pool.sync_with(&mut wallet, |round, answers| {
+        if round == 1 {
+            answers[4]["result"] = json!([]);
+        }
+    });
+    assert!(matches!(result, Err(Error::InvalidNodeAnswer("incomplete pool history"))));
+    assert_eq!(wallet.balance().block, None);
+    // All subsequent requests receive complete responses.
+    pool.head += 1;
+    pool.sync(&mut wallet).unwrap();
+    assert!(wallet.balance().lists_match_chain);
+    assert_eq!(notes(&wallet), [(100_000_000, true), (50_000_000, true)]);
+}
+
+#[test]
+fn an_incomplete_refresh_preserves_the_last_balance_and_cursor() {
+    let mut pool = FakePool::new();
+    pool.deposit(0, 100);
+    let mut wallet = FakePool::wallet();
+    pool.sync(&mut wallet).unwrap();
+    let before = wallet.balance();
+    pool.head += 2_100;
+    pool.deposit(1, 50);
+    pool.head += 2_100;
+    pool.deposit(2, 25);
+    for page in [5, 6] {
+        let result = pool.sync_with(&mut wallet, |round, answers| {
+            if round == 1 {
+                answers[page]["result"] = json!([]);
+            }
+        });
+        assert!(result.is_err());
+        assert_eq!(wallet.balance(), before);
+    }
+    pool.sync(&mut wallet).unwrap();
+    assert_eq!(notes(&wallet), [(100, false), (50, false), (25, false)]);
+}
+
+#[test]
+fn a_missing_deposit_event_cannot_be_replaced_by_a_leaf() {
+    let mut pool = FakePool::new();
+    pool.deposit(0, 100);
+    let mut wallet = FakePool::wallet();
+    let result = pool.sync_with(&mut wallet, |round, answers| {
+        if round == 1 {
+            answers[4]["result"].as_array_mut().unwrap().remove(0);
+        }
+    });
+    assert!(result.is_err());
+    pool.sync(&mut wallet).unwrap();
+    assert_eq!(notes(&wallet), [(100, false)]);
+}
+
+#[test]
+fn late_scan_starts_after_earlier_deposits() {
+    let mut pool = FakePool::new();
+    pool.deposit_of_stranger(10);
+    pool.head += 100;
+    pool.deposit(0, 50);
+    let config = Config { start_block: pool.head, ..Config::default() };
+    let mut wallet = FakePool::wallet_with_config(config);
+    pool.sync_with(&mut wallet, |round, answers| {
+        if round == 0 {
+            answers[2]["result"] = json!(Words::default().uint(Fr::from(1)).hex());
+        }
+    })
+    .unwrap();
+    pool.head += 200;
+    pool.deposit(1, 80);
+    pool.sync(&mut wallet).unwrap();
+    assert_eq!(notes(&wallet), [(50, false), (80, false)]);
+}

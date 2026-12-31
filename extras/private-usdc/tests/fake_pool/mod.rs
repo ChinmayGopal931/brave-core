@@ -51,7 +51,11 @@ impl FakePool {
     }
 
     pub fn wallet() -> Wallet {
-        Wallet::new(&KEY, Config::default()).unwrap()
+        Self::wallet_with_config(Config::default())
+    }
+
+    pub fn wallet_with_config(config: Config) -> Wallet {
+        Wallet::new(&KEY, config).unwrap()
     }
 
     /// Adds deposit number `deposit` of the wallet and returns its label.

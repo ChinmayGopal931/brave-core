@@ -59,6 +59,40 @@ pub(crate) struct ChainState {
 }
 
 impl ChainState {
+    // Lists can have the correct root even if the node silently omitted logs.
+    // Check the event stream before replacing either the balance or the cursor.
+    pub fn check_history(
+        &self,
+        previous: Option<&Pool>,
+        from: u64,
+        first_leaf: usize,
+    ) -> Result<(), Error> {
+        let retained = previous
+            .into_iter()
+            .flat_map(|pool| &pool.events)
+            .filter(|event| event.block < from && matches!(event.kind, EventKind::Leaf { .. }));
+        let start = first_leaf
+            .checked_add(retained.count())
+            .ok_or(Error::InvalidNodeAnswer("tree size"))?;
+        let inserted = self.events.iter().filter_map(|event| match event.kind {
+            EventKind::Leaf { index, leaf } => Some((index, leaf)),
+            _ => None,
+        });
+        let commitments = self.events.iter().filter_map(|event| match event.kind {
+            EventKind::Deposit { commitment, .. } | EventKind::Withdrawal { commitment, .. } => {
+                Some(commitment)
+            }
+            _ => None,
+        });
+        if start > self.leaf_count
+            || !inserted.clone().map(|(index, _)| index).eq(start..self.leaf_count)
+            || !inserted.map(|(_, leaf)| leaf).eq(commitments)
+        {
+            return Err(Error::InvalidNodeAnswer("incomplete pool history"));
+        }
+        Ok(())
+    }
+
     /// `answers` are those to `Wallet::chain_requests`.
     pub fn parse(answers: &[Answer]) -> Result<Self, Error> {
         let [deposits_root, leaf_count, approved_root, terms, logs @ ..] = answers else {
@@ -99,6 +133,8 @@ fn call_result<const N: usize>(answer: Answer) -> Result<[U256; N], Error> {
 /// The pool in the last block of a sync.
 pub(crate) struct Pool {
     pub head: u64,
+    /// Number of leaves already present before a custom starting block.
+    pub first_leaf: usize,
     pub terms: Terms,
     /// All events since the first block that matters for the wallet.
     pub events: Vec<Event>,
@@ -117,6 +153,7 @@ impl Pool {
         chain: ChainState,
         from: u64,
         head: u64,
+        first_leaf: usize,
     ) -> Self {
         let (mut events, deposits, approved) =
             previous.map(|pool| (pool.events, pool.deposits, pool.approved)).unwrap_or_default();
@@ -138,6 +175,7 @@ impl Pool {
         }
         Self {
             head,
+            first_leaf,
             terms: chain.terms,
             events,
             deposits: if_root_is(chain.deposits_root, Tree::new(leaves)),
