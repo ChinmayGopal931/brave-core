@@ -35,5 +35,5 @@ export const SidePanelIcon = styled(Icon)`
 `
 
 export const LeftRightContainer = styled(Row)`
-  min-width: 35%;
+  min-width: 30%;
 `

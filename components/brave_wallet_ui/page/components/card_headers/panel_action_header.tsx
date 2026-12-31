@@ -21,7 +21,7 @@ import { UISelectors } from '$wallet/common/selectors'
 import { WalletRoutes } from '$wallet/constants/types'
 
 // Utils
-import { openWalletRouteTab } from '$wallet/utils/routes-utils'
+import { expandWalletRoute } from '$wallet/utils/routes-utils'
 
 // Styled Components
 import {
@@ -73,7 +73,7 @@ export const PanelActionHeader = (props: Props) => {
         justifyContent='flex-start'
       >
         {!isMobile && (
-          <Button onClick={() => openWalletRouteTab(expandRoute)}>
+          <Button onClick={() => expandWalletRoute(expandRoute, location)}>
             <ButtonIcon name='expand' />
           </Button>
         )}

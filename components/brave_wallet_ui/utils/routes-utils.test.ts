@@ -10,6 +10,7 @@ import {
 } from '../stories/mock-data/mock-wallet-accounts'
 import { mockEthToken } from '../stories/mock-data/mock-asset-options'
 import {
+  expandWalletRoute,
   isPersistableSessionRoute,
   makeAccountRoute,
   makeAccountTransactionRoute,
@@ -96,6 +97,18 @@ describe('isPersistableSessionRoute', () => {
     ).toBe(false)
   })
 
+  it('persists send, swap and bridge everywhere', () => {
+    for (const route of [
+      WalletRoutes.Send,
+      WalletRoutes.Swap,
+      WalletRoutes.Bridge,
+    ]) {
+      expect(isPersistableSessionRoute(route, true, false)).toBe(true)
+      expect(isPersistableSessionRoute(route, true, true)).toBe(true)
+      expect(isPersistableSessionRoute(route, false, false)).toBe(true)
+    }
+  })
+
   it('persists the card hub for the panel and side panel only', () => {
     expect(isPersistableSessionRoute(WalletRoutes.Cards, true, false)).toBe(
       true,
@@ -137,6 +150,36 @@ describe('makeSendRoute', () => {
   it('should return a route with chainId, token and recipient params', () => {
     expect(makeSendRoute(mockEthToken, undefined, '0x1234567890')).toBe(
       '/crypto/send?chainId=0x1&token=ETH&recipient=0x1234567890#token',
+    )
+  })
+})
+
+describe('expandWalletRoute', () => {
+  const createTab = jest.fn()
+
+  beforeEach(() => {
+    Object.assign(chrome, { tabs: { create: createTab } })
+  })
+
+  it('opens the same page in a tab', () => {
+    expandWalletRoute(WalletRoutes.Swap, {
+      pathname: WalletRoutes.Swap,
+      search: '?fromChainId=0x1',
+    })
+    expect(createTab).toHaveBeenCalledWith(
+      { url: 'chrome://wallet/crypto/swap?fromChainId=0x1' },
+      expect.any(Function),
+    )
+  })
+
+  it("doesn't take the query to another page", () => {
+    expandWalletRoute(WalletRoutes.Portfolio, {
+      pathname: WalletRoutes.PortfolioAssets,
+      search: '?fromChainId=0x1',
+    })
+    expect(createTab).toHaveBeenCalledWith(
+      { url: 'chrome://wallet/crypto/portfolio' },
+      expect.any(Function),
     )
   })
 })

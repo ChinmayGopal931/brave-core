@@ -166,11 +166,15 @@ const bridgeProviderCoins = new Map<
   ],
 ])
 
+// An approval takes the place of this screen in the panel, so the amount waits
+// in the location until the screen is back.
+type SwapLocationState = { fromAmount?: string } | undefined
+
 export const useSwap = () => {
   // routing
   const query = useQuery()
-  const history = useHistory()
-  const { pathname } = useLocation()
+  const history = useHistory<SwapLocationState>()
+  const { pathname, state: locationState } = useLocation<SwapLocationState>()
   const isBridge = pathname.includes(WalletRoutes.Bridge)
 
   // Queries
@@ -741,6 +745,15 @@ export const useSwap = () => {
     700,
   )
 
+  const saveFromAmount = useCallback(
+    (fromAmount?: string) => {
+      if (fromAmount !== history.location.state?.fromAmount) {
+        history.replace({ ...history.location, state: { fromAmount } })
+      }
+    },
+    [history],
+  )
+
   // Changing the From amount does the following:
   //  - Set the fromAmount field.
   //  - Clear the toAmount field.
@@ -750,6 +763,7 @@ export const useSwap = () => {
       if (Amount.isNegativeOrPaddedZeroAmount(value)) {
         return
       }
+      saveFromAmount(undefined)
       setFromAmount(value)
       setEditingFromOrToAmount('from')
       if (!value) {
@@ -761,7 +775,7 @@ export const useSwap = () => {
         toAmount: '',
       })
     },
-    [handleQuoteRefresh],
+    [handleQuoteRefresh, saveFromAmount],
   )
 
   // Changing the To amount does the following:
@@ -773,6 +787,7 @@ export const useSwap = () => {
       if (Amount.isNegativeOrPaddedZeroAmount(value)) {
         return
       }
+      saveFromAmount(undefined)
       setToAmount(value)
       setEditingFromOrToAmount('to')
       if (!value) {
@@ -784,7 +799,7 @@ export const useSwap = () => {
         toAmount: value,
       })
     },
-    [handleQuoteRefresh],
+    [handleQuoteRefresh, saveFromAmount],
   )
 
   const onClickFlipSwapTokens = useCallback(async () => {
@@ -1174,6 +1189,7 @@ export const useSwap = () => {
         && !hasAllowance
       ) {
         if (route.depositAddress) {
+          saveFromAmount(fromAmount)
           await approveSpendAllowance({
             account: fromAccount,
             network: fromNetwork,
@@ -1188,6 +1204,7 @@ export const useSwap = () => {
           console.log('gate3.exchange error', error.gate3Error)
           setQuoteErrorUnion(error)
         } else {
+          saveFromAmount(undefined)
           setFromAmount('')
           setToAmount('')
           reset()
@@ -1207,6 +1224,8 @@ export const useSwap = () => {
     reset,
     approveSpendAllowance,
     gate3,
+    saveFromAmount,
+    fromAmount,
   ])
 
   const onChangeSwapProvider = useCallback(
@@ -1388,6 +1407,14 @@ export const useSwap = () => {
       setSelectedProvider(BraveWallet.SwapProvider.kAuto)
     }
   }, [fromToken, toToken, reset])
+
+  // Bring back the amount after an approval. The next refresh gets its quote.
+  const savedFromAmount = locationState?.fromAmount
+  useEffect(() => {
+    if (savedFromAmount && !fromAmount && !toAmount && fromToken && toToken) {
+      setFromAmount(savedFromAmount)
+    }
+  }, [savedFromAmount, fromAmount, toAmount, fromToken, toToken])
 
   useEffect(() => {
     if (needsAccountSelected) {

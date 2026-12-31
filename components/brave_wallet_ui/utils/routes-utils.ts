@@ -51,7 +51,7 @@ export function isPersistableSessionRoute(
     return false
   }
   const routePath = getWalletLocationPathname(route)
-  const isPersistableInPanel =
+  return (
     /**
      * Insure that the Accounts route is an exact match.
      */
@@ -127,11 +127,6 @@ export function isPersistableSessionRoute(
      * collectionName and can not be exact matched.
      */
     || route.includes(WalletRoutes.PortfolioNFTCollectionsStart)
-  if (isPanel && !isSidePanel) {
-    return isPersistableInPanel
-  }
-  return (
-    isPersistableInPanel
     /**
      * The Swap route uses a query param to determine the
      * fromToken and toToken and can not be exact matched.
@@ -421,6 +416,14 @@ export function openTab(url: string) {
 // Wallet Page Tabs
 export const openWalletRouteTab = (route: WalletRoutes | string) => {
   openTab(`${WalletOrigin}${route}`)
+}
+
+/** Opens `route` in a tab, with the query if it's the current page. */
+export const expandWalletRoute = (
+  route: WalletRoutes,
+  { pathname, search }: { pathname: string; search: string },
+) => {
+  openWalletRouteTab(pathname === route ? `${route}${search}` : route)
 }
 
 // Settings tabs
