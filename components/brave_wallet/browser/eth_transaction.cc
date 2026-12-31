@@ -199,7 +199,8 @@ std::optional<EthTransaction> EthTransaction::FromValue(
   tx.type_ = static_cast<EthTransactionType>(*type);
   if (tx.type_ != EthTransactionType::kLegacy &&
       tx.type_ != EthTransactionType::kEip2930 &&
-      tx.type_ != EthTransactionType::kEip1559) {
+      tx.type_ != EthTransactionType::kEip1559 &&
+      tx.type_ != EthTransactionType::kEip7702) {
     return std::nullopt;
   }
   return tx;

@@ -28,6 +28,7 @@ import {
   getTransactionTransferredValue,
   getIsTxApprovalUnlimited,
   isBridgeTransaction,
+  isRevokeTransaction,
 } from '$wallet/utils/tx-utils'
 import {
   accountInfoEntityAdaptorInitialState, //
@@ -129,6 +130,12 @@ const AssetIconWithPlaceholder = withPlaceholderIcon(
 )
 const SwapIconWithPlaceholder = withPlaceholderIcon(SwapIcon, ICON_SWAP_CONFIG)
 const NftIconWithPlaceholder = withPlaceholderIcon(NftIcon, ICON_ASSET_CONFIG)
+
+/** Labels transactions of the approvals page. */
+const getActionLocale = (transaction: Props['transaction']) =>
+  isRevokeTransaction(transaction)
+    ? S.BRAVE_WALLET_TRANSACTION_TYPE_NAME_REVOKE_ACCESS
+    : undefined
 
 export const PortfolioTransactionItem = React.forwardRef<HTMLDivElement, Props>(
   ({ transaction, isFocused, onClick }: Props, forwardedRef) => {
@@ -273,6 +280,9 @@ export const PortfolioTransactionItem = React.forwardRef<HTMLDivElement, Props>(
 
     // Computed
     const isSwapOrBridge = isSwap || isBridge
+    const isRevoke = isRevokeTransaction(transaction)
+    const isDelegationRemoval =
+      transaction.txType === BraveWallet.TransactionType.EthRemoveDelegation
     const sendToken =
       transaction.txType === BraveWallet.TransactionType.ETHSend
       || transaction.fromAccountId.coin === BraveWallet.CoinType.FIL
@@ -300,6 +310,7 @@ export const PortfolioTransactionItem = React.forwardRef<HTMLDivElement, Props>(
 
     const transactionTypeIcon =
       transaction.txType === BraveWallet.TransactionType.ERC20Approve
+      || isRevoke
         ? 'check-normal'
         : isSwapOrBridge
           ? 'currency-exchange'
@@ -343,11 +354,14 @@ export const PortfolioTransactionItem = React.forwardRef<HTMLDivElement, Props>(
           .formatAsAsset(6, destinationToken.symbol)
       : ''
     const isSolanaSwap = isSwap && isSolanaTx
-    const showAmounts = !txToken?.isNft && !isSolanaSwap
+    const showAmounts = !txToken?.isNft && !isSolanaSwap && !isRevoke
     const showTransactionStatus =
       !noneTxStatusDisplayTypes.includes(effectiveStatus)
     const nativeAssetWasSent = sendToken && isNativeAsset(sendToken)
-    const showNetworkIcon = txNetwork && (!nativeAssetWasSent || isSwapOrBridge)
+    const showNetworkIcon =
+      txNetwork
+      && !isDelegationRemoval
+      && (!nativeAssetWasSent || isSwapOrBridge)
 
     // render
     return (
@@ -373,7 +387,7 @@ export const PortfolioTransactionItem = React.forwardRef<HTMLDivElement, Props>(
               textSize='12px'
               isBold={false}
             >
-              {getLocale(transactionTypeLocale)}
+              {getLocale(getActionLocale(transaction) ?? transactionTypeLocale)}
               {` `}
               {getLocale(intentLabel)}
             </TransactionTypeText>
@@ -425,7 +439,13 @@ export const PortfolioTransactionItem = React.forwardRef<HTMLDivElement, Props>(
                       </SwapIconsWrapper>
                     ) : (
                       <>
-                        {isNonFungibleToken ? (
+                        {isDelegationRemoval ? (
+                          <CreateNetworkIcon
+                            network={txNetwork}
+                            marginRight={0}
+                            size='huge'
+                          />
+                        ) : isNonFungibleToken ? (
                           <NftIconWithPlaceholder asset={sendToken} />
                         ) : (
                           <AssetIconWithPlaceholder
@@ -546,14 +566,20 @@ export const PortfolioTransactionItem = React.forwardRef<HTMLDivElement, Props>(
                           isBold={true}
                           textAlign='left'
                         >
-                          {sendToken?.name ?? ''}
+                          {isDelegationRemoval
+                            ? getLocale(
+                                S.BRAVE_WALLET_CONTRACT_WITH_FULL_ACCESS,
+                              )
+                            : (sendToken?.name ?? '')}
                         </TokenNameText>
                         <TokenSymbolText
                           textSize='12px'
                           isBold={false}
                           textAlign='left'
                         >
-                          {sendToken?.symbol ?? ''}
+                          {isDelegationRemoval
+                            ? 'EIP-7702'
+                            : (sendToken?.symbol ?? '')}
                         </TokenSymbolText>
                       </>
                     )}

@@ -180,6 +180,48 @@ void MergeGetTxFeeEstimationResponses(
                           mojom::SolanaProviderError::kSuccess, "");
 }
 
+// Runs `callback` with the data of a transaction that consists of
+// `instructions`, or with an error if one of them is missing.
+void MakeTxData(mojom::TransactionType tx_type,
+                const std::string& from_wallet_address,
+                const std::string& to_wallet_address,
+                const std::string& spl_token_mint_address,
+                uint64_t lamports,
+                std::vector<std::optional<SolanaInstruction>> instructions,
+                base::OnceCallback<void(mojom::SolanaTxDataPtr,
+                                        mojom::SolanaProviderError,
+                                        const std::string&)> callback) {
+  std::vector<SolanaInstruction> valid_instructions;
+  for (auto& instruction : instructions) {
+    if (!instruction) {
+      std::move(callback).Run(
+          nullptr, mojom::SolanaProviderError::kInvalidParams,
+          l10n_util::GetStringUTF8(IDS_WALLET_INVALID_PARAMETERS));
+      return;
+    }
+    valid_instructions.push_back(std::move(*instruction));
+  }
+
+  // recent_blockhash will be updated when we are going to send out the tx.
+  auto msg = SolanaMessage::CreateLegacyMessage("" /* recent_blockhash*/, 0,
+                                                from_wallet_address,
+                                                std::move(valid_instructions));
+  if (!msg) {
+    std::move(callback).Run(
+        nullptr, mojom::SolanaProviderError::kInternalError,
+        l10n_util::GetStringUTF8(IDS_WALLET_INTERNAL_ERROR));
+    return;
+  }
+
+  SolanaTransaction transaction(std::move(*msg));
+  transaction.set_tx_type(tx_type);
+  transaction.set_to_wallet_address(to_wallet_address);
+  transaction.set_token_address(spl_token_mint_address);
+  transaction.set_lamports(lamports);
+  std::move(callback).Run(transaction.ToSolanaTxData(),
+                          mojom::SolanaProviderError::kSuccess, "");
+}
+
 }  // namespace
 
 SolanaTxManager::SolanaTxManager(
@@ -864,6 +906,23 @@ void SolanaTxManager::MakeTxDataFromBase64EncodedTransaction(
   DCHECK(tx_data);
   std::move(callback).Run(std::move(tx_data),
                           mojom::SolanaProviderError::kSuccess, "");
+}
+
+void SolanaTxManager::MakeTokenProgramRevokeTxData(
+    const std::string& token_program_id,
+    const std::string& token_account_address,
+    const std::string& spl_token_mint_address,
+    const std::string& from_wallet_address,
+    MakeTokenProgramRevokeTxDataCallback callback) {
+  std::optional<SolanaInstruction> instruction;
+  if (token_program_id == mojom::kSolanaTokenProgramId ||
+      token_program_id == mojom::kSolanaToken2022ProgramId) {
+    instruction = solana::spl_token_program::Revoke(
+        token_program_id, token_account_address, from_wallet_address);
+  }
+  MakeTxData(mojom::TransactionType::SolanaRevokeTokenDelegate,
+             from_wallet_address, token_account_address, spl_token_mint_address,
+             /*lamports=*/0, {std::move(instruction)}, std::move(callback));
 }
 
 void SolanaTxManager::MakeBubbleGumProgramTransferTxData(

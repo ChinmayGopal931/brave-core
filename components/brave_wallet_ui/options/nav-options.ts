@@ -168,6 +168,12 @@ export const NavOptions: NavOption[] = [
     route: WalletRoutes.Accounts,
   },
   ExploreNavOption,
+  {
+    id: 'approvals',
+    name: S.BRAVE_WALLET_TOP_NAV_APPROVALS,
+    icon: 'contract',
+    route: WalletRoutes.Approvals,
+  },
   ...(isPrivacyPageAvailable() ? [PrivacyNavOption] : []),
 ]
 

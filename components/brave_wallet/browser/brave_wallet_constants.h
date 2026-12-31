@@ -25,6 +25,9 @@ using brave_domains::GetGate3URL;
 inline constexpr char kBraveServicesKeyHeader[] = "x-brave-key";
 
 inline constexpr uint256_t kDefaultSendEthGasLimit = 21000;
+// 21000 for the transaction and 25000 for the authorization. Some networks need
+// more to publish it on Ethereum.
+inline constexpr uint256_t kRemoveDelegationGasLimit = 100000;
 inline constexpr uint256_t kDefaultERC20TransferGasLimit = 300000;
 inline constexpr uint256_t kDefaultERC721TransferGasLimit = 800000;
 inline constexpr uint256_t kDefaultERC20ApproveGasLimit = 300000;

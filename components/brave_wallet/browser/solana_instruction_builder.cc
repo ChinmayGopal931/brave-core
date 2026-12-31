@@ -25,6 +25,7 @@ namespace brave_wallet::solana {
 using mojom::SolanaComputeBudgetInstruction::kSetComputeUnitLimit;
 using mojom::SolanaComputeBudgetInstruction::kSetComputeUnitPrice;
 using mojom::SolanaSystemInstruction::kTransfer;
+using mojom::SolanaTokenInstruction::kRevoke;
 using mojom::SolanaTokenInstruction::kTransferChecked;
 
 namespace system_program {
@@ -112,6 +113,27 @@ std::optional<SolanaInstruction> TransferChecked(
 
   return SolanaInstruction(token_program_id, std::move(account_metas),
                            instruction_data);
+}
+
+// Removes the delegate of a token account.
+// Account references:
+//   0. Source account [non-signer, writable].
+//   1. Source account's owner [signer, readonly].
+// Instruction data: u8 instruction index.
+std::optional<SolanaInstruction> Revoke(const std::string& token_program_id,
+                                        const std::string& source_pubkey,
+                                        const std::string& owner_pubkey) {
+  if (token_program_id.empty() || source_pubkey.empty() ||
+      owner_pubkey.empty()) {
+    return std::nullopt;
+  }
+
+  return SolanaInstruction(
+      token_program_id,
+      std::vector<SolanaAccountMeta>(
+          {SolanaAccountMeta(source_pubkey, std::nullopt, false, true),
+           SolanaAccountMeta(owner_pubkey, std::nullopt, true, false)}),
+      std::array<uint8_t, 1>{base::checked_cast<uint8_t>(kRevoke)});
 }
 
 }  // namespace spl_token_program

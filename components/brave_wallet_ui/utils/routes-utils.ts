@@ -143,6 +143,7 @@ export function isPersistableSessionRoute(
      * fromToken and toToken and can not be exact matched.
      */
     || route.includes(WalletRoutes.Bridge)
+    || routePath === WalletRoutes.Approvals
     /**
      * These pages only exist while their feature is available.
      */

@@ -18,8 +18,10 @@ import {
   getFormattedTransactionTransferredValue,
   getIsTxApprovalUnlimited,
   getTransactionApprovalTargetAddress,
+  getTransactionIntent,
   getTransactionToAddress,
   isBridgeTransaction,
+  isRevokeTransaction,
   isSwapTransaction,
   getIsSolanaAssociatedTokenAccountCreation,
 } from '$wallet/utils/tx-utils'
@@ -465,6 +467,29 @@ export const TransactionIntent = (props: Props) => {
           textSize='14px'
         >
           {swapInfoDescription}
+        </Text>
+        <Button onClick={onExplorerClick}>
+          <ExplorerIcon />
+        </Button>
+      </Row>
+    )
+  }
+
+  if (!transactionFailed && isRevokeTransaction(transaction)) {
+    return (
+      <Row
+        gap='4px'
+        padding='16px'
+      >
+        <Text
+          textColor='secondary'
+          textSize='14px'
+        >
+          {getTransactionIntent({
+            normalizedTransferredValue,
+            token: transactionsToken,
+            tx: transaction,
+          })}
         </Text>
         <Button onClick={onExplorerClick}>
           <ExplorerIcon />

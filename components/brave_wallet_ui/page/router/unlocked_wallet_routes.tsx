@@ -61,6 +61,7 @@ import { AccountsOverview } from '../screens/accounts_overview/accounts_overview
 import { AccountDetails } from '../screens/account_details/account_details'
 import { Swap } from '../screens/swap/swap'
 import { Privacy } from '../screens/privacy/privacy'
+import { Approvals } from '../screens/approvals/approvals'
 import { SendScreen } from '../screens/send/send_screen/send_screen'
 
 export const UnlockedWalletRoutes = () => {
@@ -236,6 +237,10 @@ export const UnlockedWalletRoutes = () => {
             <Privacy />
           </Route>
         )}
+
+        <Route path={WalletRoutes.Approvals}>
+          <Approvals />
+        </Route>
 
         <Route
           path={WalletRoutes.Explore}

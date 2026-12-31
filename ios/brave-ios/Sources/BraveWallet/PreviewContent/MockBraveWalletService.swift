@@ -312,8 +312,10 @@ class MockBraveWalletService: BraveWalletBraveWalletService {
     completion([])
   }
 
-  func discoverEthAllowances(completion: @escaping ([BraveWallet.AllowanceInfo]) -> Void) {
-    completion([])
+  func discoverEthAllowances(
+    completion: @escaping ([BraveWallet.AllowanceInfo], [String]) -> Void
+  ) {
+    completion([], [])
   }
 
   func setAssetSpamStatus(

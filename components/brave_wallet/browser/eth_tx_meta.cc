@@ -66,8 +66,9 @@ base::DictValue EthTxMeta::ToValue() const {
 mojom::TransactionInfoPtr EthTxMeta::ToTransactionInfo() const {
   std::string max_priority_fee_per_gas;
   std::string max_fee_per_gas;
-  if (tx_->type() == EthTransactionType::kEip1559) {
-    // When type is 2 it's always Eip1559Transaction
+  if (tx_->type() == EthTransactionType::kEip1559 ||
+      tx_->type() == EthTransactionType::kEip7702) {
+    // Eip7702Transaction is an Eip1559Transaction too.
     auto* tx1559 = static_cast<Eip1559Transaction*>(tx_.get());
     max_priority_fee_per_gas =
         Uint256ValueToHex(tx1559->max_priority_fee_per_gas());
@@ -104,6 +105,10 @@ mojom::TransactionInfoPtr EthTxMeta::ToTransactionInfo() const {
     if (!swap_info && swap_info_from_data) {
       swap_info = std::move(swap_info_from_data);
     }
+  }
+
+  if (tx_->type() == EthTransactionType::kEip7702) {
+    tx_type = mojom::TransactionType::EthRemoveDelegation;
   }
 
   std::optional<std::string> signed_transaction;

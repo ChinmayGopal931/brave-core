@@ -22,7 +22,7 @@ import {
 } from '../common/constants/magics'
 
 // utils
-import { getLocale } from '../../common/locale'
+import { formatLocale, getLocale } from '$web-common/locale'
 import {
   getSolInstructionAccountParamsObj,
   getSolInstructionParamsObj,
@@ -562,9 +562,12 @@ export const findTransactionToken = <
   }
 
   // Solana SPL
-  if (isSolanaSplTransaction(tx)) {
+  if (
+    isSolanaSplTransaction(tx)
+    || tx.txType === BraveWallet.TransactionType.SolanaRevokeTokenDelegate
+  ) {
     return findTokenByContractAddress(
-      tx.txDataUnion.solanaTxData.tokenAddress ?? '',
+      tx.txDataUnion.solanaTxData?.tokenAddress ?? '',
       tokensList,
     )
   }
@@ -1536,6 +1539,18 @@ export const getTransactionIntent = ({
   transactionNetwork?: BraveWallet.NetworkInfo
   tx: TransactionInfo
 }): string => {
+  // Revoke
+  if (tx.txType === BraveWallet.TransactionType.EthRemoveDelegation) {
+    return getLocale(S.BRAVE_WALLET_TRANSACTION_INTENT_REMOVE_DELEGATION)
+  }
+  if (isRevokeTransaction(tx)) {
+    return token
+      ? formatLocale(S.BRAVE_WALLET_TRANSACTION_INTENT_REVOKE_ACCESS, {
+          $1: token.symbol,
+        })
+      : getLocale(S.BRAVE_WALLET_TRANSACTION_TYPE_NAME_REVOKE_ACCESS)
+  }
+
   // ERC20 Approve
   if (tx.txType === BraveWallet.TransactionType.ERC20Approve) {
     return (
@@ -1657,6 +1672,16 @@ export const getIsTxApprovalUnlimited = (tx: TransactionInfo): boolean => {
 
   return false
 }
+
+/**
+ * Tells if a transaction takes back a permission of a contract. If a site
+ * approves 0, it doesn't count, because this can also give access to an NFT
+ * with the ID 0.
+ */
+export const isRevokeTransaction = (tx: TransactionInfo): boolean =>
+  (getIsRevokeApprovalTx(tx) && !tx.dappOriginInfo)
+  || tx.txType === BraveWallet.TransactionType.EthRemoveDelegation
+  || tx.txType === BraveWallet.TransactionType.SolanaRevokeTokenDelegate
 
 export const getIsRevokeApprovalTx = (tx: TransactionInfo): boolean => {
   if (tx.txType === BraveWallet.TransactionType.ERC20Approve) {
@@ -2240,6 +2265,10 @@ export function getTransactionTypeName(txType: BraveWallet.TransactionType) {
 
     case BraveWallet.TransactionType.ERC20Approve:
       return getLocale(S.BRAVE_WALLET_TRANSACTION_TYPE_NAME_ERC_20_APPROVE)
+
+    case BraveWallet.TransactionType.EthRemoveDelegation:
+    case BraveWallet.TransactionType.SolanaRevokeTokenDelegate:
+      return getLocale(S.BRAVE_WALLET_TRANSACTION_TYPE_NAME_REVOKE_ACCESS)
 
     case BraveWallet.TransactionType.ERC20Transfer:
       return getLocale(S.BRAVE_WALLET_TRANSACTION_TYPE_NAME_TOKEN_TRANSFER)

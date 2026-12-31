@@ -168,6 +168,10 @@ class TxService : public mojom::TxService,
   void MakeFilForwarderTransferData(
       const std::string& to_address,
       MakeFilForwarderTransferDataCallback callback) override;
+  void AddUnapprovedRemoveDelegationTransaction(
+      const std::string& chain_id,
+      mojom::AccountIdPtr from,
+      AddUnapprovedRemoveDelegationTransactionCallback callback) override;
   void MakeERC20TransferData(const std::string& to_address,
                              const std::string& amount,
                              MakeERC20TransferDataCallback) override;
@@ -247,6 +251,12 @@ class TxService : public mojom::TxService,
       const std::string& chain_id,
       const std::string& tx_meta_id,
       GetSolanaTxFeeEstimationCallback callback) override;
+  void MakeTokenProgramRevokeTxData(
+      const std::string& token_program_id,
+      const std::string& token_account_address,
+      const std::string& spl_token_mint_address,
+      const std::string& from_wallet_address,
+      MakeTokenProgramRevokeTxDataCallback callback) override;
   void MakeBubbleGumProgramTransferTxData(
       const std::string& chain_id,
       const std::string& token_address,

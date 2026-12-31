@@ -1801,6 +1801,17 @@ struct ERC20BalanceResult {
   string? balance;
 };
 
+// An SPL token account that somebody else is allowed to spend from.
+struct SolanaTokenDelegate {
+  string token_account;
+  string token_program_id;
+  string mint;
+  string delegate;
+  string delegated_amount;
+  string balance;
+  int32 decimals;
+};
+
 struct SPLTokenAmount {
   string mint;
   string amount;
@@ -1904,6 +1915,11 @@ interface JsonRpcService {
   // Obtains the associated bytecode for the contract
   GetCode(string address, CoinType coin, string chain_id)
       => (string bytecode, ProviderError error, string error_message);
+
+  // Tells if a contract is new. `max_age_days` is 1 or 30 if the contract
+  // didn't exist that many days ago. It is 0 if the contract is older than 30
+  // days or if the network doesn't know.
+  GetMaxContractAge(string address, string chain_id) => (uint32 max_age_days);
 
   // Obtains the contract's ERC20 compatible balance for an address
   // Supported by all EVM chains.
@@ -2049,6 +2065,12 @@ interface JsonRpcService {
   // Fetches balances of all SPL tokens held by an address.
   GetSPLTokenBalances(string pubkey, string chain_id)
       => (array<SPLTokenAmount> balances,
+          SolanaProviderError error,
+          string error_message);
+
+  // Fetches the SPL token accounts of an address that have a delegate.
+  GetSolanaTokenDelegates(string pubkey, string chain_id)
+      => (array<SolanaTokenDelegate> delegates,
           SolanaProviderError error,
           string error_message);
 
@@ -2426,6 +2448,9 @@ enum TransactionType {
   CardanoSendLovelace = 16,
   CardanoSendToken = 17,
   ERC721SetApprovalForAll = 18,
+  // Removes the smart contract that an account is delegated to (EIP-7702).
+  EthRemoveDelegation = 19,
+  SolanaRevokeTokenDelegate = 20,
 };
 
 struct FilTxData {
@@ -2789,6 +2814,11 @@ interface EthTxManagerProxy {
   MakeFilForwarderTransferData(string to_address_fil)
       => (bool success, array<uint8> data);
 
+  // Adds a transaction which removes the smart contract that the account is
+  // delegated to (EIP-7702).
+  AddUnapprovedRemoveDelegationTransaction(string chain_id, AccountId from)
+      => (bool success, string tx_meta_id, string error_message);
+
   // Gas estimation API via eth_feeHistory API
   GetGasEstimation1559(string chain_id) => (GasEstimation1559? estimation);
 
@@ -2836,6 +2866,15 @@ interface SolanaTxManagerProxy {
                                  uint8 decimals) => (SolanaTxData? tx_data,
                                                      SolanaProviderError error,
                                                      string error_message);
+
+  // Get transaction data for removing the delegate of an SPL token account.
+  MakeTokenProgramRevokeTxData(string token_program_id,
+                               string token_account_address,
+                               string spl_token_mint_address,
+                               string from_wallet_address)
+      => (SolanaTxData? tx_data,
+          SolanaProviderError error,
+          string error_message);
 
   GetSolanaTxFeeEstimation(string chain_id, string tx_meta_id)
       => (SolanaFeeEstimation fee,
@@ -3290,8 +3329,10 @@ interface BraveWalletService {
   // Resets the keyring and the related preferences
   Reset();
 
-  // Used for UI to trigger the allowance discovery
-  DiscoverEthAllowances() => (array<AllowanceInfo> allowances);
+  // Used for UI to trigger the allowance discovery. `incomplete_chain_ids` are
+  // the networks that could only be searched in part or not at all.
+  DiscoverEthAllowances() => (array<AllowanceInfo> allowances,
+                              array<string> incomplete_chain_ids);
 
   // Converts a set of ETH addresses to FIL delegated addresses
   ConvertFEVMToFVMAddress(bool is_mainnet, array<string> fevm_addresses)

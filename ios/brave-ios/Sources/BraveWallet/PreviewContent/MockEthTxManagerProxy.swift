@@ -123,6 +123,14 @@ class MockEthTxManagerProxy: BraveWalletEthTxManagerProxy {
     completion(false, [])
   }
 
+  func addUnapprovedRemoveDelegationTransaction(
+    chainId: String,
+    from: BraveWallet.AccountId,
+    completion: @escaping (Bool, String, String) -> Void
+  ) {
+    completion(false, "", "Error Message")
+  }
+
   func processEthHardwareSignature(
     txMetaId: String,
     hwSignature: BraveWallet.EthereumSignatureVRS,

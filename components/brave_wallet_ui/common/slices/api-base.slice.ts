@@ -92,6 +92,7 @@ export function createWalletApiBase() {
       'IsSyncInProgress',
       'ZcashChainTipStatus',
       'ZCashBalance',
+      'TokenApprovals',
     ],
     endpoints: ({ mutation, query }) => ({}),
   })

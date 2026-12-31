@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -312,6 +313,30 @@ T* GetCustomEVMNetworkFromPrefsDict(const std::string& chain_id,
 
 // https://github.com/solana-labs/solana/blob/f7b2951c79cd07685ed62717e78ab1c200924924/rpc/src/rpc.rs#L1717
 constexpr char kAccountNotCreatedError[] = "could not find account";
+
+// A contract is new if it didn't exist this many days ago.
+constexpr uint32_t kContractAgeDays[] = {1, 30};
+// The time between blocks is measured over this many of them.
+constexpr uint64_t kContractAgeSampleBlocks = 10000;
+
+std::optional<std::pair<uint64_t, base::Time>> ParseBlockNumberAndTime(
+    const base::Value& block) {
+  if (!block.is_dict()) {
+    return std::nullopt;
+  }
+  const auto number = block.GetDict().FindStr("number");
+  const auto timestamp = block.GetDict().FindStr("timestamp");
+  uint256_t number_value = 0;
+  uint256_t timestamp_value = 0;
+  if (!number || !HexValueToUint256(*number, &number_value) || !timestamp ||
+      !HexValueToUint256(*timestamp, &timestamp_value)) {
+    return std::nullopt;
+  }
+  return std::make_pair(
+      static_cast<uint64_t>(number_value),
+      base::Time::FromSecondsSinceUnixEpoch(
+          static_cast<double>(static_cast<uint64_t>(timestamp_value))));
+}
 
 bool HasDuplicateNftIds(
     const std::vector<mojom::NftIdentifierPtr>& nft_identifiers) {
@@ -2214,6 +2239,85 @@ void JsonRpcService::GetERC1155TokenBalance(
                   network_url, std::move(internal_callback));
 }
 
+void JsonRpcService::GetMaxContractAge(const std::string& address,
+                                       const std::string& chain_id,
+                                       GetMaxContractAgeCallback callback) {
+  GetBlockByNumber(
+      chain_id, kEthereumBlockTagLatest,
+      base::BindOnce(&JsonRpcService::OnGetLatestBlockForContractAge,
+                     weak_ptr_factory_.GetWeakPtr(), address, chain_id,
+                     std::move(callback)));
+}
+
+void JsonRpcService::OnGetLatestBlockForContractAge(
+    const std::string& address,
+    const std::string& chain_id,
+    GetMaxContractAgeCallback callback,
+    base::Value latest_block,
+    mojom::ProviderError error,
+    const std::string& error_message) {
+  const auto block = ParseBlockNumberAndTime(latest_block);
+  if (!block || block->first <= kContractAgeSampleBlocks) {
+    std::move(callback).Run(0);
+    return;
+  }
+
+  GetBlockByNumber(
+      chain_id, Uint256ValueToHex(block->first - kContractAgeSampleBlocks),
+      base::BindOnce(&JsonRpcService::OnGetEarlierBlockForContractAge,
+                     weak_ptr_factory_.GetWeakPtr(), address, chain_id,
+                     block->first, block->second, std::move(callback)));
+}
+
+void JsonRpcService::OnGetEarlierBlockForContractAge(
+    const std::string& address,
+    const std::string& chain_id,
+    uint64_t latest_block_number,
+    base::Time latest_block_time,
+    GetMaxContractAgeCallback callback,
+    base::Value earlier_block,
+    mojom::ProviderError error,
+    const std::string& error_message) {
+  const auto block = ParseBlockNumberAndTime(earlier_block);
+  if (!block || block->second >= latest_block_time) {
+    std::move(callback).Run(0);
+    return;
+  }
+  const double blocks_per_day =
+      kContractAgeSampleBlocks *
+      (base::Days(1) / (latest_block_time - block->second));
+
+  // Reports the number of days if there was no contract yet, otherwise 0.
+  const auto barrier_callback = base::BarrierCallback<uint32_t>(
+      std::size(kContractAgeDays),
+      base::BindOnce(
+          [](GetMaxContractAgeCallback callback, std::vector<uint32_t> days) {
+            std::erase(days, 0u);
+            std::move(callback).Run(days.empty() ? 0 : std::ranges::min(days));
+          },
+          std::move(callback)));
+  for (const uint32_t days : kContractAgeDays) {
+    const double blocks = blocks_per_day * days;
+    if (blocks >= latest_block_number) {
+      barrier_callback.Run(0);
+      continue;
+    }
+    RequestInternal(
+        eth::GetCodePayload(address,
+                            Uint256ValueToHex(latest_block_number -
+                                              static_cast<uint64_t>(blocks))),
+        true, GetNetworkURL(chain_id, mojom::CoinType::ETH),
+        base::BindOnce(
+            [](uint32_t days, APIRequestResult api_request_result) -> uint32_t {
+              const auto code =
+                  ParseSingleStringResult(api_request_result.value_body());
+              return code == "0x" ? days : 0;
+            },
+            days)
+            .Then(barrier_callback));
+  }
+}
+
 void JsonRpcService::EthGetLogs(const std::string& chain_id,
                                 base::DictValue filter_options,
                                 EthGetLogsCallback callback) {
@@ -3274,6 +3378,64 @@ void JsonRpcService::OnGetSolanaTokenAccountsByOwner(
 
   std::move(callback).Run(
       {std::move(token_accounts), mojom::SolanaProviderError::kSuccess, ""});
+}
+
+void JsonRpcService::GetSolanaTokenDelegates(
+    const std::string& pubkey,
+    const std::string& chain_id,
+    GetSolanaTokenDelegatesCallback callback) {
+  auto network_url = GetNetworkURL(chain_id, mojom::CoinType::SOL);
+  if (!network_url.is_valid()) {
+    std::move(callback).Run(
+        {}, mojom::SolanaProviderError::kInvalidParams,
+        l10n_util::GetStringUTF8(IDS_WALLET_INVALID_PARAMETERS));
+    return;
+  }
+
+  const auto barrier_callback =
+      base::BarrierCallback<SolanaRPCResponse<mojom::SolanaTokenDelegatePtr>>(
+          2, /* token and token2022 */
+          base::BindOnce(
+              &MergeSolanaRPCResponses<mojom::SolanaTokenDelegatePtr>,
+              std::move(callback)));
+
+  for (const auto& program_id :
+       {mojom::kSolanaTokenProgramId, mojom::kSolanaToken2022ProgramId}) {
+    RequestInternal(
+        solana::getTokenAccountsByOwner(pubkey, "jsonParsed", program_id), true,
+        network_url,
+        base::BindOnce(&JsonRpcService::OnGetSolanaTokenDelegates,
+                       weak_ptr_factory_.GetWeakPtr(), program_id,
+                       barrier_callback));
+  }
+}
+
+void JsonRpcService::OnGetSolanaTokenDelegates(
+    const std::string& token_program_id,
+    base::OnceCallback<void(SolanaRPCResponse<mojom::SolanaTokenDelegatePtr>)>
+        callback,
+    APIRequestResult api_request_result) {
+  if (!api_request_result.Is2XXResponseCode()) {
+    std::move(callback).Run(
+        {{},
+         mojom::SolanaProviderError::kInternalError,
+         l10n_util::GetStringUTF8(IDS_WALLET_INTERNAL_ERROR)});
+    return;
+  }
+
+  auto result = solana::ParseGetTokenDelegates(api_request_result.value_body(),
+                                               token_program_id);
+  if (!result) {
+    mojom::SolanaProviderError error;
+    std::string error_message;
+    ParseErrorResult<mojom::SolanaProviderError>(
+        api_request_result.value_body(), &error, &error_message);
+    std::move(callback).Run({{}, error, error_message});
+    return;
+  }
+
+  std::move(callback).Run(
+      {std::move(*result), mojom::SolanaProviderError::kSuccess, ""});
 }
 
 void JsonRpcService::GetSPLTokenBalances(const std::string& pubkey,

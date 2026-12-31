@@ -577,6 +577,14 @@ void TxService::MakeFilForwarderTransferData(
       FilAddress::FromAddress(to_address), std::move(callback));
 }
 
+void TxService::AddUnapprovedRemoveDelegationTransaction(
+    const std::string& chain_id,
+    mojom::AccountIdPtr from,
+    AddUnapprovedRemoveDelegationTransactionCallback callback) {
+  GetEthTxManager()->AddUnapprovedRemoveDelegationTransaction(
+      chain_id, from, std::move(callback));
+}
+
 void TxService::MakeERC20TransferData(const std::string& to_address,
                                       const std::string& amount,
                                       MakeERC20TransferDataCallback callback) {
@@ -710,6 +718,17 @@ void TxService::GetSolanaTxFeeEstimation(
     GetSolanaTxFeeEstimationCallback callback) {
   GetSolanaTxManager()->GetSolanaTxFeeEstimation(chain_id, tx_meta_id,
                                                  std::move(callback));
+}
+
+void TxService::MakeTokenProgramRevokeTxData(
+    const std::string& token_program_id,
+    const std::string& token_account_address,
+    const std::string& spl_token_mint_address,
+    const std::string& from_wallet_address,
+    MakeTokenProgramRevokeTxDataCallback callback) {
+  GetSolanaTxManager()->MakeTokenProgramRevokeTxData(
+      token_program_id, token_account_address, spl_token_mint_address,
+      from_wallet_address, std::move(callback));
 }
 
 void TxService::MakeBubbleGumProgramTransferTxData(

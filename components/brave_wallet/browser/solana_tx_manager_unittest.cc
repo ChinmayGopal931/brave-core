@@ -512,6 +512,17 @@ class SolanaTxManagerUnitTest : public testing::Test {
     task_environment_.RunUntilIdle();
   }
 
+  using MakeTxDataFuture = base::test::TestFuture<mojom::SolanaTxDataPtr,
+                                                  mojom::SolanaProviderError,
+                                                  const std::string&>;
+
+  mojom::SolanaTxDataPtr TakeTxData(MakeTxDataFuture& future) {
+    auto [tx_data, error, error_message] = future.Take();
+    EXPECT_EQ(error, mojom::SolanaProviderError::kSuccess);
+    EXPECT_EQ(error_message, "");
+    return std::move(tx_data);
+  }
+
   void TestMakeSystemProgramTransferTxData(
       const std::string& from,
       const std::string& to,
@@ -1387,6 +1398,49 @@ INSTANTIATE_TEST_SUITE_P(TokenProgramTest,
                          TokenProgramTest,
                          testing::Values(mojom::SPLTokenProgram::kToken,
                                          mojom::SPLTokenProgram::kToken2022));
+
+TEST_F(SolanaTxManagerUnitTest, MakeTokenProgramRevokeTxData) {
+  const std::string token_account =
+      "5ZF6MxRvM7FVAdLoYvDkrGQhwPhGhtoGUUKHB6AFKTCQ";
+  const std::string mint = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+  const std::string owner = sol_account()->address;
+  MakeTxDataFuture future;
+
+  for (const std::string program_id :
+       {mojom::kSolanaTokenProgramId, mojom::kSolanaToken2022ProgramId}) {
+    SCOPED_TRACE(program_id);
+    solana_tx_manager()->MakeTokenProgramRevokeTxData(
+        program_id, token_account, mint, owner, future.GetCallback());
+    auto tx_data = TakeTxData(future);
+    ASSERT_TRUE(tx_data);
+    EXPECT_EQ(tx_data->tx_type,
+              mojom::TransactionType::SolanaRevokeTokenDelegate);
+    EXPECT_EQ(tx_data->token_address, mint);
+    EXPECT_EQ(tx_data->to_wallet_address, token_account);
+    EXPECT_EQ(tx_data->fee_payer, owner);
+    EXPECT_EQ(tx_data->lamports, 0u);
+    ASSERT_EQ(tx_data->instructions.size(), 1u);
+    EXPECT_EQ(tx_data->instructions[0]->program_id, program_id);
+    EXPECT_EQ(tx_data->instructions[0]->data, std::vector<uint8_t>{5});
+  }
+
+  // Not a token program.
+  solana_tx_manager()->MakeTokenProgramRevokeTxData(
+      mojom::kSolanaSystemProgramId, token_account, mint, owner,
+      future.GetCallback());
+  EXPECT_FALSE(future.Get<mojom::SolanaTxDataPtr>());
+  EXPECT_EQ(future.Get<mojom::SolanaProviderError>(),
+            mojom::SolanaProviderError::kInvalidParams);
+  future.Clear();
+
+  // Not an address.
+  solana_tx_manager()->MakeTokenProgramRevokeTxData(
+      mojom::kSolanaTokenProgramId, token_account, mint, "owner",
+      future.GetCallback());
+  EXPECT_FALSE(future.Get<mojom::SolanaTxDataPtr>());
+  EXPECT_EQ(future.Get<mojom::SolanaProviderError>(),
+            mojom::SolanaProviderError::kInternalError);
+}
 
 TEST_F(SolanaTxManagerUnitTest, MakeTxDataFromBase64EncodedTransaction) {
   // OK: TX data from base64-encoded transaction.

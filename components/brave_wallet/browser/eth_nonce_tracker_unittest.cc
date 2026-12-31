@@ -12,6 +12,7 @@
 #include "base/test/task_environment.h"
 #include "base/test/test_future.h"
 #include "brave/components/brave_wallet/browser/brave_wallet_utils.h"
+#include "brave/components/brave_wallet/browser/eip7702_transaction.h"
 #include "brave/components/brave_wallet/browser/eth_transaction.h"
 #include "brave/components/brave_wallet/browser/eth_tx_meta.h"
 #include "brave/components/brave_wallet/browser/eth_tx_state_manager.h"
@@ -144,6 +145,47 @@ TEST_F(EthNonceTrackerUnitTest, GetNonce) {
   nonce_tracker.GetNextNonce(mojom::kMainnetChainId, eth_acc,
                              future.GetCallback());
   EXPECT_EQ(future.Take(), std::make_tuple(true, uint256_t{5}));
+
+  // tx count: 2, confirmed: [2, 3], pending: [5, 4, 4], sign: [5]
+  meta.set_status(mojom::TransactionStatus::Submitted);
+  meta.tx()->set_nonce(uint256_t(5));
+  meta.set_id("0");  // Comes first in the storage.
+  ASSERT_TRUE(tx_state_manager.AddOrUpdateTx(meta));
+
+  nonce_tracker.GetNextNonce(mojom::kMainnetChainId, eth_acc,
+                             future.GetCallback());
+  EXPECT_EQ(future.Take(), std::make_tuple(true, uint256_t{6}));
+
+  // tx count: 2, confirmed: [2, 3], pending: [5, 4, 4, 6 with authorization]
+  EthTxMeta eip7702_meta(
+      eth_acc, std::make_unique<Eip7702Transaction>(Eip1559Transaction()));
+  eip7702_meta.set_id(TxMeta::GenerateMetaID());
+  eip7702_meta.set_chain_id(mojom::kMainnetChainId);
+  eip7702_meta.set_status(mojom::TransactionStatus::Submitted);
+  eip7702_meta.tx()->set_nonce(uint256_t(6));
+  ASSERT_TRUE(tx_state_manager.AddOrUpdateTx(eip7702_meta));
+
+  nonce_tracker.GetNextNonce(mojom::kMainnetChainId, eth_acc,
+                             future.GetCallback());
+  EXPECT_EQ(future.Take(), std::make_tuple(true, uint256_t{8}));
+
+  // tx count: 2, confirmed: [2, 3], pending: [5, 4, 4, 6 with authorization, 6]
+  // Only one of the last two gets mined, and there must be no gap in any case.
+  meta.set_id(TxMeta::GenerateMetaID());
+  meta.tx()->set_nonce(uint256_t(6));
+  ASSERT_TRUE(tx_state_manager.AddOrUpdateTx(meta));
+
+  nonce_tracker.GetNextNonce(mojom::kMainnetChainId, eth_acc,
+                             future.GetCallback());
+  EXPECT_EQ(future.Take(), std::make_tuple(true, uint256_t{7}));
+
+  // tx count: 2, confirmed: [2, 3, 6 with authorization], pending: [5, 4, 4, 6]
+  eip7702_meta.set_status(mojom::TransactionStatus::Confirmed);
+  ASSERT_TRUE(tx_state_manager.AddOrUpdateTx(eip7702_meta));
+
+  nonce_tracker.GetNextNonce(mojom::kMainnetChainId, eth_acc,
+                             future.GetCallback());
+  EXPECT_EQ(future.Take(), std::make_tuple(true, uint256_t{8}));
 
   // tx count: 2, confirmed: null, pending: null (polygon)
   nonce_tracker.GetNextNonce(mojom::kPolygonMainnetChainId, eth_acc,

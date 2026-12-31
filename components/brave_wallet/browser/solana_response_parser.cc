@@ -133,6 +133,56 @@ std::optional<std::vector<mojom::SPLTokenAmountPtr>> ParseGetSPLTokenBalances(
   return balances;
 }
 
+std::optional<std::vector<mojom::SolanaTokenDelegatePtr>>
+ParseGetTokenDelegates(const base::Value& json_value,
+                       const std::string& token_program_id) {
+  const auto result = ParseResultDict(json_value);
+  const auto* value = result ? result->FindList("value") : nullptr;
+  if (!value) {
+    return std::nullopt;
+  }
+
+  std::vector<mojom::SolanaTokenDelegatePtr> delegates;
+  for (const auto& token_account : *value) {
+    if (!token_account.is_dict()) {
+      return std::nullopt;
+    }
+
+    const auto pubkey = token_account.GetDict().FindStr("pubkey");
+    const auto* info = token_account.GetDict().FindDictByDottedPath(
+        "account.data.parsed.info");
+    if (!pubkey || !info) {
+      return std::nullopt;
+    }
+
+    // Only present if the token account has a delegate.
+    const auto delegate = info->FindStr("delegate");
+    if (!delegate) {
+      continue;
+    }
+
+    const auto mint = info->FindStr("mint");
+    const auto* delegated_amount_dict = info->FindDict("delegatedAmount");
+    const auto* balance_dict = info->FindDict("tokenAmount");
+    if (!mint || !delegated_amount_dict || !balance_dict) {
+      return std::nullopt;
+    }
+
+    const auto delegated_amount = ParseAmountDict(*delegated_amount_dict);
+    const auto balance = ParseAmountDict(*balance_dict);
+    if (!delegated_amount || !balance) {
+      return std::nullopt;
+    }
+
+    delegates.push_back(mojom::SolanaTokenDelegate::New(
+        std::string(*pubkey), token_program_id, std::string(*mint),
+        std::string(*delegate), delegated_amount->amount, balance->amount,
+        balance->decimals));
+  }
+
+  return delegates;
+}
+
 bool ParseSendTransaction(const base::Value& json_value, std::string* tx_id) {
   auto string_result = ParseSingleStringResult(json_value);
   if (!string_result) {

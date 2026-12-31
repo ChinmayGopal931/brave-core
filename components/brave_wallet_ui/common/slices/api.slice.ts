@@ -34,6 +34,7 @@ import { tokenBalancesEndpoints } from './endpoints/token_balances.endpoints'
 import { fiatCurrencyEndpoints } from './endpoints/fiat_currency.endpoints'
 import { sitePermissionEndpoints } from './endpoints/site_permissions.endpoints'
 import { transactionEndpoints } from './endpoints/transaction.endpoints'
+import { approvalsEndpoints } from './endpoints/approvals.endpoints'
 import { swapEndpoints } from './endpoints/swap.endpoints'
 import { signingEndpoints } from './endpoints/signing.endpoints'
 import { meldIntegrationEndpoints } from './endpoints/meld_integration.endpoints'
@@ -131,6 +132,8 @@ export function createWalletApi() {
       .injectEndpoints({ endpoints: tokenEndpoints })
       // Transaction endpoints
       .injectEndpoints({ endpoints: transactionEndpoints })
+      // Token approvals endpoints
+      .injectEndpoints({ endpoints: approvalsEndpoints })
       // Coin market endpoints
       .injectEndpoints({ endpoints: coinMarketEndpoints })
       // Fiat currency endpoints
@@ -180,6 +183,7 @@ export const {
   useGenerateReceiveAddressMutation,
   useGenerateSwapQuoteMutation,
   useGenerateSwapTransactionMutation,
+  useGetAccountDelegationsQuery,
   useGetAccountInfosRegistryQuery,
   useGetAccountTokenCurrentBalanceQuery,
   useGetActiveOriginConnectedAccountIdsQuery,
@@ -209,6 +213,8 @@ export const {
   useGetIsSyncInProgressQuery,
   useGetIsTokenOwnedByUserQuery,
   useGetIsWalletBackedUpQuery,
+  useGetIsNftApprovalQuery,
+  useGetMaxContractAgeQuery,
   useGetNetworksRegistryQuery,
   useGetNftAssetIdsByCollectionRegistryQuery,
   useGetNftDiscoveryEnabledStatusQuery,
@@ -236,6 +242,7 @@ export const {
   useGetSimpleHashSpamNftsQuery,
   useGetSolanaEstimatedFeeQuery,
   useGetSwapStatusQuery,
+  useGetTokenApprovalsQuery,
   useGetTokenBalancesForChainIdQuery,
   useGetTokenBalancesRegistryQuery,
   useGetTokenInfoQuery,
@@ -296,6 +303,7 @@ export const {
   useProcessSignMessageRequestMutation,
   useRefreshNetworkInfoMutation,
   useRejectTransactionsMutation,
+  useRemoveAccountDelegationMutation,
   useRemoveHiddenAccountsMutation,
   useRemoveAccountMutation,
   useRemoveSitePermissionMutation,
@@ -305,6 +313,7 @@ export const {
   useRestoreNetworksMutation,
   useRestoreWalletMutation,
   useRetryTransactionMutation,
+  useRevokeTokenApprovalsMutation,
   useSendBtcTransactionMutation,
   useSendERC20TransferMutation,
   useSendERC721TransferFromMutation,

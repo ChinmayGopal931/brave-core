@@ -1251,6 +1251,7 @@ export const transactionEndpoints = ({
                 ? ([
                     'UserBlockchainTokens', // refresh all user tokens
                     'AccountTokenCurrentBalance',
+                    'TokenApprovals',
                     'TokenSpotPrices',
                     'TokenBalances',
                     'TokenBalancesForChainId',

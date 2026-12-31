@@ -355,6 +355,29 @@ export const mockFilSendTransaction: FileCoinTransactionInfo = {
   swapInfoDeprecated: undefined,
 }
 
+/** A transaction of a wallet page that calls a contract on Ethereum. */
+export const createMockContractCall = (
+  call: Pick<BraveWallet.TxData, 'to' | 'value' | 'data'>,
+  overrides: Partial<SerializableTransactionInfo> = {},
+): SerializableTransactionInfo => {
+  const ethTxData1559 = mockTransactionInfo.txDataUnion.ethTxData1559!
+  return {
+    ...mockTransactionInfo,
+    dappOriginInfo: undefined,
+    effectiveRecipient: call.to,
+    txArgs: [],
+    txDataUnion: {
+      ethTxData1559: {
+        ...ethTxData1559,
+        baseData: { ...ethTxData1559.baseData, ...call },
+      },
+    },
+    txParams: [],
+    txType: BraveWallet.TransactionType.Other,
+    ...overrides,
+  }
+}
+
 export const mockedErc20ApprovalTransaction = {
   ...mockTransactionInfo,
   txType: BraveWallet.TransactionType.ERC20Approve,

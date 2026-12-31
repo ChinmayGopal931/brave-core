@@ -81,6 +81,107 @@ TEST(SolanaResponseParserUnitTest, ParseGetTokenAccountBalance) {
                                            &ui_amount_string));
 }
 
+TEST(SolanaResponseParserUnitTest, ParseGetTokenDelegates) {
+  // The second token account has no delegate.
+  constexpr char kJson[] = R"(
+    {
+      "jsonrpc": "2.0",
+      "result": {
+        "context": {"apiVersion": "1.14.17", "slot": 195856971},
+        "value": [
+          {
+            "account": {
+              "data": {
+                "parsed": {
+                  "info": {
+                    "delegate": "4Nd1mBQtrMJVYVfKf2PJy9NZUZdTAsp7D4xWLs4gDB4T",
+                    "delegatedAmount": {
+                      "amount": "500000",
+                      "decimals": 6,
+                      "uiAmount": 0.5,
+                      "uiAmountString": "0.5"
+                    },
+                    "isNative": false,
+                    "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+                    "owner": "5wytVPbjLb2VCXbynhUQabEZZD2B6Wxrkvwm6v6Cuy5X",
+                    "state": "initialized",
+                    "tokenAmount": {
+                      "amount": "25000000",
+                      "decimals": 6,
+                      "uiAmount": 25.0,
+                      "uiAmountString": "25"
+                    }
+                  },
+                  "type": "account"
+                },
+                "program": "spl-token",
+                "space": 165
+              }
+            },
+            "pubkey": "5rUXc3r8bfHVadpvCUPLgcTphcwPMLihCJrxmBeaJEpR"
+          },
+          {
+            "account": {
+              "data": {
+                "parsed": {
+                  "info": {
+                    "isNative": false,
+                    "mint": "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+                    "owner": "5wytVPbjLb2VCXbynhUQabEZZD2B6Wxrkvwm6v6Cuy5X",
+                    "state": "initialized",
+                    "tokenAmount": {
+                      "amount": "7",
+                      "decimals": 6,
+                      "uiAmount": 0.000007,
+                      "uiAmountString": "0.000007"
+                    }
+                  },
+                  "type": "account"
+                },
+                "program": "spl-token",
+                "space": 165
+              }
+            },
+            "pubkey": "81ZdQjbr7FhEPmcyGJtG8BAUyWxAjb2iSiWFEQn8i8Da"
+          }
+        ]
+      },
+      "id": 1
+    })";
+
+  const base::Value json = ParseJson(kJson);
+  auto delegates = ParseGetTokenDelegates(json, mojom::kSolanaTokenProgramId);
+  ASSERT_TRUE(delegates);
+  ASSERT_EQ(delegates->size(), 1u);
+  EXPECT_EQ(delegates->at(0),
+            mojom::SolanaTokenDelegate::New(
+                "5rUXc3r8bfHVadpvCUPLgcTphcwPMLihCJrxmBeaJEpR",
+                mojom::kSolanaTokenProgramId,
+                "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+                "4Nd1mBQtrMJVYVfKf2PJy9NZUZdTAsp7D4xWLs4gDB4T", "500000",
+                "25000000", 6));
+
+  for (const char* path :
+       {"pubkey", "account.data.parsed.info", "account.data.parsed.info.mint",
+        "account.data.parsed.info.delegatedAmount",
+        "account.data.parsed.info.delegatedAmount.amount",
+        "account.data.parsed.info.tokenAmount",
+        "account.data.parsed.info.tokenAmount.amount"}) {
+    SCOPED_TRACE(path);
+    base::Value invalid_json = json.Clone();
+    auto& token_accounts =
+        *invalid_json.GetDict().FindListByDottedPath("result.value");
+    ASSERT_TRUE(token_accounts[0].GetDict().RemoveByDottedPath(path));
+    EXPECT_FALSE(
+        ParseGetTokenDelegates(invalid_json, mojom::kSolanaTokenProgramId));
+  }
+  for (const char* invalid_json :
+       {R"({"result": {}})", R"({"result": {"value": [1]}})"}) {
+    EXPECT_FALSE(ParseGetTokenDelegates(ParseJson(invalid_json),
+                                        mojom::kSolanaTokenProgramId));
+  }
+}
+
 TEST(SolanaResponseParserUnitTest, ParseGetSPLTokenBalances) {
   constexpr char kJsonFmt[] = R"(
     {

@@ -17,6 +17,11 @@ import {
   getCoinFromTxDataUnion, //
 } from '../../../../utils/network-utils'
 
+// Hooks
+import {
+  usePendingTransactions, //
+} from '$wallet/common/hooks/use-pending-transaction'
+
 // Components
 import {
   PostConfirmationHeader, //
@@ -58,7 +63,11 @@ export const TransactionSubmittedOrSigned = (props: Props) => {
   // State
   const [showSpeedUpAlert, setShowSpeedupAlert] = React.useState<boolean>(false)
 
+  // Hooks
+  const { transactionsQueueLength } = usePendingTransactions()
+
   // Computed
+  const hasMoreTransactions = transactionsQueueLength >= 1
   const isBridge = isBridgeTransaction(transaction)
   const isSwap = isSwapTransaction(transaction)
   const isSwapOrBridge = isBridge || isSwap
@@ -156,8 +165,14 @@ export const TransactionSubmittedOrSigned = (props: Props) => {
           >
             {getLocale(S.BRAVE_WALLET_TRANSACTION_CANCEL)}
           </LeoButton>
-          <LeoButton onClick={onClickViewInActivity}>
-            {getLocale(S.BRAVE_WALLET_VIEW_IN_ACTIVITY)}
+          <LeoButton
+            onClick={hasMoreTransactions ? onClose : onClickViewInActivity}
+          >
+            {getLocale(
+              hasMoreTransactions
+                ? S.BRAVE_WALLET_BUTTON_NEXT
+                : S.BRAVE_WALLET_VIEW_IN_ACTIVITY,
+            )}
           </LeoButton>
         </Row>
       </Column>

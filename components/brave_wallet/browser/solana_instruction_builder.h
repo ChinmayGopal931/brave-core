@@ -40,6 +40,11 @@ std::optional<SolanaInstruction> TransferChecked(
     uint64_t amount,
     uint8_t decimals);
 
+// https://github.com/solana-labs/solana-program-library/blob/d1c03cc6164ebdeebef19190de28b7a71f4e4cb6/token/program-2022/src/instruction.rs#L171
+std::optional<SolanaInstruction> Revoke(const std::string& token_program_id,
+                                        const std::string& source_pubkey,
+                                        const std::string& owner_pubkey);
+
 }  // namespace spl_token_program
 
 namespace spl_associated_token_account_program {

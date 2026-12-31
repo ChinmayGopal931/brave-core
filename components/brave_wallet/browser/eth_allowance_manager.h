@@ -8,12 +8,15 @@
 
 #include <map>
 #include <memory>
+#include <optional>
+#include <set>
 #include <string>
 #include <tuple>
 #include <vector>
 
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
+#include "base/values.h"
 #include "brave/components/brave_wallet/common/brave_wallet.mojom.h"
 #include "brave/components/brave_wallet/common/brave_wallet_types.h"
 
@@ -43,11 +46,9 @@ class EthAllowanceManager {
   void Reset();
 
  private:
-  void OnGetAllowances(const int& task_id,
-                       const std::vector<Log>& logs,
-                       base::Value rawlogs,
-                       mojom::ProviderError error,
-                       const std::string& error_message);
+  // `responses` has one item per request, without a value if it failed.
+  void OnGetAllowances(int task_id,
+                       std::vector<std::optional<std::vector<Log>>> responses);
 
   void LoadCachedAllowances(
       const std::string& chain_id,
@@ -66,6 +67,10 @@ class EthAllowanceManager {
 
     void SetResults(std::vector<mojom::AllowanceInfoPtr> alwns);
     void MarkComplete();
+    // Whether the node refused to search all blocks.
+    bool only_recent_blocks_ = false;
+    // Whether there are blocks that no search has covered.
+    bool is_incomplete_ = false;
     int task_id;
     std::vector<mojom::AllowanceInfoPtr> allowances_;
     std::string account_address_;
@@ -79,11 +84,16 @@ class EthAllowanceManager {
                          uint256_t block_num,
                          mojom::ProviderError error,
                          const std::string& error_message);
+  void RequestAllowances(int task_id, const uint256_t& from_block);
   bool IsAllTasksCompleted() const;
   void MaybeMergeAllResultsAndCallBack();
   void OnDiscoverEthAllowancesCompleted(
-      const std::vector<mojom::AllowanceInfoPtr>& result);
+      const std::vector<mojom::AllowanceInfoPtr>& result,
+      const std::vector<std::string>& incomplete_chain_ids);
 
+  // By chain id.
+  std::map<std::string, base::ListValue> contract_addresses_;
+  std::set<std::string> incomplete_chain_ids_;
   int get_block_tasks_{0};
   std::map<int, std::unique_ptr<EthAllowanceTask>> allowance_discovery_tasks_;
   std::vector<ResultCallback> discover_eth_allowance_callbacks_;

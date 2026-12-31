@@ -6,6 +6,7 @@
 #include "brave/components/brave_wallet/browser/eth_tx_manager.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -23,6 +24,7 @@
 #include "brave/components/brave_wallet/browser/brave_wallet_constants.h"
 #include "brave/components/brave_wallet/browser/brave_wallet_utils.h"
 #include "brave/components/brave_wallet/browser/eip1559_transaction.h"
+#include "brave/components/brave_wallet/browser/eip7702_transaction.h"
 #include "brave/components/brave_wallet/browser/eth_data_builder.h"
 #include "brave/components/brave_wallet/browser/eth_data_parser.h"
 #include "brave/components/brave_wallet/browser/eth_gas_utils.h"
@@ -77,6 +79,8 @@ bool TransactionNeedsOperatorScreen(mojom::TransactionType tx_type) {
     case mojom::TransactionType::SolanaCompressedNftTransfer:
     case mojom::TransactionType::CardanoSendLovelace:
     case mojom::TransactionType::CardanoSendToken:
+    case mojom::TransactionType::EthRemoveDelegation:
+    case mojom::TransactionType::SolanaRevokeTokenDelegate:
       return false;
   }
   NOTREACHED();
@@ -494,6 +498,35 @@ void EthTxManager::OnGetGasOracleForUnapprovedTransaction(
         from, dapp_origin, std::move(tx), std::move(callback), sign_only,
         std::move(swap_info), gas_limit, mojom::ProviderError::kSuccess, "");
   }
+}
+
+void EthTxManager::AddUnapprovedRemoveDelegationTransaction(
+    const std::string& chain_id,
+    const mojom::AccountIdPtr& from,
+    AddUnapprovedEvmTransactionCallback callback) {
+  const std::string gas_limit = Uint256ValueToHex(kRemoveDelegationGasLimit);
+  auto tx = Eip1559Transaction::FromTxData(
+      mojom::TxData1559::New(
+          mojom::TxData::New(chain_id, "", "", gas_limit, from->address, "0x0",
+                             std::vector<uint8_t>()),
+          "", ""),
+      false);
+  // A hardware wallet would have to sign the authorization too, which isn't
+  // supported yet.
+  if (!tx || from->kind == mojom::AccountKind::kHardware) {
+    std::move(callback).Run(
+        false, "",
+        l10n_util::GetStringUTF8(IDS_WALLET_SEND_TRANSACTION_CONVERT_TX_DATA));
+    return;
+  }
+
+  GetGasEstimation1559(
+      chain_id,
+      base::BindOnce(&EthTxManager::OnGetGasOracleForUnapprovedTransaction,
+                     weak_factory_.GetWeakPtr(), from.Clone(), std::nullopt,
+                     from->address, "0x0", "", gas_limit,
+                     std::make_unique<Eip7702Transaction>(*tx),
+                     std::move(callback), false, nullptr));
 }
 
 void EthTxManager::GetNonceForHardwareTransaction(
@@ -1002,7 +1035,8 @@ void EthTxManager::SetGasFeeAndLimitForUnapprovedTransaction(
 
   auto tx_meta = GetEthTxStateManager().GetEthTx(tx_meta_id);
   if (!tx_meta || tx_meta->status() != mojom::TransactionStatus::Unapproved ||
-      tx_meta->tx()->type() != EthTransactionType::kEip1559) {
+      (tx_meta->tx()->type() != EthTransactionType::kEip1559 &&
+       tx_meta->tx()->type() != EthTransactionType::kEip7702)) {
     std::move(callback).Run(false);
     return;
   }
@@ -1131,9 +1165,23 @@ void EthTxManager::SpeedupOrCancelTransaction(
   const std::optional<url::Origin> dapp_origin =
       cancel ? std::nullopt : meta->dapp_origin();
 
-  if (meta->tx()->type() == EthTransactionType::kEip1559) {
-    auto tx = std::make_unique<Eip1559Transaction>(
-        *static_cast<Eip1559Transaction*>(meta->tx()));
+  if (meta->tx()->type() == EthTransactionType::kEip1559 ||
+      meta->tx()->type() == EthTransactionType::kEip7702) {
+    std::unique_ptr<Eip1559Transaction> tx;
+    if (meta->tx()->type() == EthTransactionType::kEip1559) {
+      tx = std::make_unique<Eip1559Transaction>(
+          *static_cast<Eip1559Transaction*>(meta->tx()));
+    } else if (!cancel) {
+      tx = std::make_unique<Eip7702Transaction>(
+          *static_cast<Eip7702Transaction*>(meta->tx()));
+    } else {
+      // Cancelling must not remove the delegation.
+      tx = std::make_unique<Eip1559Transaction>(
+          Eip1559Transaction::FromTxData(
+              meta->ToTransactionInfo()->tx_data_union->get_eth_tx_data_1559(),
+              false)
+              .value());
+    }
     if (cancel) {
       auto addr = EthAddress::From0xHex(meta->from()->address);
       if (!addr) {
@@ -1285,7 +1333,10 @@ void EthTxManager::RetryTransaction(const std::string& tx_meta_id,
   }
 
   std::unique_ptr<EthTransaction> tx;
-  if (meta->tx()->type() == EthTransactionType::kEip1559) {
+  if (meta->tx()->type() == EthTransactionType::kEip7702) {
+    tx = std::make_unique<Eip7702Transaction>(
+        *static_cast<Eip7702Transaction*>(meta->tx()));
+  } else if (meta->tx()->type() == EthTransactionType::kEip1559) {
     tx = std::make_unique<Eip1559Transaction>(
         *static_cast<Eip1559Transaction*>(meta->tx()));
   } else {

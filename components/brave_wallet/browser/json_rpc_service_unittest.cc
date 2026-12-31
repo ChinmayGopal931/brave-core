@@ -79,6 +79,7 @@
 #include "services/network/test/test_utils.h"
 #include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
+#include "third_party/abseil-cpp/absl/strings/str_format.h"
 #include "third_party/boringssl/src/include/openssl/curve25519.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "url/gurl.h"
@@ -2421,6 +2422,110 @@ TEST_F(JsonRpcServiceUnitTest, GetCode) {
               mojom::CoinType::SOL, mojom::kMainnetChainId, "",
               mojom::ProviderError::kInvalidParams,
               l10n_util::GetStringUTF8(IDS_WALLET_INVALID_PARAMETERS));
+}
+
+TEST_F(JsonRpcServiceUnitTest, GetMaxContractAge) {
+  const auto network_url =
+      GetNetwork(mojom::kMainnetChainId, mojom::CoinType::ETH);
+  // A block takes 12 seconds.
+  constexpr uint64_t kBlocksPerDay = 7200;
+  constexpr uint64_t kLatestBlock = 20'000'000;
+
+  const struct {
+    uint64_t latest_block;
+    uint64_t contract_block;
+    // The network has forgotten everything before this block.
+    uint64_t oldest_block;
+    uint32_t max_age_days;
+  } cases[] = {
+      {kLatestBlock, kLatestBlock - 31 * kBlocksPerDay, 0, 0},
+      {kLatestBlock, kLatestBlock - 29 * kBlocksPerDay, 0, 30},
+      {kLatestBlock, kLatestBlock - 1, 0, 1},
+      {kLatestBlock, kLatestBlock - 1, kLatestBlock - 2 * kBlocksPerDay, 1},
+      {kLatestBlock, kLatestBlock - 2 * kBlocksPerDay,
+       kLatestBlock - 2 * kBlocksPerDay, 0},
+      {kLatestBlock, kLatestBlock - 1, kLatestBlock - 1, 0},
+      // The network is only a few days old.
+      {3 * kBlocksPerDay, 1, 0, 0},
+      {3 * kBlocksPerDay, 3 * kBlocksPerDay - 1, 0, 1},
+      // There aren't enough blocks to measure how long they take.
+      {10'000, 9'999, 0, 0},
+  };
+  for (const auto& entry : cases) {
+    SCOPED_TRACE(testing::Message()
+                 << entry.latest_block << " " << entry.contract_block << " "
+                 << entry.oldest_block);
+    url_loader_factory_.SetInterceptor(base::BindLambdaForTesting(
+        [&](const network::ResourceRequest& request) {
+          const auto payload =
+              base::test::ParseJsonDict(network::GetUploadData(request));
+          const bool is_code = payload.FindStr("method") == "eth_getCode";
+          const std::string& block =
+              (*payload.FindList("params"))[is_code ? 1 : 0].GetString();
+          uint256_t number = entry.latest_block;
+          EXPECT_TRUE(block == "latest" || HexValueToUint256(block, &number));
+          EXPECT_LE(number, entry.latest_block);
+
+          base::Value result;
+          if (number >= entry.oldest_block && is_code) {
+            result = base::Value(number < entry.contract_block ? "0x" : "0x60");
+          } else if (number >= entry.oldest_block) {
+            result = base::Value(
+                base::DictValue()
+                    .Set("number", Uint256ValueToHex(number))
+                    .Set("timestamp",
+                         Uint256ValueToHex(1'700'000'000 + number * 12)));
+          }
+          url_loader_factory_.ClearResponses();
+          url_loader_factory_.AddResponse(network_url.spec(),
+                                          MakeJsonRpcResultResponse(result));
+        }));
+    TestFuture<uint32_t> future;
+    json_rpc_service_->GetMaxContractAge(
+        "0x0d8775f648430679a709e98d2b0cb6250d2887ef", mojom::kMainnetChainId,
+        future.GetCallback());
+    EXPECT_EQ(future.Get(), entry.max_age_days);
+  }
+}
+
+TEST_F(JsonRpcServiceUnitTest, GetMaxContractAge_InvalidBlock) {
+  const auto network_url =
+      GetNetwork(mojom::kMainnetChainId, mojom::CoinType::ETH);
+  constexpr char kLatestBlock[] =
+      R"({"number":"0x1000000","timestamp":"0x6b49d200"})";
+  constexpr char kEarlierBlock[] =
+      R"({"number":"0xffd8f0","timestamp":"0x6b47fd40"})";
+
+  const std::pair<std::string, std::string> cases[] = {
+      {"null", kEarlierBlock},
+      {R"({"timestamp":"0x6b49d200"})", kEarlierBlock},
+      {R"({"number":"0x1000000"})", kEarlierBlock},
+      {R"({"number":"one","timestamp":"0x6b49d200"})", kEarlierBlock},
+      {R"({"number":"0x1000000","timestamp":"now"})", kEarlierBlock},
+      {kLatestBlock, "null"},
+      // The time goes backwards.
+      {kEarlierBlock, kLatestBlock},
+  };
+  for (const auto& [latest_block, earlier_block] : cases) {
+    SCOPED_TRACE(latest_block);
+    url_loader_factory_.SetInterceptor(base::BindLambdaForTesting(
+        [&](const network::ResourceRequest& request) {
+          EXPECT_EQ(request.headers.GetHeader("X-Eth-Method"),
+                    "eth_getBlockByNumber");
+          url_loader_factory_.ClearResponses();
+          url_loader_factory_.AddResponse(
+              network_url.spec(),
+              absl::StrFormat(R"({"jsonrpc":"2.0","id":1,"result":%s})",
+                              network::GetUploadData(request).contains("latest")
+                                  ? latest_block
+                                  : earlier_block));
+        }));
+    TestFuture<uint32_t> future;
+    json_rpc_service_->GetMaxContractAge(
+        "0x0d8775f648430679a709e98d2b0cb6250d2887ef", mojom::kMainnetChainId,
+        future.GetCallback());
+    EXPECT_EQ(future.Get(), 0u);
+  }
 }
 
 TEST_F(JsonRpcServiceUnitTest, GetBalance) {
@@ -4894,6 +4999,93 @@ TEST_F(JsonRpcServiceUnitTest, GetSolanaTokenAccountsByOwner) {
       *solana_address, mojom::kSolanaMainnet, {},
       mojom::SolanaProviderError::kInternalError,
       l10n_util::GetStringUTF8(IDS_WALLET_INTERNAL_ERROR));
+}
+
+TEST_F(JsonRpcServiceUnitTest, GetSolanaTokenDelegates) {
+  constexpr char kPubkey[] = "5wytVPbjLb2VCXbynhUQabEZZD2B6Wxrkvwm6v6Cuy5X";
+  constexpr char kTokenAccount[] =
+      "5rUXc3r8bfHVadpvCUPLgcTphcwPMLihCJrxmBeaJEpR";
+  constexpr char kToken2022Account[] =
+      "81ZdQjbr7FhEPmcyGJtG8BAUyWxAjb2iSiWFEQn8i8Da";
+  constexpr char kMint[] = "7dHbWXmci3dT8UFYWYZweBLXgycu7Y3iL6trKn1Y7ARj";
+  constexpr char kDelegate[] = "4Nd1mBQtrMJVYVfKf2PJy9NZUZdTAsp7D4xWLs4gDB4T";
+  constexpr char kResponseFormat[] = R"({
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "value": [{
+        "pubkey": "%s",
+        "account": {"data": {"parsed": {"info": {
+          "mint": "%s",
+          "delegate": "%s",
+          "delegatedAmount": {
+            "amount": "5", "decimals": 9, "uiAmountString": "0.000000005"
+          },
+          "tokenAmount": {
+            "amount": "7", "decimals": 9, "uiAmountString": "0.000000007"
+          }
+        }}}}
+      }]
+    }
+  })";
+  const auto network_url =
+      GetNetwork(mojom::kSolanaMainnet, mojom::CoinType::SOL);
+  const std::string token_response =
+      absl::StrFormat(kResponseFormat, kTokenAccount, kMint, kDelegate);
+  const std::string token2022_response =
+      absl::StrFormat(kResponseFormat, kToken2022Account, kMint, kDelegate);
+
+  TestFuture<std::vector<mojom::SolanaTokenDelegatePtr>,
+             mojom::SolanaProviderError, const std::string&>
+      future;
+  {
+    SetOwnedTokenAccountsInterceptor(network_url, token_response,
+                                     token2022_response);
+    json_rpc_service_->GetSolanaTokenDelegates(kPubkey, mojom::kSolanaMainnet,
+                                               future.GetCallback());
+    auto [delegates, error, error_message] = future.Take();
+    EXPECT_EQ(error, mojom::SolanaProviderError::kSuccess);
+    EXPECT_EQ(error_message, "");
+    ASSERT_EQ(delegates.size(), 2u);
+    EXPECT_EQ(delegates[0], mojom::SolanaTokenDelegate::New(
+                                kTokenAccount, mojom::kSolanaTokenProgramId,
+                                kMint, kDelegate, "5", "7", 9));
+    EXPECT_EQ(delegates[1],
+              mojom::SolanaTokenDelegate::New(kToken2022Account,
+                                              mojom::kSolanaToken2022ProgramId,
+                                              kMint, kDelegate, "5", "7", 9));
+  }
+  {
+    // One of the two requests fails.
+    SetOwnedTokenAccountsInterceptor(network_url, token_response,
+                                     R"({"jsonrpc": "2.0", "id": 1})");
+    json_rpc_service_->GetSolanaTokenDelegates(kPubkey, mojom::kSolanaMainnet,
+                                               future.GetCallback());
+    auto [delegates, error, error_message] = future.Take();
+    EXPECT_EQ(error, mojom::SolanaProviderError::kParsingError);
+    EXPECT_EQ(error_message,
+              l10n_util::GetStringUTF8(IDS_WALLET_PARSING_ERROR));
+  }
+  {
+    SetHTTPRequestTimeoutInterceptor();
+    json_rpc_service_->GetSolanaTokenDelegates(kPubkey, mojom::kSolanaMainnet,
+                                               future.GetCallback());
+    auto [delegates, error, error_message] = future.Take();
+    EXPECT_TRUE(delegates.empty());
+    EXPECT_EQ(error, mojom::SolanaProviderError::kInternalError);
+    EXPECT_EQ(error_message,
+              l10n_util::GetStringUTF8(IDS_WALLET_INTERNAL_ERROR));
+  }
+  {
+    // Unknown network.
+    json_rpc_service_->GetSolanaTokenDelegates(kPubkey, "999",
+                                               future.GetCallback());
+    auto [delegates, error, error_message] = future.Take();
+    EXPECT_TRUE(delegates.empty());
+    EXPECT_EQ(error, mojom::SolanaProviderError::kInvalidParams);
+    EXPECT_EQ(error_message,
+              l10n_util::GetStringUTF8(IDS_WALLET_INVALID_PARAMETERS));
+  }
 }
 
 TEST_F(JsonRpcServiceUnitTest, GetSPLTokenBalances) {

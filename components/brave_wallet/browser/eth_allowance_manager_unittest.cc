@@ -6,6 +6,7 @@
 #include "brave/components/brave_wallet/browser/eth_allowance_manager.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <limits>
 #include <map>
 #include <memory>
@@ -17,6 +18,7 @@
 
 #include "base/check.h"
 #include "base/functional/callback_helpers.h"
+#include "base/json/json_writer.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/run_loop.h"
@@ -27,6 +29,7 @@
 #include "base/test/test_future.h"
 #include "base/test/values_test_util.h"
 #include "base/time/time.h"
+#include "base/values.h"
 #include "brave/components/brave_wallet/browser/bitcoin/bitcoin_test_utils.h"
 #include "brave/components/brave_wallet/browser/blockchain_registry.h"
 #include "brave/components/brave_wallet/browser/brave_wallet_service.h"
@@ -48,6 +51,7 @@
 #include "services/network/test/test_url_loader_factory.h"
 #include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
+#include "third_party/abseil-cpp/absl/strings/str_format.h"
 
 namespace brave_wallet {
 
@@ -122,6 +126,8 @@ constexpr char kFirstAccountLastBlockCacheJson[] = R"({"0x1": {
 }})";
 // Block following `kCachedLastBlockNumber`.
 constexpr char kExpectedFromBlockWithCache[] = "0x1054bff";
+// First of the 2000 blocks up to the mocked latest one.
+constexpr char kExpectedFirstRecentBlock[] = "0x1095d1d";
 constexpr char kOtherAccountHexAddress[] =
     "0x000000000000000000000000000000000000000000000000000000000000AAAA";
 constexpr char kUncachedContractAddress[] =
@@ -158,6 +164,20 @@ base::DictValue CreateFirstAccountAllowanceCache(
   base::DictValue cache;
   cache.Set(chain_id, std::move(chain_section));
   return cache;
+}
+
+// Has one contract more than fits into a request.
+std::string CreateLongTokenListJson() {
+  base::DictValue tokens;
+  for (int i = 1; i <= 1001; ++i) {
+    tokens.Set(absl::StrFormat("0x%040x", i), base::DictValue()
+                                                  .Set("name", "Token")
+                                                  .Set("logo", "token.svg")
+                                                  .Set("erc20", true)
+                                                  .Set("symbol", "T")
+                                                  .Set("decimals", 18));
+  }
+  return *base::WriteJson(base::DictValue().Set("0x1", std::move(tokens)));
 }
 
 using OnDiscoverEthAllowancesCompletedValidation =
@@ -309,6 +329,10 @@ class EthAllowanceManagerUnitTest : public testing::Test {
                             "fromBlock")) {
                   get_logs_from_blocks_.push_back(*from_block_ptr);
                 }
+                if (const auto* contracts =
+                        (*from_params_ptr)[0].GetDict().FindList("address")) {
+                  get_logs_contract_counts_.push_back(contracts->size());
+                }
               }
               std::string response;
               for (auto const& [address, potential_response] :
@@ -402,6 +426,9 @@ class EthAllowanceManagerUnitTest : public testing::Test {
                 }
               }
               ASSERT_FALSE(response.empty());
+              if (get_logs_from_blocks_.size() <= refused_get_logs_count_) {
+                response = kEthAllowanceErrorResponse;
+              }
               url_loader_factory_.ClearResponses();
               url_loader_factory_.AddResponse(request.url.spec(), response);
             }
@@ -417,8 +444,10 @@ class EthAllowanceManagerUnitTest : public testing::Test {
       } else {
         eth_allowance_manager_->DiscoverEthAllowancesOnAllSupportedChains(
             base::BindLambdaForTesting(
-                [&](std::vector<mojom::AllowanceInfoPtr> allowances) {
+                [&](std::vector<mojom::AllowanceInfoPtr> allowances,
+                    const std::vector<std::string>& incomplete_chain_ids) {
                   callback_count++;
+                  incomplete_chain_ids_ = incomplete_chain_ids;
                   allowances_validation.Run(allowances);
                   if (callback_count ==
                       (eth_allowance_completed_call_count -
@@ -450,6 +479,35 @@ class EthAllowanceManagerUnitTest : public testing::Test {
           ASSERT_TRUE(allowances.empty());
         });
     TestAllowancesLoading(kTokenListJson, generate_empty_response, 1, 1,
+                          allowances_validation, get_block_response);
+  }
+
+  // Runs discovery for an account that has an allowance for every contract of
+  // the list. Each request finds only the one of its first contract.
+  void ExpectAllowancesDiscovered(const std::string& token_list_json,
+                                  size_t expected_count) {
+    auto generate_responses = base::BindLambdaForTesting(
+        [&](const std::vector<std::string>& eth_account_address,
+            const TokenListMap& token_list_map) {
+          return PrepareResponses(
+              kEthAllowanceDetectedResponse, eth_account_address,
+              token_list_map,
+              base::BindLambdaForTesting(
+                  [&](base::DictValue allowance_item,
+                      const mojom::BlockchainTokenPtr& token,
+                      uint256_t& log_index, const std::string& account_address,
+                      const std::string& chain_id, base::ListValue* result) {
+                    FillAllowanceLogItem(allowance_item,
+                                         token->contract_address, ++log_index,
+                                         account_address, 1);
+                    result->Append(std::move(allowance_item));
+                  }));
+        });
+    auto allowances_validation = base::BindLambdaForTesting(
+        [&](const std::vector<mojom::AllowanceInfoPtr>& allowances) {
+          EXPECT_EQ(allowances.size(), expected_count);
+        });
+    TestAllowancesLoading(token_list_json, generate_responses, 1, 1,
                           allowances_validation, get_block_response);
   }
 
@@ -516,6 +574,12 @@ class EthAllowanceManagerUnitTest : public testing::Test {
   // `fromBlock` filter values of the eth_getLogs requests seen by
   // TestAllowancesLoading.
   std::vector<std::string> get_logs_from_blocks_;
+  // Number of contracts in each of these requests.
+  std::vector<size_t> get_logs_contract_counts_;
+  // How many of these requests, counted from the first one, fail.
+  size_t refused_get_logs_count_ = 0;
+  // From the last discovery of TestAllowancesLoading.
+  std::vector<std::string> incomplete_chain_ids_;
 };
 
 // Cached allowances are surfaced by discovery in
@@ -556,14 +620,17 @@ TEST_F(EthAllowanceManagerUnitTest, BreakAllowanceDiscoveringIfTokenListEmpty) {
   CreateWallet();
   TokenListMap token_list_map;
   BlockchainRegistry::GetInstance()->UpdateTokenList(std::move(token_list_map));
-  base::test::TestFuture<std::vector<mojom::AllowanceInfoPtr>> future;
+  base::test::TestFuture<std::vector<mojom::AllowanceInfoPtr>,
+                         const std::vector<std::string>&>
+      future;
   const int baseline_pending = url_loader_factory_.NumPending();
   eth_allowance_manager_->DiscoverEthAllowancesOnAllSupportedChains(
       future.GetCallback());
 
   // No chain has tokens, so discovery completes at once with no requests.
   ASSERT_TRUE(future.IsReady());
-  EXPECT_TRUE(future.Take().empty());
+  EXPECT_TRUE(future.Get<0>().empty());
+  EXPECT_THAT(future.Get<1>(), testing::Contains(mojom::kMainnetChainId));
   EXPECT_EQ(baseline_pending, url_loader_factory_.NumPending());
 }
 
@@ -616,6 +683,11 @@ TEST_F(EthAllowanceManagerUnitTest, AllowancesLoading) {
   const auto* allowances_found = GetCachedAllowancesFound();
   ASSERT_TRUE(allowances_found);
   EXPECT_EQ(allowances_found->GetList().size(), account_count);
+  EXPECT_THAT(incomplete_chain_ids_,
+              testing::Not(testing::Contains(mojom::kMainnetChainId)));
+  // The token list has nothing for this chain.
+  EXPECT_THAT(incomplete_chain_ids_,
+              testing::Contains(mojom::kPolygonMainnetChainId));
 }
 
 TEST_F(EthAllowanceManagerUnitTest, AllowancesLoadingFailedGetBlock) {
@@ -649,6 +721,7 @@ TEST_F(EthAllowanceManagerUnitTest, AllowancesLoadingFailedGetBlock) {
 
   EXPECT_THAT(GetPrefs()->GetDict(kBraveWalletEthAllowancesCache),
               base::test::IsJson("{}"));
+  EXPECT_THAT(incomplete_chain_ids_, testing::Contains(mojom::kMainnetChainId));
 }
 
 TEST_F(EthAllowanceManagerUnitTest, AllowancesRevoked) {
@@ -918,6 +991,81 @@ TEST_F(EthAllowanceManagerUnitTest, CachedAllowancesUsedInDiscovery) {
   const auto* allowances_found = GetCachedAllowancesFound();
   ASSERT_TRUE(allowances_found);
   EXPECT_EQ(allowances_found->GetList().size(), 1u);
+}
+
+TEST_F(EthAllowanceManagerUnitTest, SplitsLongListsOfContracts) {
+  ExpectAllowancesDiscovered(CreateLongTokenListJson(), 2);
+
+  EXPECT_THAT(get_logs_contract_counts_, testing::ElementsAre(1000u, 1u));
+  EXPECT_THAT(incomplete_chain_ids_,
+              testing::Not(testing::Contains(mojom::kMainnetChainId)));
+}
+
+TEST_F(EthAllowanceManagerUnitTest, KeepsAllowancesIfAnotherRequestFails) {
+  // Only the second request of the second search succeeds.
+  refused_get_logs_count_ = 3;
+  ExpectAllowancesDiscovered(CreateLongTokenListJson(), 1);
+
+  EXPECT_THAT(get_logs_contract_counts_,
+              testing::ElementsAre(1000u, 1u, 1000u, 1u));
+  EXPECT_THAT(incomplete_chain_ids_, testing::Contains(mojom::kMainnetChainId));
+}
+
+TEST_F(EthAllowanceManagerUnitTest, SearchesRecentBlocksIfNodeRefusesAll) {
+  refused_get_logs_count_ = 1;
+  ExpectAllowancesDiscovered(kTokenListJson, 1);
+
+  EXPECT_THAT(get_logs_from_blocks_,
+              testing::ElementsAre("earliest", kExpectedFirstRecentBlock));
+  EXPECT_THAT(incomplete_chain_ids_, testing::Contains(mojom::kMainnetChainId));
+  // The next search starts from the first block again.
+  EXPECT_THAT(GetPrefs()
+                  ->GetDict(kBraveWalletEthAllowancesCache)
+                  .FindByDottedPath("0x1.last_block_number"),
+              testing::Pointee(base::test::IsJson("{}")));
+}
+
+TEST_F(EthAllowanceManagerUnitTest, RecentBlocksCompleteEarlierSearch) {
+  // Many nodes refuse a search that starts after the latest block.
+  CreateCachedAllowancesPrefs(kFirstAccountLastBlockCacheJson);
+  refused_get_logs_count_ = 1;
+  ExpectAllowancesDiscovered(kTokenListJson, 1);
+
+  EXPECT_THAT(get_logs_from_blocks_,
+              testing::ElementsAre("0x10964ed", kExpectedFirstRecentBlock));
+  EXPECT_THAT(incomplete_chain_ids_,
+              testing::Not(testing::Contains(mojom::kMainnetChainId)));
+}
+
+TEST_F(EthAllowanceManagerUnitTest, CachedAllowancesKeptIfNodeRefusesSearch) {
+  const auto cache = CreateFirstAccountAllowanceCache(kUncachedContractAddress);
+  GetPrefs()->SetDict(kBraveWalletEthAllowancesCache, cache.Clone());
+
+  auto generate_error_response = base::BindLambdaForTesting(
+      [&](const std::vector<std::string>& eth_account_address,
+          const TokenListMap& token_list_map) {
+        std::map<GURL, std::map<std::string, std::string>> result;
+        result.insert({GetNetwork("0x1", mojom::CoinType::ETH),
+                       {{"0x3333333333333333333333333333333333333333",
+                         std::string(kEthAllowanceErrorResponse)}}});
+        return result;
+      });
+
+  auto allowances_validation = base::BindLambdaForTesting(
+      [](const std::vector<mojom::AllowanceInfoPtr>& allowances) {
+        ASSERT_EQ(allowances.size(), 1u);
+        EXPECT_EQ(allowances[0]->contract_address, kUncachedContractAddress);
+      });
+
+  TestAllowancesLoading(kTokenListJson, generate_error_response, 1, 1,
+                        allowances_validation, get_block_response);
+
+  EXPECT_THAT(get_logs_from_blocks_,
+              testing::ElementsAre(kExpectedFromBlockWithCache,
+                                   kExpectedFirstRecentBlock));
+  EXPECT_THAT(incomplete_chain_ids_, testing::Contains(mojom::kMainnetChainId));
+  // The next search starts from the same block.
+  EXPECT_EQ(GetPrefs()->GetDict(kBraveWalletEthAllowancesCache), cache);
 }
 
 TEST_F(EthAllowanceManagerUnitTest,

@@ -775,7 +775,8 @@ TEST(SolanaTransactionDeathTest, SetTxType) {
       mojom::TransactionType::SolanaDappSignAndSendTransaction,
       mojom::TransactionType::SolanaDappSignTransaction,
       mojom::TransactionType::SolanaSwap,
-      mojom::TransactionType::SolanaCompressedNftTransfer};
+      mojom::TransactionType::SolanaCompressedNftTransfer,
+      mojom::TransactionType::SolanaRevokeTokenDelegate};
   for (int i = 0; i <= max; i++) {
     auto type = static_cast<mojom::TransactionType>(i);
     if (valid_types.contains(type)) {

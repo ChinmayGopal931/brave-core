@@ -18,6 +18,7 @@
 #include "base/gtest_prod_util.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
+#include "base/time/time.h"
 #include "base/types/expected.h"
 #include "brave/components/api_request_helper/api_request_helper.h"
 #include "brave/components/brave_wallet/browser/ens_resolver_task.h"
@@ -346,6 +347,10 @@ class JsonRpcService : public mojom::JsonRpcService {
                              const std::string& chain_id,
                              GetERC721TokenBalanceCallback callback) override;
 
+  void GetMaxContractAge(const std::string& address,
+                         const std::string& chain_id,
+                         GetMaxContractAgeCallback callback) override;
+
   void EthGetLogs(const std::string& chain_id,
                   base::DictValue filter_options,
                   EthGetLogsCallback callback);
@@ -511,6 +516,11 @@ class JsonRpcService : public mojom::JsonRpcService {
   void GetSPLTokenProgramByMint(const std::string& chain_id,
                                 const std::string& mint_address,
                                 GetSPLTokenProgramByMintCallback callback);
+
+  void GetSolanaTokenDelegates(
+      const std::string& pubkey,
+      const std::string& chain_id,
+      GetSolanaTokenDelegatesCallback callback) override;
 
   void GetSPLTokenBalances(const std::string& pubkey,
                            const std::string& chain_id,
@@ -764,6 +774,25 @@ class JsonRpcService : public mojom::JsonRpcService {
       mojom::SolanaProviderError error,
       const std::string& error_message);
 
+  void OnGetSolanaTokenDelegates(
+      const std::string& token_program_id,
+      base::OnceCallback<void(SolanaRPCResponse<mojom::SolanaTokenDelegatePtr>)>
+          callback,
+      APIRequestResult api_request_result);
+  void OnGetLatestBlockForContractAge(const std::string& address,
+                                      const std::string& chain_id,
+                                      GetMaxContractAgeCallback callback,
+                                      base::Value latest_block,
+                                      mojom::ProviderError error,
+                                      const std::string& error_message);
+  void OnGetEarlierBlockForContractAge(const std::string& address,
+                                       const std::string& chain_id,
+                                       uint64_t latest_block_number,
+                                       base::Time latest_block_time,
+                                       GetMaxContractAgeCallback callback,
+                                       base::Value earlier_block,
+                                       mojom::ProviderError error,
+                                       const std::string& error_message);
   void OnGetSPLTokenBalances(
       base::OnceCallback<void(SolanaRPCResponse<mojom::SPLTokenAmountPtr>)>
           callback,

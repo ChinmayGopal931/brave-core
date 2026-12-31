@@ -194,6 +194,8 @@ export class MockedWalletApiProxy {
     mockETHTokenSwapWithNativeValueTransaction,
   ]
 
+  allowances: BraveWallet.AllowanceInfo[] = []
+
   // name service lookups
   requireOffchainConsent: number = BraveWallet.ResolveMethod.kAsk
 
@@ -236,6 +238,7 @@ export class MockedWalletApiProxy {
     this.defaultBaseCurrency =
       overrides.defaultBaseCurrency ?? this.defaultBaseCurrency
     this.transactionInfos = overrides.transactionInfos ?? this.transactionInfos
+    this.allowances = overrides.allowances ?? this.allowances
     this.blockchainTokens = overrides.blockchainTokens ?? this.blockchainTokens
     this.userAssets = overrides.userAssets ?? this.userAssets
     this.accountInfos = overrides.accountInfos ?? this.accountInfos
@@ -296,6 +299,10 @@ export class MockedWalletApiProxy {
         ),
       }
     },
+    discoverEthAllowances: async () => ({
+      allowances: this.allowances,
+      incompleteChainIds: [],
+    }),
     getDefaultBaseCurrency: async () => ({
       currency: this.defaultBaseCurrency,
     }),
@@ -1104,6 +1111,13 @@ export class MockedWalletApiProxy {
         errorMessage: '',
       }
     },
+    getSolanaTokenDelegates: async (owner, chainId) => {
+      return {
+        delegates: [],
+        error: BraveWallet.SolanaProviderError.kSuccess,
+        errorMessage: '',
+      }
+    },
     getNftMetadatas: async (nftIdentifiers) => {
       const metadatas: BraveWallet.NftMetadata[] = nftIdentifiers.map((id) => {
         const mockedMetadata = mockNFTMetadata.find((d) => {
@@ -1279,6 +1293,7 @@ export class MockedWalletApiProxy {
         errorMessage: '',
       }
     },
+    getMaxContractAge: async (address, chainId) => ({ maxAgeDays: 0 }),
   }
 
   solanaTxManagerProxy: Partial<

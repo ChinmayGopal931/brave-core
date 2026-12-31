@@ -11,6 +11,7 @@
 #include "brave/components/brave_wallet/browser/brave_wallet_utils.h"
 #include "brave/components/brave_wallet/browser/eip1559_transaction.h"
 #include "brave/components/brave_wallet/browser/eip2930_transaction.h"
+#include "brave/components/brave_wallet/browser/eip7702_transaction.h"
 #include "brave/components/brave_wallet/browser/eth_tx_meta.h"
 #include "brave/components/brave_wallet/browser/tx_meta.h"
 
@@ -106,6 +107,15 @@ std::unique_ptr<TxMeta> EthTxStateManager::ValueToTxMeta(
         return nullptr;
       }
       meta->set_tx(std::make_unique<Eip1559Transaction>(*tx_from_value));
+      break;
+    }
+    case 4: {
+      std::optional<Eip7702Transaction> tx_from_value =
+          Eip7702Transaction::FromValue(*tx);
+      if (!tx_from_value) {
+        return nullptr;
+      }
+      meta->set_tx(std::make_unique<Eip7702Transaction>(*tx_from_value));
       break;
     }
     default:

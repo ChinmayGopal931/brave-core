@@ -16,6 +16,18 @@
 
 namespace brave_wallet::solana {
 
+namespace {
+
+SolanaAccountMeta Signer(const std::string& pubkey) {
+  return SolanaAccountMeta(pubkey, std::nullopt, true, false);
+}
+
+SolanaAccountMeta Writable(const std::string& pubkey) {
+  return SolanaAccountMeta(pubkey, std::nullopt, false, true);
+}
+
+}  // namespace
+
 namespace system_program {
 
 TEST(SolanaInstructionBuilderUnitTest, TransferSOL) {
@@ -80,6 +92,16 @@ TEST(SolanaInstructionBuilderUnitTest, TransferSPLToken) {
 
   ins = TransferChecked("", "", "", "", "", std::vector<std::string>(), 1, 2);
   EXPECT_FALSE(ins);
+}
+
+TEST(SolanaInstructionBuilderUnitTest, RevokeSPLTokenDelegate) {
+  EXPECT_EQ(Revoke("program", "source", "owner"),
+            SolanaInstruction("program", {Writable("source"), Signer("owner")},
+                              std::vector<uint8_t>({5})));
+
+  EXPECT_FALSE(Revoke("", "source", "owner"));
+  EXPECT_FALSE(Revoke("program", "", "owner"));
+  EXPECT_FALSE(Revoke("program", "source", ""));
 }
 
 }  // namespace spl_token_program
