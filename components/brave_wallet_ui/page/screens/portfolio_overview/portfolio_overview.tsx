@@ -61,6 +61,7 @@ import { TokenLists } from './components/token_lists/token_list'
 import {
   PortfolioOverviewChart, //
 } from './components/portfolio_overview_chart/portfolio_overview_chart'
+import { Shortcuts } from './components/shortcuts/shortcuts'
 import ColumnReveal from '../../../components/shared/animated-reveals/column-reveal'
 import { Nfts } from '../nfts/nfts'
 import {
@@ -413,6 +414,7 @@ export const PortfolioOverview = () => {
                 </ColumnReveal>
               )}
             </BalanceAndLineChartWrapper>
+            <Shortcuts />
             <ControlsRow>
               <SegmentedControl
                 navOptions={
