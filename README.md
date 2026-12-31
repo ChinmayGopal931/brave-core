@@ -77,7 +77,8 @@ check and both passes of the transaction preview.
 
 - The wallet sends the simulation request to its usual Ethereum node with
   `eth_simulateV1`. The node sees the transaction before you sign it.
-- It shows when a call would fail and when an app gets access to your tokens.
+- It shows when a call would fail and when an app gets access to your tokens,
+  also through Permit2.
   For trades with prices for every asset, it warns about a loss of 10% or more.
 - The preview runs earlier pending transactions first, in nonce order. It
   includes only transactions this wallet submitted from the same account on

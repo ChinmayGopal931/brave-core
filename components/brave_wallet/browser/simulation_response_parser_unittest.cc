@@ -2548,6 +2548,42 @@ TEST(SimulationResponseParserUnitTest, EthSimulateV1Erc20Revoke) {
                                               kOther, "", "0x0", true));
 }
 
+// Permit2 keeps its own allowances, next to the ones of the token.
+TEST(SimulationResponseParserUnitTest, EthSimulateV1Permit2Approval) {
+  constexpr char kPermit2[] = "0x000000000022D473030F116dDEE9F6B43aC78BA3";
+  const std::string approval =
+      Topic("Approval(address,address,address,uint160,uint48)");
+  const std::string permit =
+      Topic("Permit(address,address,address,uint160,uint48,uint48)");
+  const std::vector<Log> logs = {
+      ApprovalLog(kToken, kAccount, kOther, "0x3e8"),
+      MakeLog(kPermit2, {approval, Word(kAccount), Word(kToken), Word(kOther)},
+              Words({"0x64", "0x1"})),
+      MakeLog(kPermit2, {permit, Word(kAccount), Word(kToken2), Word(kOther)},
+              Words({"0x0", "0x1", "0x2"})),
+      // Another account and another contract.
+      MakeLog(kPermit2, {approval, Word(kOther), Word(kWeth), Word(kAccount)},
+              Words({"0x64", "0x1"})),
+      MakeLog(kOther, {approval, Word(kAccount), Word(kWeth), Word(kOther)},
+              Words({"0x64", "0x1"}))};
+  const std::vector<EvmSimulationAsset> assets = {
+      {AssetKind::kErc20, kToken, 0, kOther}};
+  EXPECT_EQ(GetAssets(logs), assets);
+
+  auto result = GetProbedResult(logs, assets, {"0x0"}, {"0x3e8"});
+  ASSERT_TRUE(result);
+  ASSERT_EQ(result->approvals.size(), 3u);
+  EXPECT_EQ(result->approvals[0],
+            mojom::EvmSimulationApproval::New(ApprovalKind::kErc20, kToken,
+                                              kOther, "", "0x3e8", true));
+  EXPECT_EQ(result->approvals[1],
+            mojom::EvmSimulationApproval::New(ApprovalKind::kErc20, kToken2,
+                                              kOther, "", "0x0", true));
+  EXPECT_EQ(result->approvals[2],
+            mojom::EvmSimulationApproval::New(ApprovalKind::kErc20, kToken,
+                                              kOther, "", "0x64", true));
+}
+
 // An ERC-721 token has one approved address, which approving the zero address
 // clears, and so does a transfer, which not every token logs.
 TEST(SimulationResponseParserUnitTest, EthSimulateV1Erc721ApprovalFinalState) {

@@ -17,8 +17,9 @@ import { computeFiatAmount, getTokenPriceFromRegistry } from './pricing-utils'
 /** The code of an account that acts through a contract (EIP-7702). */
 const DELEGATION_PREFIX = '0xef0100'
 
-// Some tokens (UNI, COMP) store amounts in 96 bits.
+// Some tokens (UNI, COMP) store amounts in 96 bits, and Permit2 in 160.
 const MAX_UINT96 = '0xffffffffffffffffffffffff'
+const MAX_UINT160 = '0xffffffffffffffffffffffffffffffffffffffff'
 
 // The networks that eth_allowance_manager.cc searches.
 const SEARCHED_ETH_CHAIN_IDS = [
@@ -101,6 +102,7 @@ export const isUnlimitedAllowance = ({
   return (
     amount.gte(new Amount(solanaDelegate ? MAX_UINT64 : MAX_UINT256).div(2))
     || amount.eq(MAX_UINT96)
+    || amount.eq(MAX_UINT160)
   )
 }
 

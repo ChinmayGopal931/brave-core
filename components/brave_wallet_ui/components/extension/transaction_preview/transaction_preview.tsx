@@ -340,14 +340,9 @@ const Result = ({
           network={network}
         />
       )}
-      {approvals.map((approval) => (
+      {approvals.map((approval, index) => (
         <Approval
-          key={[
-            approval.contractAddress,
-            approval.spender,
-            approval.kind,
-            approval.tokenId,
-          ].join('-')}
+          key={index}
           approval={approval}
           network={network}
         />

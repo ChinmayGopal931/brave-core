@@ -739,6 +739,15 @@ constexpr char kDepositTopic[] =
 // WETH9 Withdrawal(address,uint256)
 constexpr char kWithdrawalTopic[] =
     "0x7fcf532c15f0a6db0bd6d0e038bea71d30d808c7d98cb3bf7268a95bf5081b65";
+// Permit2 Approval(address,address,address,uint160,uint48)
+constexpr char kPermit2ApprovalTopic[] =
+    "0xda9fa7c1b00402c17d0161b249b1ab8bbec047c5a52207b9c112deffd817036b";
+// Permit2 Permit(address,address,address,uint160,uint48,uint48)
+constexpr char kPermit2PermitTopic[] =
+    "0xc6a377bfc4eb120024a8ac08eef205be16b817020812c73223e81d1bdb9708ec";
+
+// Has the same address on almost all networks.
+constexpr char kPermit2Address[] = "0x000000000022d473030f116ddee9f6b43ac78ba3";
 
 // Native transfer log addresses. traceTransfers logs native transfers from
 // the first. Once EIP-7708 (Amsterdam) is active, the protocol logs them from
@@ -995,6 +1004,34 @@ struct ApprovalForAllEvent {
   bool approved = false;
 };
 
+// Permit2 Approval(owner, token, spender, amount, expiration), or Permit, which
+// does the same with a signature. A token that approved Permit2 can then be
+// taken by `spender`, although the token itself logs nothing.
+struct Permit2ApprovalEvent {
+  static std::optional<Permit2ApprovalEvent> FromLog(const Log& log) {
+    if (!base::EqualsCaseInsensitiveASCII(log.address, kPermit2Address) ||
+        (!IsEvent(log, kPermit2ApprovalTopic, 4) &&
+         !IsEvent(log, kPermit2PermitTopic, 4))) {
+      return std::nullopt;
+    }
+    auto owner = WordToAddress(log.topics[1]);
+    auto token = WordToAddress(log.topics[2]);
+    auto spender = WordToAddress(log.topics[3]);
+    auto amount =
+        HexValueToUint256(std::string_view(log.data).substr(0, kWordLength));
+    if (!owner || !token || !spender || !amount) {
+      return std::nullopt;
+    }
+    return Permit2ApprovalEvent{std::move(*owner), std::move(*token),
+                                std::move(*spender), *amount};
+  }
+
+  std::string owner;
+  std::string token;
+  std::string spender;
+  uint256_t amount = 0;
+};
+
 // The change from `before` to `after`, or null if there is none.
 mojom::EvmSimulationBalanceChangePtr MakeBalanceChange(AssetKind kind,
                                                        std::string contract,
@@ -1111,8 +1148,8 @@ void SetApproval(Approvals& approvals,
           std::move(amount), approved));
 }
 
-// The account's ERC-721 and ApprovalForAll approvals as `logs` leave them.
-// ERC-20 allowances are read instead.
+// The account's ERC-721, ApprovalForAll and Permit2 approvals as `logs` leave
+// them. ERC-20 allowances are read instead.
 Approvals GetLoggedApprovals(base::span<const Log> logs,
                              const std::string& account) {
   Approvals approvals;
@@ -1140,6 +1177,12 @@ Approvals GetLoggedApprovals(base::span<const Log> logs,
         SetApproval(approvals, ApprovalKind::kApprovalForAll, contract,
                     approval_for_all->operator_address, 0, "",
                     approval_for_all->approved);
+      }
+    } else if (auto permit2_approval = Permit2ApprovalEvent::FromLog(log)) {
+      if (permit2_approval->owner == account) {
+        SetApproval(approvals, ApprovalKind::kErc20, permit2_approval->token,
+                    permit2_approval->spender, 0,
+                    Uint256ValueToHex(permit2_approval->amount), true);
       }
     }
   }
@@ -1245,7 +1288,6 @@ mojom::EvmSimulationResultPtr ParseEthSimulateV1Result(
                                       native->outgoing, native->incoming)) {
     result->balance_changes.push_back(std::move(change));
   }
-  Approvals approvals = GetLoggedApprovals(tx_call.logs, account);
   for (size_t i = 0; i < asset_count; ++i) {
     const auto& asset = assets[i];
     auto before = GetProbedBalance(asset, before_probes[i], account,
@@ -1262,8 +1304,9 @@ mojom::EvmSimulationResultPtr ParseEthSimulateV1Result(
       if (*after > *before ||
           (*after == 0 && *before != 0 &&
            !SendsErc20(tx_call.logs, asset.contract_address, account))) {
-        SetApproval(approvals, ApprovalKind::kErc20, asset.contract_address,
-                    *asset.spender, 0, Uint256ValueToHex(*after), true);
+        result->approvals.push_back(mojom::EvmSimulationApproval::New(
+            ApprovalKind::kErc20, asset.contract_address, *asset.spender, "",
+            Uint256ValueToHex(*after), true));
       }
       continue;
     }
@@ -1275,6 +1318,7 @@ mojom::EvmSimulationResultPtr ParseEthSimulateV1Result(
       result->balance_changes.push_back(std::move(change));
     }
   }
+  auto approvals = GetLoggedApprovals(tx_call.logs, account);
   for (auto& [key, approval] : approvals) {
     result->approvals.push_back(std::move(approval));
   }

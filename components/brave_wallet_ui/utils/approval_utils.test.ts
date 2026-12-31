@@ -109,8 +109,11 @@ describe('isUnlimitedAllowance', () => {
     expect(
       isUnlimitedAllowance({ allowance: '0x' + 'f'.repeat(56) + '00000000' }),
     ).toBe(true)
-    // The largest amount that fits in 96 bits.
+    // The largest amounts that fit in 96 and in 160 bits.
     expect(isUnlimitedAllowance({ allowance: '0x' + 'f'.repeat(24) })).toBe(
+      true,
+    )
+    expect(isUnlimitedAllowance({ allowance: '0x' + 'f'.repeat(40) })).toBe(
       true,
     )
     expect(isUnlimitedAllowance({ allowance: '0x' + 'f'.repeat(25) })).toBe(
