@@ -109,7 +109,14 @@ TEST(Eip1559TransactionUnitTest, GetSignedTransactionAndHash) {
        "000aaaa8403e6c7f380c001a05e40977f4064a2bc08785e422ed8a47b56aa219abe9325"
        "1d2b3b4d0cf937b8c0a071e600cd15589c3607bd9627314b99e9b5976bd427b774aa685"
        "bd0d036b1771e",
-       "0x863c02549182b91f1764714b93d7e882f010539c0907adaf4de761f7b06a713c"}};
+       "0x863c02549182b91f1764714b93d7e882f010539c0907adaf4de761f7b06a713c"},
+      // Both r and s start with a zero byte.
+      {"0x7514", "0x2933BC9", "0x8AE0", "0x1284D", "0x1D97C",
+       "0x02f86c048275148301284d8301d97c828ae0940000000000000000000000000000"
+       "00000000aaaa8402933bc980c0809f032a2c66b6f3db2daf80930a55e4f1a116912c082"
+       "9a47cf319b8522e1171369f0376b0719eef575563b0e28da36d6cfcf9172253295984a8"
+       "49cb8dc43844b9",
+       "0x027aa10d1297c06e8390c47efbf0175734425900d616604b8c793c822ea666e3"}};
   for (const auto& entry : cases) {
     SCOPED_TRACE(entry.signed_tx);
     std::array<uint8_t, 32> private_key;

@@ -180,6 +180,46 @@ TEST(EthTransactionUnitTest, GetSignedTransactionAndHash) {
             "3A4B32607C8C2287E82AE8C2A334D8412BAF15E52EE25C531762DC34252A1365");
 }
 
+TEST(EthTransactionUnitTest, GetSignedTransactionAndHash_LeadingZeros) {
+  std::array<uint8_t, 32> private_key;
+  ASSERT_TRUE(base::HexStringToSpan(
+      "4646464646464646464646464646464646464646464646464646464646464646",
+      private_key));
+
+  std::unique_ptr<HDKey> key = HDKey::GenerateFromPrivateKey(private_key);
+  ASSERT_TRUE(key);
+  auto tx_data =
+      mojom::TxData::New("0x1", "0x2a50", "0x4a817c800", "0x5208",
+                         "0x3535353535353535353535353535353535353535",
+                         "0x0de0b6b3a7640000", std::vector<uint8_t>());
+  auto tx = EthTransaction::FromTxData(tx_data);
+  ASSERT_TRUE(tx);
+
+  auto signature = key->SignCompact(tx->GetHashedMessageToSign());
+  ASSERT_TRUE(signature);
+  tx->ProcessSignature(*signature);
+
+  // r and s keep their leading zeros, the signed transaction can't have them.
+  EXPECT_EQ(base::HexEncodeLower(tx->r()),
+            "006c1f02c7971283b5ba4bfc83d1beb5044dddbfb5893812e90f996e40cfb5b8");
+  EXPECT_EQ(base::HexEncodeLower(tx->s()),
+            "00697d3e0a6c44e0b4871872bdaf66740358c348bf82922da21823eea4a59571");
+  EXPECT_EQ(tx->GetSignedTransaction(),
+            "0xf86c822a508504a817c800825208943535353535353535353535353535353535"
+            "353535880de0b6b3a764000080259f6c1f02c7971283b5ba4bfc83d1beb5044ddd"
+            "bfb5893812e90f996e40cfb5b89f697d3e0a6c44e0b4871872bdaf66740358c348"
+            "bf82922da21823eea4a59571");
+  EXPECT_EQ(
+      tx->GetTransactionHash(),
+      "0xc29cf804d7b0c51b8726385fc2f16ea2c6e4e74174ef81565134fb2115aea416");
+
+  // Same signature from a hardware wallet.
+  auto hw_tx = EthTransaction::FromTxData(tx_data);
+  ASSERT_TRUE(hw_tx);
+  ASSERT_TRUE(hw_tx->ProcessVRS({0x25}, tx->r(), tx->s()));
+  EXPECT_EQ(hw_tx->GetSignedTransaction(), tx->GetSignedTransaction());
+}
+
 TEST(EthTransactionUnitTest, TransactionAndValue) {
   auto tx_opt = EthTransaction::FromTxData(mojom::TxData::New(
       "0x1", "0x09", "0x4a817c800", "0x5208",

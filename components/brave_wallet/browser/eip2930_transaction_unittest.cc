@@ -148,6 +148,35 @@ TEST(Eip2930TransactionUnitTest, GetSignedTransactionAndHash) {
             "0be950468ba1c25a5cb50e9f6d8aa13c8cd21f24ba909402775b262ac76d374d");
 }
 
+TEST(Eip2930TransactionUnitTest, GetSignedTransactionAndHash_LeadingZeros) {
+  auto tx = Eip2930Transaction::FromTxData(
+      mojom::TxData::New("0x1", "0x35a", "0x3b9aca00", "0x62d4",
+                         "0xdf0a88b2b68c673713a8ec826003676f272e3573", "0x01",
+                         std::vector<uint8_t>()));
+  ASSERT_TRUE(tx);
+
+  std::array<uint8_t, 32> private_key;
+  ASSERT_TRUE(base::HexStringToSpan(
+      "fad9c8855b740a0b7ed4c221dbad0f33a83a49cad6b3fe8d5817ac83d38b6a19",
+      private_key));
+
+  std::unique_ptr<HDKey> key = HDKey::GenerateFromPrivateKey(private_key);
+  ASSERT_TRUE(key);
+  auto signature = key->SignCompact(tx->GetHashedMessageToSign());
+  ASSERT_TRUE(signature);
+  tx->ProcessSignature(*signature);
+
+  // Both r and s start with a zero byte.
+  EXPECT_EQ(
+      tx->GetSignedTransaction(),
+      "0x01f8650182035a843b9aca008262d494df0a88b2b68c673713a8ec826003676f272e35"
+      "730180c0019feb601bf9fec0850a675fcbed77a8380305f384ee94404de7db750d6eac9b"
+      "109fd350778f635062d18f378d81dae34cc50c7402a4dc4f7a4f809f10e432546b");
+  EXPECT_EQ(
+      tx->GetTransactionHash(),
+      "0x471a3a82a212211460eb0592b8e40868ffa62e29aaa0842c1ad1bcf7ed7ddd1e");
+}
+
 TEST(Eip2930TransactionUnitTest, Serialization) {
   auto tx_opt = Eip2930Transaction::FromTxData(
       mojom::TxData::New("0x15BE", "0x09", "0x4a817c800", "0x5208",

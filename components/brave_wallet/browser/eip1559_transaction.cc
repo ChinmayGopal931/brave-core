@@ -160,8 +160,8 @@ std::vector<uint8_t> Eip1559Transaction::Serialize() const {
   list.Append(base::Value(data_));
   list.Append(base::Value(AccessListToValue(access_list_)));
   list.Append(RLPUint256ToBlob(v_));
-  list.Append(base::Value(r_));
-  list.Append(base::Value(s_));
+  list.Append(RLPUint256ToBlob(r_));
+  list.Append(RLPUint256ToBlob(s_));
 
   std::vector<uint8_t> result;
   result.push_back(static_cast<uint8_t>(type_));

@@ -330,8 +330,8 @@ std::vector<uint8_t> EthTransaction::Serialize() const {
   list.Append(RLPUint256ToBlob(value_));
   list.Append(base::Value(data_));
   list.Append(RLPUint256ToBlob(v_));
-  list.Append(base::Value(r_));
-  list.Append(base::Value(s_));
+  list.Append(RLPUint256ToBlob(r_));
+  list.Append(RLPUint256ToBlob(s_));
 
   return RLPEncode(base::Value(std::move(list)));
 }

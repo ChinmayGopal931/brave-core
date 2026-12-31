@@ -55,6 +55,12 @@ base::Value::BlobStorage RLPUint256ToBlob(uint256_t input) {
   return output;
 }
 
+base::Value::BlobStorage RLPUint256ToBlob(base::span<const uint8_t> input) {
+  auto first_non_zero =
+      std::ranges::find_if(input, [](uint8_t byte) { return byte != 0; });
+  return base::Value::BlobStorage(first_non_zero, input.end());
+}
+
 std::vector<uint8_t> RLPEncode(const base::Value& val) {
   if (val.is_int()) {
     return RLPEncode(base::Value(RLPUint256ToBlob(val.GetInt())));
