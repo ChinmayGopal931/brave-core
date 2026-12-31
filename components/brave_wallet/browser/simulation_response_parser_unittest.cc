@@ -2584,6 +2584,30 @@ TEST(SimulationResponseParserUnitTest, EthSimulateV1Permit2Approval) {
                                               kOther, "", "0x64", true));
 }
 
+TEST(SimulationResponseParserUnitTest, EthSimulateV1TooManyChanges) {
+  std::vector<Log> approvals;
+  std::vector<Log> transfers;
+  for (size_t i = 0; i < kMaxEvmSimulationAssets; ++i) {
+    const std::string id = Word(Uint256ValueToHex(i));
+    approvals.push_back(
+        MakeLog(kNft, {Topic("Approval(address,address,uint256)"),
+                       Word(kAccount), Word(kOther), id}));
+    transfers.push_back(
+        MakeLog(kNft, {Topic("Transfer(address,address,uint256)"), Word(kOther),
+                       Word(kAccount), id}));
+  }
+  EXPECT_TRUE(GetResult(approvals));
+  EXPECT_EQ(GetAssets(transfers).size(), kMaxEvmSimulationAssets);
+
+  const std::string id = Word(kMaxUint256);
+  approvals.push_back(MakeLog(kNft, {Topic("Approval(address,address,uint256)"),
+                                     Word(kAccount), Word(kOther), id}));
+  transfers.push_back(TransferLog(kToken, kOther, kAccount, "0x1"));
+  transfers.push_back(TransferLog(kToken2, kOther, kAccount, "0x1"));
+  EXPECT_FALSE(GetResult(approvals));
+  EXPECT_EQ(GetAssets(transfers).size(), kMaxEvmSimulationAssets + 1);
+}
+
 // An ERC-721 token has one approved address, which approving the zero address
 // clears, and so does a transfer, which not every token logs.
 TEST(SimulationResponseParserUnitTest, EthSimulateV1Erc721ApprovalFinalState) {

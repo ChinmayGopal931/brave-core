@@ -1214,7 +1214,8 @@ std::vector<EvmSimulationAsset> GetEthSimulateV1Assets(
   // matter as long as the probes follow it.
   std::vector<EvmSimulationAsset> assets;
   auto add = [&assets](EvmSimulationAsset asset) {
-    if (!std::ranges::contains(assets, asset)) {
+    if (assets.size() <= kMaxEvmSimulationAssets &&
+        !std::ranges::contains(assets, asset)) {
       assets.push_back(std::move(asset));
     }
   };
@@ -1319,6 +1320,9 @@ mojom::EvmSimulationResultPtr ParseEthSimulateV1Result(
     }
   }
   auto approvals = GetLoggedApprovals(tx_call.logs, account);
+  if (approvals.size() > kMaxEvmSimulationAssets) {
+    return nullptr;
+  }
   for (auto& [key, approval] : approvals) {
     result->approvals.push_back(std::move(approval));
   }

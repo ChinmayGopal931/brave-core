@@ -102,6 +102,10 @@ struct EvmSimulationAsset {
   bool operator==(const EvmSimulationAsset&) const = default;
 };
 
+// A website chooses how many assets and approvals its transaction changes. With
+// more of them there is no preview.
+inline constexpr size_t kMaxEvmSimulationAssets = 50;
+
 struct TransactionReceipt {
   TransactionReceipt();
   ~TransactionReceipt();

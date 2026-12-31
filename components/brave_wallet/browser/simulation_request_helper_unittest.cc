@@ -694,6 +694,12 @@ TEST(SimulationRequestHelperUnitTest, EncodeSimulateV1ProbedBlock) {
   EXPECT_FALSE(evm::EncodeSimulateV1ProbedBlock(
       tx_call.Clone(), {{mojom::EvmSimulationAssetKind::kNative, ""}},
       kAccount));
+  EXPECT_FALSE(evm::EncodeSimulateV1ProbedBlock(
+      tx_call.Clone(),
+      std::vector<EvmSimulationAsset>(
+          kMaxEvmSimulationAssets + 1,
+          {mojom::EvmSimulationAssetKind::kErc20, kToken}),
+      kAccount));
 }
 
 }  // namespace brave_wallet

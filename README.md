@@ -84,8 +84,9 @@ check and both passes of the transaction preview.
   includes only transactions this wallet submitted from the same account on
   the same network. A pending approval might let a deposit go through. An
   earlier payment might leave too little to spend.
-- If a nonce is missing from the sequence, two transactions compete for it, or
-  a required balance or allowance read fails, the preview says it is unavailable.
+- If a nonce is missing from the sequence, two transactions compete for it, a
+  required balance or allowance read fails, or a call changes more than 50
+  assets, the preview says it is unavailable.
 - **Credit:** the engine is onyb's
   [open pull request for Brave](https://github.com/brave/brave-core/pull/42833).
   New here are the box, the warnings, the transactions that wait and the full

@@ -252,6 +252,9 @@ std::optional<base::DictValue> EncodeSimulateV1ProbedBlock(
     base::DictValue tx_call,
     base::span<const EvmSimulationAsset> assets,
     std::string_view account_address) {
+  if (assets.size() > kMaxEvmSimulationAssets) {
+    return std::nullopt;
+  }
   base::ListValue probes;
   for (const auto& asset : assets) {
     std::string data;

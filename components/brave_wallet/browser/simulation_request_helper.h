@@ -42,7 +42,8 @@ std::optional<base::ListValue> EncodeSimulateV1Predecessors(
 // Reads are balanceOf for ERC-20 and ERC-1155, ownerOf for ERC-721, and
 // allowance for ERC-20 allowances. They go through a STATICCALL, so a token
 // can't change what the transaction does, and read as zero from a contract
-// that doesn't exist yet.
+// that doesn't exist yet. Returns nullopt for more than
+// `kMaxEvmSimulationAssets`.
 std::optional<base::DictValue> EncodeSimulateV1ProbedBlock(
     base::DictValue tx_call,
     base::span<const EvmSimulationAsset> assets,
