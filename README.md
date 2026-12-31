@@ -32,7 +32,7 @@ mainnet.
 | [Swap without ETH](#swap-without-eth)             | Money that was stuck without ETH moves again                                                         | [#47028](https://github.com/brave/brave-browser/issues/47028), [forum](https://community.brave.app/t/351367)                                  |
 | [Preview](#what-changes-in-your-wallet)           | What you lose and what you get, before you sign                                                      | [#62671](https://github.com/brave/brave-browser/issues/62671)                                                                                 |
 | [Private USDC](#private-usdc)                     | A balance to pay from without a public link to your accounts                                         |                                                                                                                                               |
-| [Earn privately](#earn-privately)                 | Interest on an account that nobody can connect to your others                                        |                                                                                                                                               |
+| [Earn privately](#earn-privately)                 | Interest on a separate account funded from your private balance                                      |                                                                                                                                               |
 | [Tor](#tor)                                       | Servers see an address of the Tor network instead of yours                                           |                                                                                                                                               |
 | [Privacy page](#privacy-page)                     | Which server got which of your addresses                                                             |                                                                                                                                               |
 | [Approvals](#approvals)                           | Apps that may take your tokens, on Ethereum networks and Solana, with a "Revoke" button              | [#26361](https://github.com/brave/brave-browser/issues/26361), open since 2022                                                                |
@@ -56,7 +56,9 @@ You have USDC but no ETH, so you can't pay a network fee and the money is stuck.
   deadline. [`gasless_swap.cc`](components/brave_wallet/browser/gasless_swap.cc)
   compares each value with what you asked for and saw, and computes the hash
   itself. A server that changes something gets no signature.
-- Brave's swap fee is part of the order.
+- Brave's swap fee is part of the order. The wallet checks the minimum you
+  receive using whole basis points. For example, 0.55% is exactly 55 basis
+  points. Only a fraction of a basis point rounds up.
 - **Still missing:** Gate3, Brave's swap server, has no relayer yet, and
   [the contract](extras/gasless-swap) is neither deployed nor audited. In the
   clip both run on a private copy of Ethereum.
@@ -68,13 +70,16 @@ You have USDC but no ETH, so you can't pay a network fee and the money is stuck.
 Before you sign, the wallet runs the transaction on the newest block and shows
 the result.
 
-- The network node that the wallet uses anyway does this with `eth_simulateV1`.
-  No other company sees your transaction before you send it.
-- It says so when a transaction would fail, and why, when an app gets access to
-  your tokens, and when you would lose 10% or more of the value.
-- If you have to confirm two transactions in a row, the second one is tried
-  after the first. Otherwise it would seem to fail.
-- When the node can't tell, the wallet says that instead of guessing.
+- The wallet sends the simulation request to its usual Ethereum node with
+  `eth_simulateV1`. The node sees the transaction before you sign it.
+- It shows when a call would fail and when an app gets access to your tokens.
+  For trades with prices for every asset, it warns about a loss of 10% or more.
+- The preview runs earlier pending transactions first, in nonce order. It
+  includes only transactions this wallet submitted from the same account on
+  the same network. A pending approval might let a deposit go through. An
+  earlier payment might leave too little to spend.
+- If a nonce is missing from the sequence, two transactions compete for it, or
+  a required balance or allowance read fails, the preview says it is unavailable.
 - **Credit:** the engine is onyb's
   [open pull request for Brave](https://github.com/brave/brave-core/pull/42833).
   New here are the box, the warnings, the transactions that wait and the full
@@ -94,8 +99,13 @@ amount or the time gives it away.
   component of its own. Its tests need no browser, no server and no library.
 - The page warns you when a payment gives you away: to one of your own accounts,
   or with exactly the amount that you moved in.
-- A deposit that the pool hasn't approved can be taken back with one button,
-  also if the pool never answers. The pool keeps its fee.
+- If the approval server is down, the wallet can still recover deposits from
+  Ethereum events and check them against the pool contract. Until it can verify
+  approval, private payments are paused. The original account can take back
+  the remaining USDC in public. It needs ETH for gas and the pool keeps its fee.
+- For both Private USDC and Earn deposits, Confirm stays disabled while
+  the wallet checks token approval. A matching submitted approval can count
+  before it is mined if it is the only transaction in line before the deposit.
 - Locking the wallet makes it forget the key, the balance and a payment that
   isn't sent yet.
 - The secrets come from the recovery phrase, in the same way as in Kohaku, the
@@ -116,12 +126,14 @@ amount or the time gives it away.
 2. Your private balance pays it. Others see USDC arrive, but not from whom.
 3. The account swaps a little USDC for ETH without owning any, see
    [above](#swap-without-eth). ETH from another account would give it away.
-4. It deposits the rest with Aave.
+4. Open Earn from that account to deposit the rest with Aave. If its balance
+   is unavailable, the page waits for it and keeps other accounts out of the
+   deposit and withdrawal forms.
 
-What the account does is public, only its owner isn't. Unusual amounts or steps
-that follow each other quickly still let others guess, and the page says so. It
-also warns you if Tor is off. It needs both features above, so it has their
-limits too.
+The account's transactions are public. Unusual amounts or steps that follow
+each other quickly may reveal the connection. The page warns about this and
+about using it with Tor off. Private Earn also shares the limits of Private
+USDC and swaps without ETH.
 
 ## Tor
 
@@ -266,13 +278,14 @@ flowchart LR
   saw, the list of private deposits with the contract, proof files with their
   hashes.
 - **Texts** are in Brave's string files, so they can be translated.
-- **Tests:** 749 new ones: 193 in C++, 513 for the pages, 34 in Rust and 9 for
-  the contract. They pass, except that three of the Rust ones need extra files
-  or a live server and are skipped unless asked for. So do the wallet's other
-  tests, 2,431 in C++ and 1,670 for the pages in all. To test the tests of the
-  first 11 features, I broke that code in about 1,400 small ways, one at a time.
-  They noticed almost nine out of ten, and I looked at the rest one by one.
-  Scripts also clicked through the finished browser on a private copy of
+- **Tests** passed across the wallet, with 2,436 C++ tests and 1,689 UI tests.
+  All 30 [Private USDC](extras/private-usdc) tests passed, including the two
+  that need local proving files. Separate suites cover the swap contract and
+  the private Zcash lookup. The live Zcash test needs a public server.
+- **Mutation testing** covered the first 11 features. I broke that code in
+  about 1,400 small ways, one at a time, and ran the tests after each change.
+  The tests caught almost nine out of ten changes. I reviewed the rest one by one.
+- **Browser tests** used scripts to click through the wallet on a private copy of
   Ethereum mainnet. They can't press a finger on Touch ID, and the private Zcash
   question was only tried against the real servers from a test, not in the
   browser.
