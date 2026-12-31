@@ -235,7 +235,7 @@ wallet asks anyway.
 - The Ethereum rates come from the contracts. For SOL, the wallet shows the
   validator's commission. Voting activity alone doesn't tell us the yield.
 - A deposit asks for permission for the exact amount, never for more.
-- Solana validators need at least five completed epochs, commission of 5% or
+- Solana validators need at least four completed epochs, commission of 5% or
   less and at most a million SOL in active stake. The wallet picks at random
   among those with at least 95% of the median vote credits in the last epoch.
 - Brave takes nothing. Deposits go straight to the contracts. DAI goes to Sky

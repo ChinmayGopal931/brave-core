@@ -86,6 +86,7 @@ describe('earn_rate_utils', () => {
   })
 
   describe('getGoodValidators', () => {
+    // The current epoch, 100, is always the last of five.
     const makeVoteAccount = (
       votePubkey: string,
       creditsPerEpoch: number,
@@ -94,10 +95,10 @@ describe('earn_rate_utils', () => {
       votePubkey,
       activatedStake: 100_000 * 1e9,
       commission: 0,
-      epochCredits: [94, 95, 96, 97, 98, 99].map((epoch) => [
+      epochCredits: [96, 97, 98, 99, 100].map((epoch) => [
         epoch,
-        (epoch - 93) * creditsPerEpoch,
-        (epoch - 94) * creditsPerEpoch,
+        (epoch - 95) * creditsPerEpoch,
+        (epoch - 96) * creditsPerEpoch,
       ]),
       ...other,
     })
@@ -119,7 +120,7 @@ describe('earn_rate_utils', () => {
             epochCredits: [[99, 1.2 * TYPICAL, 0]],
           }),
           makeVoteAccount('offline since epoch 99', TYPICAL, {
-            epochCredits: [94, 95, 96, 97, 98, 99].map((epoch) => [
+            epochCredits: [96, 97, 98, 99, 100].map((epoch) => [
               epoch,
               epoch < 99 ? TYPICAL : 0,
               0,
@@ -158,13 +159,16 @@ describe('earn_rate_utils', () => {
       const validators = getGoodValidators(
         [
           makeVoteAccount('ongoing', TYPICAL, {
-            epochCredits: [...history, [100, 10, 0]],
+            epochCredits: [...history.slice(0, -1), [100, 10, 0]],
           }),
           makeVoteAccount('missing', TYPICAL, {
-            epochCredits: [...history.slice(0, -1), [100, TYPICAL, 0]],
+            epochCredits: [
+              [95, TYPICAL, 0],
+              ...history.filter(([epoch]) => epoch !== 99),
+            ],
           }),
-          makeVoteAccount('only four completed', TYPICAL, {
-            epochCredits: [...history.slice(-4), [100, TYPICAL, 0]],
+          makeVoteAccount('only three completed', TYPICAL, {
+            epochCredits: history.slice(1),
           }),
         ],
         100,

@@ -58,10 +58,10 @@ const SOLANA_ANSWERS: Record<string, unknown> = {
       votePubkey: `validator ${commission}`,
       activatedStake: 100_000 * 1e9,
       commission,
-      epochCredits: [94, 95, 96, 97, 98, 99].map((epoch) => [
+      epochCredits: [96, 97, 98, 99, 100].map((epoch) => [
         epoch,
-        (epoch - 93) * 6_000_000,
-        (epoch - 94) * 6_000_000,
+        (epoch - 95) * 6_000_000,
+        (epoch - 96) * 6_000_000,
       ]),
     })),
   },

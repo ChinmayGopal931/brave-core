@@ -80,7 +80,8 @@ const MAX_COMMISSION_PERCENT = 5
 const MIN_SHARE_OF_MEDIAN_CREDITS = 0.95
 // Larger validators have enough influence on the network already.
 const MAX_VALIDATOR_STAKE_LAMPORTS = 1_000_000 * 1e9
-const MIN_VALIDATOR_EPOCHS = 5
+// `getVoteAccounts` returns five epochs at most, and the last one isn't over.
+const MIN_VALIDATOR_EPOCHS = 4
 
 /** The parts of an answer to `getVoteAccounts` that matter here. */
 export interface SolanaVoteAccount {
