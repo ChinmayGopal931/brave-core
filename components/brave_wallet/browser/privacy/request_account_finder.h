@@ -6,6 +6,7 @@
 #ifndef BRAVE_COMPONENTS_BRAVE_WALLET_BROWSER_PRIVACY_REQUEST_ACCOUNT_FINDER_H_
 #define BRAVE_COMPONENTS_BRAVE_WALLET_BROWSER_PRIVACY_REQUEST_ACCOUNT_FINDER_H_
 
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -19,6 +20,12 @@ struct ResourceRequest;
 namespace brave_wallet {
 
 class KeyringService;
+
+// Returns a key for `request` if it sends or looks up transactions, or reads a
+// Solana token account. Such a request mostly doesn't contain the address of
+// its account. Equal requests have equal keys.
+std::optional<std::string> GetTransactionKey(
+    const network::ResourceRequest& request);
 
 // Finds the accounts whose address is in a request. A request can be about an
 // account without that, for example if it sends a signed transaction.

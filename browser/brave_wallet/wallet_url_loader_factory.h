@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/containers/lru_cache.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
 #include "brave/components/brave_wallet/browser/keyring_service_observer_base.h"
@@ -46,8 +47,9 @@ class KeyringService;
 // asks for the balance that the pages show.
 //
 // With Tor, a request with the address of exactly one account uses a circuit of
-// that account, so its IP address doesn't tell which other accounts the user
-// has. All other requests to a site share a circuit.
+// that account, and each transaction has a circuit too. So the IP address
+// doesn't tell which other accounts the user has. All other requests to a site
+// share a circuit.
 class WalletURLLoaderFactory : public network::SharedURLLoaderFactory,
                                public KeyringServiceObserverBase {
  public:
@@ -65,10 +67,10 @@ class WalletURLLoaderFactory : public network::SharedURLLoaderFactory,
   // The log is only kept in memory.
   std::vector<mojom::WalletServerLogPtr> GetServerLogs() const;
 
-  // Requests with this isolation info use the Tor circuit of the account.
-  net::IsolationInfo GetIsolationInfo(const std::string& account_unique_key);
-  void IsolateForAccount(const std::string& account_unique_key,
-                         network::ResourceRequest& request);
+  // Requests with the isolation info of a key, such as the unique key of an
+  // account, share a Tor circuit that other requests don't use.
+  net::IsolationInfo GetIsolationInfo(const std::string& key);
+  void Isolate(const std::string& key, network::ResourceRequest& request);
 
   // network::SharedURLLoaderFactory:
   void CreateLoaderAndStart(
@@ -104,7 +106,7 @@ class WalletURLLoaderFactory : public network::SharedURLLoaderFactory,
   // The key is the host and whether the requests went through Tor.
   std::map<std::pair<std::string, bool>, mojom::WalletServerLogPtr>
       server_logs_;
-  std::map<std::string, net::IsolationInfo> account_isolation_infos_;
+  base::LRUCache<std::string, net::IsolationInfo> isolation_infos_;
   mojo::Receiver<mojom::KeyringServiceObserver> keyring_observer_receiver_{
       this};
   mojo::ReceiverSet<network::mojom::URLLoaderFactory> receivers_;

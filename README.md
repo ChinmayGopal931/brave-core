@@ -169,9 +169,10 @@ USDC and swaps without ETH.
   [`wallet_url_loader_factory.cc`](browser/brave_wallet/wallet_url_loader_factory.cc).
   With Tor on, a request goes through Tor or fails. It never falls back to your
   own connection. Only a node on your own computer is asked directly.
-- A request about one account gets a circuit of its own. So the IP address
-  doesn't show which other accounts are yours. A request that names several
-  accounts still does.
+- A request with the address of one account uses a circuit of that account, and
+  each transaction has its own. So the IP address doesn't show which other
+  accounts are yours. A request about several accounts still does, such as the
+  one that looks up all pending Solana transactions.
 - It's off at first, and there on computers only, as Tor in Brave is.
 - Three things still connect without Tor: the page of the Trezor company for its
   devices, the balance of an account that is connected to Brave Rewards, and the

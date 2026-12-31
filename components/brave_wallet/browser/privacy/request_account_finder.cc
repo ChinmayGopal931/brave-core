@@ -5,6 +5,8 @@
 
 #include "brave/components/brave_wallet/browser/privacy/request_account_finder.h"
 
+#include <algorithm>
+#include <array>
 #include <string_view>
 #include <utility>
 
@@ -14,6 +16,7 @@
 #include "base/strings/string_util.h"
 #include "brave/components/brave_wallet/browser/keyring_service.h"
 #include "brave/components/brave_wallet/common/brave_wallet.mojom.h"
+#include "crypto/hash.h"
 #include "services/network/public/cpp/data_element.h"
 #include "services/network/public/cpp/resource_request.h"
 #include "services/network/public/cpp/resource_request_body.h"
@@ -24,6 +27,29 @@ namespace {
 
 // Deriving the addresses of an account takes a few milliseconds.
 constexpr base::TimeDelta kAddressesLifetime = base::Seconds(10);
+
+constexpr auto kTransactionRequests = std::to_array<std::string_view>({
+    // Bitcoin and Cardano
+    "/tx",
+    // Ethereum
+    "eth_getTransactionByHash",
+    "eth_getTransactionReceipt",
+    "eth_sendRawTransaction",
+    // Filecoin
+    "MpoolPush",
+    "StateSearchMsgLimited",
+    // Polkadot
+    "author_submitExtrinsic",
+    // Solana
+    "getFeeForMessage",
+    "getSignatureStatuses",
+    "getTokenAccountBalance",
+    "sendTransaction",
+    "simulateTransaction",
+    // Zcash
+    "/GetTransaction",
+    "/SendTransaction",
+});
 
 // Returns the addresses of `account` as they are written in requests.
 std::vector<std::string> GetAddresses(const mojom::AccountInfo& account,
@@ -91,6 +117,18 @@ std::string GetText(const network::ResourceRequest& request) {
 }
 
 }  // namespace
+
+std::optional<std::string> GetTransactionKey(
+    const network::ResourceRequest& request) {
+  const std::string text = GetText(request);
+  const bool is_found = std::ranges::any_of(
+      kTransactionRequests,
+      [&](std::string_view name) { return text.contains(name); });
+  if (!is_found) {
+    return std::nullopt;
+  }
+  return base::HexEncode(crypto::hash::Sha256(text));
+}
 
 struct RequestAccountFinder::AccountAddress {
   std::string account_unique_key;

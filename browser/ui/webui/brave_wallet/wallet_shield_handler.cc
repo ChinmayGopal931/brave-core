@@ -41,8 +41,8 @@ WalletShieldHandler::WalletShieldHandler(
 
   auto url_loader_factory = WalletURLLoaderFactory::GetForProfile(profile);
   auto isolate_callback =
-      base::BindRepeating(&WalletURLLoaderFactory::IsolateForAccount,
-                          url_loader_factory, std::string(kIsolationKey));
+      base::BindRepeating(&WalletURLLoaderFactory::Isolate, url_loader_factory,
+                          std::string(kIsolationKey));
   manager_ = std::make_unique<ShieldedBalanceManager>(
       *wallet_service->keyring_service(),
       std::make_unique<ShieldedRequestSender>(

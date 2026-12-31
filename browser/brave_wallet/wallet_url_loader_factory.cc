@@ -35,6 +35,9 @@ namespace {
 
 constexpr char kUserDataKey[] = "WalletURLLoaderFactory";
 
+// Enough for all accounts. Websites can look up any number of transactions.
+constexpr size_t kMaxIsolationInfos = 1000;
+
 }  // namespace
 
 // static
@@ -66,7 +69,7 @@ Profile* WalletURLLoaderFactory::GetTorProfile(Profile* profile) {
 }
 
 WalletURLLoaderFactory::WalletURLLoaderFactory(Profile* profile)
-    : profile_(profile->GetWeakPtr()) {}
+    : profile_(profile->GetWeakPtr()), isolation_infos_(kMaxIsolationInfos) {}
 
 WalletURLLoaderFactory::~WalletURLLoaderFactory() = default;
 
@@ -77,23 +80,21 @@ std::vector<mojom::WalletServerLogPtr> WalletURLLoaderFactory::GetServerLogs()
 }
 
 net::IsolationInfo WalletURLLoaderFactory::GetIsolationInfo(
-    const std::string& account_unique_key) {
-  net::IsolationInfo& isolation_info =
-      account_isolation_infos_[account_unique_key];
-  if (isolation_info.IsEmpty()) {
-    isolation_info = net::IsolationInfo::CreateTransient(
-        /*nonce=*/std::nullopt);
+    const std::string& key) {
+  auto it = isolation_infos_.Get(key);
+  if (it == isolation_infos_.end()) {
+    it = isolation_infos_.Put(
+        key, net::IsolationInfo::CreateTransient(/*nonce=*/std::nullopt));
   }
-  return isolation_info;
+  return it->second;
 }
 
-void WalletURLLoaderFactory::IsolateForAccount(
-    const std::string& account_unique_key,
-    network::ResourceRequest& request) {
+void WalletURLLoaderFactory::Isolate(const std::string& key,
+                                     network::ResourceRequest& request) {
   if (!request.trusted_params) {
     request.trusted_params.emplace();
   }
-  request.trusted_params->isolation_info = GetIsolationInfo(account_unique_key);
+  request.trusted_params->isolation_info = GetIsolationInfo(key);
 }
 
 void WalletURLLoaderFactory::CreateLoaderAndStart(
@@ -128,8 +129,13 @@ void WalletURLLoaderFactory::CreateLoaderAndStart(
       const bool is_isolated =
           request.trusted_params &&
           !request.trusted_params->isolation_info.IsEmpty();
-      if (!is_isolated && accounts.size() == 1) {
-        IsolateForAccount(*accounts.begin(), new_request);
+      if (!is_isolated) {
+        // First, because the address in a transaction can be its receiver.
+        if (auto transaction_key = GetTransactionKey(request)) {
+          Isolate(*transaction_key, new_request);
+        } else if (accounts.size() == 1) {
+          Isolate(*accounts.begin(), new_request);
+        }
       }
     }
   }
@@ -182,7 +188,7 @@ KeyringService* WalletURLLoaderFactory::GetKeyringService() {
 void WalletURLLoaderFactory::ForgetAccounts() {
   server_logs_.clear();
   // Accounts of the next wallet can have the same keys.
-  account_isolation_infos_.clear();
+  isolation_infos_.Clear();
 }
 
 void WalletURLLoaderFactory::LogRequest(const std::string& host,

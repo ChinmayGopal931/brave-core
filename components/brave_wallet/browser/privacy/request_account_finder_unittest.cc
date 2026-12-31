@@ -19,8 +19,11 @@
 #include "base/test/task_environment.h"
 #include "base/test/test_future.h"
 #include "base/time/time.h"
+#include "brave/components/brave_wallet/browser/eth_requests.h"
+#include "brave/components/brave_wallet/browser/fil_requests.h"
 #include "brave/components/brave_wallet/browser/keyring_service.h"
 #include "brave/components/brave_wallet/browser/pref_names.h"
+#include "brave/components/brave_wallet/browser/solana_requests.h"
 #include "brave/components/brave_wallet/browser/test_utils.h"
 #include "brave/components/brave_wallet/common/brave_wallet.mojom.h"
 #include "brave/components/brave_wallet/common/features.h"
@@ -37,6 +40,49 @@ namespace brave_wallet {
 using testing::ElementsAre;
 using testing::IsEmpty;
 using testing::UnorderedElementsAre;
+
+namespace {
+
+network::ResourceRequest MakeRequest(std::string_view body,
+                                     const GURL& url = GURL()) {
+  network::ResourceRequest request;
+  request.url = url;
+  if (!body.empty()) {
+    request.request_body = network::ResourceRequestBody::CreateFromCopyOfBytes(
+        base::as_byte_span(body));
+  }
+  return request;
+}
+
+}  // namespace
+
+TEST(GetTransactionKeyTest, KnowsRequestsAboutTransactions) {
+  for (const auto& body : {eth::GetSendRawTransactionPayload("0x1"),
+                           eth::GetTransactionReceiptPayload("0x1"),
+                           fil::getSendTransaction("{}").value_or(""),
+                           fil::getStateSearchMsgLimited("cid", 1),
+                           solana::getFeeForMessage("message"),
+                           solana::getSignatureStatuses({"signature"}),
+                           solana::getTokenAccountBalance("account"),
+                           solana::sendTransaction("transaction", std::nullopt),
+                           solana::simulateTransaction("transaction")}) {
+    EXPECT_TRUE(GetTransactionKey(MakeRequest(body))) << body;
+  }
+  for (const char* url :
+       {"https://server.test/tx", "https://server.test/tx/submit",
+        "https://server.test/cash.z.wallet.sdk.rpc.CompactTxStreamer/"
+        "GetTransaction"}) {
+    EXPECT_TRUE(GetTransactionKey(MakeRequest("", GURL(url)))) << url;
+  }
+}
+
+TEST(GetTransactionKeyTest, KnowsOtherRequests) {
+  for (const auto& body :
+       {eth::GetTransactionCountPayload("0x1", "latest"),
+        solana::getAccountInfo("account"), solana::getLatestBlockhash()}) {
+    EXPECT_FALSE(GetTransactionKey(MakeRequest(body))) << body;
+  }
+}
 
 class RequestAccountFinderTest : public testing::Test {
  public:
@@ -64,14 +110,7 @@ class RequestAccountFinderTest : public testing::Test {
 
   std::set<std::string> FindAccounts(std::string_view body,
                                      const GURL& url = GURL()) {
-    network::ResourceRequest request;
-    request.url = url;
-    if (!body.empty()) {
-      request.request_body =
-          network::ResourceRequestBody::CreateFromCopyOfBytes(
-              base::as_byte_span(body));
-    }
-    return finder_.FindAccounts(request, *keyring_service_);
+    return finder_.FindAccounts(MakeRequest(body, url), *keyring_service_);
   }
 
   void WaitUntilAddressesAreOld() {

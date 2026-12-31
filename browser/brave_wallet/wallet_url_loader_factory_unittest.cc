@@ -304,6 +304,21 @@ TEST_F(WalletURLLoaderFactoryTorUnitTest, RequestAboutOneAccountIsIsolated) {
   EXPECT_FALSE(GetIsolationInfo(0).IsEqualForTesting(GetIsolationInfo(2)));
 }
 
+TEST_F(WalletURLLoaderFactoryTorUnitTest, RequestAboutTransactionIsIsolated) {
+  const std::string transaction =
+      base::StrCat({"eth_sendRawTransaction to ", account().address});
+  EXPECT_TRUE(SendRequest(kServerUrl, transaction));
+  EXPECT_TRUE(SendRequest(kServerUrl, transaction));
+  EXPECT_TRUE(SendRequest(kServerUrl, "eth_getTransactionReceipt"));
+
+  EXPECT_FALSE(GetIsolationInfo(0).IsEmpty());
+  EXPECT_TRUE(GetIsolationInfo(0).IsEqualForTesting(GetIsolationInfo(1)));
+  EXPECT_FALSE(GetIsolationInfo(0).IsEqualForTesting(
+      factory().GetIsolationInfo(account().account_id->unique_key)));
+  EXPECT_FALSE(GetIsolationInfo(2).IsEmpty());
+  EXPECT_FALSE(GetIsolationInfo(0).IsEqualForTesting(GetIsolationInfo(2)));
+}
+
 TEST_F(WalletURLLoaderFactoryTorUnitTest,
        RequestAboutNoneOrTwoAccountsIsNotIsolated) {
   EXPECT_TRUE(SendRequest(kServerUrl, "no account"));
