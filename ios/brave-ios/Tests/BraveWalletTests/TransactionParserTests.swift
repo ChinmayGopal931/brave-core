@@ -1450,7 +1450,8 @@ class TransactionParserTests: XCTestCase {
       amount: 1_000_000,
       fee: 100_000,
       inputs: [],
-      outputs: []
+      outputs: [],
+      statusLookup: .unknown
     )
     let transaction = mockTransaction(
       fromAccount: mockFromAccount,

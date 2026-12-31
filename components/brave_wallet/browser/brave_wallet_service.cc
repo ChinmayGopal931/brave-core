@@ -38,6 +38,7 @@
 #include "brave/components/brave_wallet/browser/tx_service.h"
 #include "brave/components/brave_wallet/browser/tx_storage.h"
 #include "brave/components/brave_wallet/browser/wallet_data_files_installer.h"
+#include "brave/components/brave_wallet/browser/zcash/zcash_private_status_client.h"
 #include "brave/components/brave_wallet/common/brave_wallet.mojom.h"
 #include "brave/components/brave_wallet/common/brave_wallet_response_helpers.h"
 #include "brave/components/brave_wallet/common/common_utils.h"
@@ -65,7 +66,6 @@
 
 #if BUILDFLAG(ENABLE_SNAP)
 #include "brave/components/brave_wallet/browser/snap_service.h"
-#include "brave/components/brave_wallet/browser/zcash/zcash_private_status_client.h"
 #endif
 
 namespace brave_wallet {

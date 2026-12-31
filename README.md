@@ -370,6 +370,7 @@ with the branch `wallet-showcase` of this fork, then open `brave://wallet`.
   transactions and the receiver scans on demand. This integration needs review
   before it handles real funds.
 - Stocks need a location check.
-- It's built and tested on macOS. The iOS files are only checked for types.
+- It's built and tested on macOS. The Android and iOS apps haven't been built
+  with it.
 
 This is my own project and not a product of Brave Software.
