@@ -18,6 +18,9 @@ export const isGaslessSwapEnabled = () =>
 export const isPrivateBalanceEnabled = () =>
   loadTimeData.getBoolean('isPrivateBalanceEnabled')
 
+export const isStealthReceiveEnabled = () =>
+  loadTimeData.getBoolean('isStealthReceiveEnabled')
+
 export const isTransactionPreviewEnabled = () =>
   loadTimeData.getBoolean('isTransactionPreviewEnabled')
 

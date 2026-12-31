@@ -1,4 +1,4 @@
-# Brave Wallet with 13 new features
+# Brave Wallet with 14 new features
 
 Swap without owning ETH. Pay from a private balance. Hide your IP address behind
 Tor. See who may take your tokens, and stop them. All of it is built into Brave
@@ -32,6 +32,7 @@ mainnet.
 | [Swap without ETH](#swap-without-eth)             | Money that was stuck without ETH moves again                                                         | [#47028](https://github.com/brave/brave-browser/issues/47028), [forum](https://community.brave.app/t/351367)                                  |
 | [Preview](#what-changes-in-your-wallet)           | What you lose and what you get, before you sign                                                      | [#62671](https://github.com/brave/brave-browser/issues/62671)                                                                                 |
 | [Private USDC](#private-usdc)                     | A balance to pay from without a public link to your accounts                                         |                                                                                                                                               |
+| [Stealth receive](#stealth-receive)               | Share one ID and get a different Ethereum address for each payment                                   |                                                                                                                                               |
 | [Earn privately](#earn-privately)                 | Interest on a separate account funded from your private balance                                      |                                                                                                                                               |
 | [Tor](#tor)                                       | Servers see an address of the Tor network instead of yours                                           |                                                                                                                                               |
 | [Privacy page](#privacy-page)                     | Which server got which of your addresses                                                             |                                                                                                                                               |
@@ -117,6 +118,23 @@ amount or the time gives it away.
   library from a folder.
 - **Slow at first:** after each unlock it reads the whole history of the pool,
   about 2,300 requests.
+
+## Stealth receive
+
+In a [desktop test profile](extras/stealth#build-and-use-it), open
+**Receive → Stealth ID** on Ethereum. Share the same ID twice and a compatible
+sender generates two different addresses. Each has its own key. Brave checks
+the public announcements locally, adds matching accounts to the portfolio
+and leaves the account selected for websites alone.
+
+- The [sender and receiver](extras/stealth) use the Ethereum Foundation's
+  [Kohaku scheme 3 library](https://github.com/ethereum/kohaku-rs/tree/6d07da3b1d07fa739ddf370652e597b0c77110ee/crates/stealth).
+  The sender needs scheme 3 support. Use the ordinary address for other senders.
+- Opening the tab checks the latest 5,000 blocks. Check earlier ranges or enter
+  an announcement block to recover old payments after restoring the wallet. An
+  announcement can arrive before the money does.
+- Amounts remain public. Combining funds or topping up several addresses from
+  the same account can link them. Each address needs its own gas to spend.
 
 ## Earn privately
 
@@ -259,6 +277,7 @@ without opening the account.
 flowchart LR
   pages["Pages<br>TypeScript, React"] -- Mojo --> core["Wallet<br>C++: keys, orders, signatures"]
   pages -- Mojo --> shield["Private balance<br>C++ and a Rust library"]
+  core --> stealth["Stealth addresses<br>Kohaku in Rust"]
   core --> factory["WalletURLLoaderFactory<br>every request"]
   shield --> factory
   factory -- Tor on --> tor["Tor<br>one circuit for each account"]
@@ -266,8 +285,9 @@ flowchart LR
   tor --> servers
 ```
 
-- **Size:** about 585 files, 343 of them new. 7,500 lines of C++, 15,000 of
-  TypeScript, 2,600 of Rust, 116 of Solidity, and 20,900 lines of tests.
+- **The full change** touches 606 files, including 360 new ones. It adds about
+  7,800 lines of C++, 15,200 of TypeScript, 2,900 of Rust and 116 of Solidity,
+  plus about 22,000 lines of tests, fixtures and mocks.
 - **Switches:** Earn, Stocks, swaps without ETH and the private balance have
   their own entries in `brave://flags`. When one is off, nothing of it is shown
   and no server is asked.
@@ -278,10 +298,14 @@ flowchart LR
   saw, the list of private deposits with the contract, proof files with their
   hashes.
 - **Texts** are in Brave's string files, so they can be translated.
-- **Tests** passed across the wallet, with 2,436 C++ tests and 1,689 UI tests.
+- **Tests** for the first 13 features included 2,436 C++ tests and 1,689 UI tests.
   All 30 [Private USDC](extras/private-usdc) tests passed, including the two
   that need local proving files. Separate suites cover the swap contract and
   the private Zcash lookup. The live Zcash test needs a public server.
+- **Stealth receive** has separate Rust, keyring and UI tests. On a local
+  Ethereum chain, the sender paid two different addresses for one ID. The
+  receiver recovered both keys and signed a transfer from each account.
+  The browser tests below predate this feature.
 - **Mutation testing** covered the first 11 features. I broke that code in
   about 1,400 small ways, one at a time, and ran the tests after each change.
   The tests caught almost nine out of ten changes. I reviewed the rest one by one.
@@ -319,6 +343,8 @@ with the branch `wallet-showcase` of this fork, then open `brave://wallet`.
 
 - The private balance needs
   [one more step](extras/private-usdc#build-and-use-it).
+- [Build the Kohaku library](extras/stealth#build-and-use-it) to enable stealth
+  receive in a desktop test profile.
 - Prices and swap quotes come from Brave's servers. They want a key that only
   Brave's own builds have, so your build shows none.
 - The same is true for Zcash. Start the browser with
@@ -328,6 +354,9 @@ with the branch `wallet-showcase` of this fork, then open `brave://wallet`.
 
 - Swaps without ETH need a relayer in Gate3, and the contract needs an audit.
 - The private balance should wait until Privacy Pools moves away from BN254.
+- Stealth receive uses a draft scheme. The companion prepares unsigned
+  transactions and the receiver scans on demand. This integration needs review
+  before it handles real funds.
 - Stocks need a location check.
 - It's built and tested on macOS. The iOS files are only checked for types.
 

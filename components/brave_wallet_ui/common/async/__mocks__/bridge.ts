@@ -526,6 +526,25 @@ export class MockedWalletApiProxy {
   keyringService: Partial<
     InstanceType<typeof BraveWallet.KeyringServiceInterface>
   > = {
+    // Same QR size as a real ID, with an invalid public key.
+    getStealthMetaAddress: async () => ({
+      metaAddress: 'st:eth:0x' + '00'.repeat(1250),
+    }),
+    scanStealthPayments: async (throughBlock: number) => {
+      const toBlock = throughBlock || 23000000
+      return {
+        scan: {
+          fromBlock: Math.max(
+            BraveWallet.STEALTH_ANNOUNCER_BLOCK,
+            toBlock - 4999,
+          ),
+          toBlock,
+          addresses: throughBlock
+            ? []
+            : [mockEthAccount.address, mockAccount.address],
+        },
+      }
+    },
     getAllAccounts: async (): Promise<{
       allAccounts: BraveWallet.AllAccountsInfo
     }> => {

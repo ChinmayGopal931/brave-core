@@ -120,6 +120,17 @@ std::vector<uint8_t> EthereumKeyring::DerivePrivacyPoolsKey(
   return key ? key->GetPrivateKeyBytes() : std::vector<uint8_t>();
 }
 
+std::vector<uint8_t> EthereumKeyring::DeriveStealthKey() const {
+  if (!accounts_root_) {
+    return {};
+  }
+  // Wallet-specific path m/44'/60'/0'/0/5564'/3'. Hardened children keep
+  // this seed separate from every ordinary Ethereum account.
+  auto key = accounts_root_->DeriveChildFromPath(
+      {DerivationIndex::Hardened(5564), DerivationIndex::Hardened(3)});
+  return key ? key->GetPrivateKeyBytes() : std::vector<uint8_t>();
+}
+
 std::optional<std::vector<uint8_t>> EthereumKeyring::SignMessage(
     const std::string& address,
     base::span<const uint8_t> message,

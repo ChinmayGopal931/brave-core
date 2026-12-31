@@ -41,6 +41,8 @@ class EthereumKeyring : public Secp256k1HDKeyring {
   static std::vector<uint8_t> DerivePrivacyPoolsKey(
       base::span<const uint8_t> seed);
 
+  std::vector<uint8_t> DeriveStealthKey() const;
+
   std::optional<std::vector<uint8_t>> SignMessage(
       const std::string& address,
       base::span<const uint8_t> message,

@@ -22,7 +22,7 @@ export const qrCodeEndpoints = ({ query }: WalletApiEndpointBuilderParams) => {
         } catch (error) {
           return handleEndpointError(
             endpoint,
-            `Failed to generate QR Code for: ${dataArg}`,
+            'Failed to generate QR code',
             error,
           )
         }

@@ -69,6 +69,15 @@ export const QRCodeImage = styled.img`
   }
 `
 
+// Two pixels per module, including the quiet zone. Stay black on white
+// even in dark mode.
+export const StealthQRCode = styled.img`
+  width: 346px;
+  max-width: 100%;
+  aspect-ratio: 1;
+  background: ${leo.color.white};
+`
+
 export const ScrollContainer = styled.div`
   width: 100%;
   display: flex;

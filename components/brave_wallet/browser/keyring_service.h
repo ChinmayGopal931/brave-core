@@ -57,6 +57,8 @@ class PolkadotImportKeyring;
 class PolkadotKeyring;
 class SolanaKeyring;
 class SolanaProviderImplUnitTest;
+struct StealthAccount;
+class StealthWallet;
 class ZCashKeyring;
 struct KeyringSeed;
 
@@ -118,6 +120,9 @@ class KeyringService : public mojom::KeyringService {
   bool UnlockSync(const std::string& password);
   void Lock() override;
   void IsLocked(IsLockedCallback callback) override;
+  void GetStealthMetaAddress(GetStealthMetaAddressCallback callback) override;
+  void ScanStealthPayments(uint32_t through_block,
+                           ScanStealthPaymentsCallback callback) override;
   void AddAccount(mojom::CoinType coin,
                   mojom::KeyringId keyring_id,
                   const std::string& account_name,
@@ -458,7 +463,9 @@ class KeyringService : public mojom::KeyringService {
   mojom::AccountInfoPtr ImportAccountForKeyring(
       mojom::KeyringId keyring_id,
       const std::string& account_name,
-      base::span<const uint8_t> private_key);
+      base::span<const uint8_t> private_key,
+      bool select_account = true);
+  bool SaveStealthAccount(const StealthAccount& account);
 
   std::vector<mojom::AccountInfoPtr> GetAccountInfosForKeyring(
       mojom::KeyringId keyring_id) const;
@@ -570,6 +577,7 @@ class KeyringService : public mojom::KeyringService {
   base::RepeatingClosure wallet_reset_cb_;
   mojo::RemoteSet<mojom::KeyringServiceObserver> observers_;
   mojo::ReceiverSet<mojom::KeyringService> receivers_;
+  std::unique_ptr<StealthWallet> stealth_wallet_;
 
   base::WeakPtrFactory<KeyringService> weak_ptr_factory_{this};
 };

@@ -426,6 +426,14 @@ class MockKeyringService: BraveWalletKeyringService {
     completion(false)
   }
 
+  func stealthMetaAddress() async -> String? {
+    nil
+  }
+
+  func scanStealthPayments(throughBlock: UInt32) async -> BraveWallet.StealthScan? {
+    nil
+  }
+
   func setAccountName(
     accountId: BraveWallet.AccountId,
     name: String,

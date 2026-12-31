@@ -14,6 +14,7 @@
 #include "base/command_line.h"
 #include "base/dcheck_is_on.h"
 #include "base/feature_list.h"
+#include "base/files/file_path.h"
 #include "base/metrics/field_trial_params.h"
 #include "base/notreached.h"
 #include "base/strings/string_number_conversions.h"
@@ -130,6 +131,16 @@ bool IsPrivateBalanceEnabled() {
              features::kBraveWalletPrivateBalanceFeature) &&
          base::CommandLine::ForCurrentProcess()->HasSwitch(
              switches::kShieldLibraryDir);
+#else
+  return false;
+#endif
+}
+
+bool IsStealthReceiveEnabled() {
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_WIN)
+  return base::CommandLine::ForCurrentProcess()
+      ->GetSwitchValuePath(switches::kStealthLibraryDir)
+      .IsAbsolute();
 #else
   return false;
 #endif

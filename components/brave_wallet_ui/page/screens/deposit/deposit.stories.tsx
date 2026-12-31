@@ -7,6 +7,7 @@ import * as React from 'react'
 
 import WalletPageStory from '../../../stories/wrappers/wallet-page-story-wrapper'
 import { Deposit } from './deposit'
+import { StealthReceive } from './components/stealth_receive/stealth_receive'
 
 export const _Deposit = {
   render: () => {
@@ -17,6 +18,15 @@ export const _Deposit = {
     )
   },
   name: 'Deposit Funds Screen',
+}
+
+export const _StealthReceive = {
+  render: () => (
+    <WalletPageStory>
+      <StealthReceive walletKey='demo' />
+    </WalletPageStory>
+  ),
+  name: 'Receive with a stealth ID',
 }
 
 export default {

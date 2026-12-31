@@ -187,6 +187,8 @@ export const {
   useEnableEnsOffchainLookupMutation,
   useFreezeRewardsCardMutation,
   useGenerateReceiveAddressMutation,
+  useGetStealthMetaAddressQuery,
+  useScanStealthPaymentsMutation,
   useGenerateSwapQuoteMutation,
   useGenerateSwapTransactionMutation,
   useGetAccountDelegationsQuery,

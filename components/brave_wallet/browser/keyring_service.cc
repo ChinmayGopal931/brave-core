@@ -54,6 +54,8 @@
 #include "brave/components/brave_wallet/browser/polkadot/polkadot_utils.h"
 #include "brave/components/brave_wallet/browser/pref_names.h"
 #include "brave/components/brave_wallet/browser/solana_keyring.h"
+#include "brave/components/brave_wallet/browser/stealth_wallet.h"
+#include "brave/components/brave_wallet/browser/stealth_wallet_library.h"
 #include "brave/components/brave_wallet/browser/wallet_data_files_installer.h"
 #include "brave/components/brave_wallet/browser/zcash/zcash_keyring.h"
 #include "brave/components/brave_wallet/common/bitcoin_utils.h"
@@ -67,6 +69,7 @@
 #include "brave/components/brave_wallet/common/fil_address.h"
 #include "brave/components/brave_wallet/common/hex_utils.h"
 #include "brave/components/brave_wallet/common/solana_utils.h"
+#include "brave/components/brave_wallet/common/switches.h"
 #include "components/grit/brave_components_strings.h"
 #include "components/prefs/pref_change_registrar.h"
 #include "components/prefs/pref_service.h"
@@ -1395,6 +1398,7 @@ void KeyringService::CreateKeyrings(const KeyringSeed& keyring_seed) {
 }
 
 void KeyringService::ClearKeyrings() {
+  stealth_wallet_.reset();
   ethereum_keyring_.reset();
 
   solana_keyring_.reset();
@@ -1887,6 +1891,57 @@ mojom::RecoverWalletResult KeyringService::RecoverWalletSync(
   return ReEncryptWallet(mnemonic, new_password, is_legacy_eth_seed_format)
              ? mojom::RecoverWalletResult::kSuccess
              : mojom::RecoverWalletResult::kInternalError;
+}
+
+void KeyringService::GetStealthMetaAddress(
+    GetStealthMetaAddressCallback callback) {
+  if (!IsStealthReceiveEnabled() || !ethereum_keyring_ || !encryptor_ ||
+      !json_rpc_service_) {
+    std::move(callback).Run(std::nullopt);
+    return;
+  }
+  if (!stealth_wallet_) {
+    stealth_wallet_ = std::make_unique<StealthWallet>(
+        *json_rpc_service_,
+        base::CommandLine::ForCurrentProcess()->GetSwitchValuePath(
+            switches::kStealthLibraryDir),
+        ethereum_keyring_->DeriveStealthKey(),
+        base::BindRepeating(
+            [](base::WeakPtr<KeyringService> service,
+               const StealthAccount& account) {
+              return service && service->SaveStealthAccount(account);
+            },
+            weak_ptr_factory_.GetWeakPtr()));
+  }
+  stealth_wallet_->GetMetaAddress(std::move(callback));
+}
+
+void KeyringService::ScanStealthPayments(uint32_t through_block,
+                                         ScanStealthPaymentsCallback callback) {
+  if (!IsStealthReceiveEnabled() || !stealth_wallet_) {
+    std::move(callback).Run(nullptr);
+    return;
+  }
+  stealth_wallet_->Scan(through_block, std::move(callback));
+}
+
+bool KeyringService::SaveStealthAccount(const StealthAccount& account) {
+  if (!encryptor_ || !ethereum_keyring_) {
+    return false;
+  }
+  for (const auto& existing : GetAllAccountInfos()) {
+    if (IsEthereumAccount(existing->account_id) &&
+        base::EqualsCaseInsensitiveASCII(existing->address, account.address)) {
+      return existing->account_id->kind != mojom::AccountKind::kHardware;
+    }
+  }
+  // Rescanning must never select a new account for a connected website.
+  auto name = l10n_util::GetStringFUTF8(
+      IDS_BRAVE_WALLET_STEALTH_ACCOUNT,
+      base::ASCIIToUTF16(account.address.substr(account.address.size() - 6)));
+  auto added = ImportAccountForKeyring(mojom::KeyringId::kDefault, name,
+                                       account.key, /*select_account=*/false);
+  return added && added->address == account.address;
 }
 
 void KeyringService::AddAccount(mojom::CoinType coin,
@@ -2448,7 +2503,8 @@ std::optional<std::string> KeyringService::AddHDAccountForKeyringInternal(
 mojom::AccountInfoPtr KeyringService::ImportAccountForKeyring(
     mojom::KeyringId keyring_id,
     const std::string& account_name,
-    base::span<const uint8_t> private_key) {
+    base::span<const uint8_t> private_key,
+    bool select_account) {
   std::optional<std::string> address;
   if (auto* ethereum_keyring = GetKeyring<EthereumKeyring>(keyring_id)) {
     address = ethereum_keyring->ImportAccount(private_key);
@@ -2473,8 +2529,9 @@ mojom::AccountInfoPtr KeyringService::ImportAccountForKeyring(
   NotifyAccountsChanged();
 
   // TODO(apaymyshev): ui should select account after importing.
-  SetSelectedAccountInternal(*account_info);
-
+  if (select_account) {
+    SetSelectedAccountInternal(*account_info);
+  }
   NotifyAccountsAdded(*account_info);
   return account_info;
 }
