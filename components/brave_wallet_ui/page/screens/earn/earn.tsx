@@ -19,14 +19,16 @@ export const Earn = () => {
   const { search } = useLocation()
 
   // computed
-  const optionId = new URLSearchParams(search).get('option')
+  const params = new URLSearchParams(search)
+  const optionId = params.get('option')
   const option = EARN_OPTIONS.find(({ id }) => id === optionId)
 
   // render
   return option ? (
     <EarnDetails
-      key={option.id}
+      key={search}
       option={option}
+      accountKey={params.get('account') ?? undefined}
     />
   ) : (
     <EarnOverview />

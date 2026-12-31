@@ -55,6 +55,7 @@ const { WalletTorStatus } = BraveWallet
 
 const renderTab = async ({
   hasAccount = true,
+  hasBalance = true,
   available = '0',
   torStatus = WalletTorStatus.kConnected,
 } = {}) => {
@@ -67,16 +68,18 @@ const renderTab = async ({
   }
   jest.mocked(useWalletTorStatus).mockReturnValue(torStatus)
   jest.mocked(useEarnBalances).mockReturnValue({
-    balances: [mockAccount, mockEthAccount].map(({ accountId }) => ({
-      optionId: 'usdc',
-      accountId,
-      // Only the first account is public.
-      available: accountId === mockAccount.accountId ? '7000000' : available,
-      deposited: '0',
-      shares: '0',
-      stakes: [],
-    })),
-    isIncomplete: false,
+    balances: (hasBalance ? [mockAccount, mockEthAccount] : [mockAccount]).map(
+      ({ accountId }) => ({
+        optionId: 'usdc',
+        accountId,
+        // Only the first account is public.
+        available: accountId === mockAccount.accountId ? '7000000' : available,
+        deposited: '0',
+        shares: '0',
+        stakes: [],
+      }),
+    ),
+    isIncomplete: !hasBalance,
     isLoading: false,
     refetch: jest.fn(),
   })
@@ -140,6 +143,14 @@ describe('PrivateEarn', () => {
       '25000000',
     )
     expect(container.querySelector('leo-alert')).toBeNull()
+  })
+
+  it('never presents a missing private balance as zero or the public balance', async () => {
+    const { container } = await renderTab({ hasBalance: false })
+    expect(container).toHaveTextContent(S.BRAVE_WALLET_EARN_BALANCES_INCOMPLETE)
+    expect(container).not.toHaveTextContent(S.BRAVE_WALLET_PRIVATE_EARN_READY)
+    expect(container).not.toHaveTextContent(S.BRAVE_WALLET_PRIVATE_EARN_EARNING)
+    expect(container).not.toHaveTextContent(S.BRAVE_WALLET_PRIVATE_EARN_OPEN)
   })
 
   it('opens the Earn page with the new account', async () => {

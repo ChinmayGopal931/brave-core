@@ -109,7 +109,13 @@ const DepositSummary = (props: {
 }
 
 /** Lets the user put coins into one place, and take them out again. */
-export const EarnDetails = ({ option }: { option: EarnOption }) => {
+export const EarnDetails = ({
+  option,
+  accountKey,
+}: {
+  option: EarnOption
+  accountKey?: string
+}) => {
   // routing
   const history = useHistory()
 
@@ -121,7 +127,7 @@ export const EarnDetails = ({ option }: { option: EarnOption }) => {
   const { isLoading: isRateLoading, rate } = useEarnRate(option)
   const validatorChoice = useValidatorChoice(rate?.staking?.validators)
   const {
-    balances: allBalances,
+    balances: walletBalances,
     isIncomplete,
     isLoading: areBalancesLoading,
     refetch,
@@ -135,6 +141,14 @@ export const EarnDetails = ({ option }: { option: EarnOption }) => {
 
   // computed
   const { name, url } = EARN_PLACES[option.placeId]
+  // Private Earn is scoped to one account, including when only other
+  // accounts have deposits or the node returned a partial result.
+  const allBalances =
+    accountKey === undefined
+      ? walletBalances
+      : walletBalances.filter(
+          ({ accountId }) => accountId.uniqueKey === accountKey,
+        )
   const balances = allBalances
     .filter(({ optionId }) => optionId === option.id)
     .sort((a, b) => new Amount(b.available).minus(a.available).toNumber())
@@ -205,7 +219,10 @@ export const EarnDetails = ({ option }: { option: EarnOption }) => {
         {isPending && <PendingNote />}
       </BalanceCard>
 
-      {isIncomplete && (
+      {(isIncomplete
+        || (accountKey !== undefined
+          && !areBalancesLoading
+          && !balances.length)) && (
         <Section>
           <Alert type='warning'>
             {getLocale(S.BRAVE_WALLET_EARN_BALANCES_INCOMPLETE)}

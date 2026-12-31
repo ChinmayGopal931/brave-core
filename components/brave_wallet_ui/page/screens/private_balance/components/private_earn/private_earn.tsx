@@ -7,6 +7,7 @@ import * as React from 'react'
 import { useHistory } from 'react-router'
 import Alert from '@brave/nala/react/alert'
 import Button from '@brave/nala/react/button'
+import ProgressRing from '@brave/nala/react/progressRing'
 
 // types
 import { BraveWallet } from '$wallet/constants/types'
@@ -69,10 +70,7 @@ interface Props {
   onSent: () => void
 }
 
-/**
- * Earns with an account that only ever gets money from the private balance, so
- * the blockchain doesn't connect it to the other accounts.
- */
+/** Funds a separate Earn account from the private balance. */
 export const PrivateEarn = ({ balance, onSent }: Props) => {
   // routing
   const history = useHistory()
@@ -85,30 +83,33 @@ export const PrivateEarn = ({ balance, onSent }: Props) => {
   const [isExpectingPayment, setIsExpectingPayment] = React.useState(false)
 
   // queries
-  const { accounts } = useAccountsQuery()
+  const { accounts, hasData: hasAccounts } = useAccountsQuery()
   const [addAccount, { isError, isLoading }] = useAddAccountMutation()
 
   // hooks
   const torStatus = useWalletTorStatus()
-  const { balances, refetch } = useEarnBalances()
+  const { balances, isLoading: areBalancesLoading, refetch } = useEarnBalances()
 
   // computed
   const option = getEarnOption('usdc')
-  // Bitcoin and Zcash accounts have an empty address.
-  const account = address
-    ? accounts.find((account) => account.address === address)
-    : undefined
+  const account = accounts.find(
+    (account) =>
+      account.accountId.coin === BraveWallet.CoinType.ETH
+      && account.address === address,
+  )
   const earnBalance = balances.find(
     ({ accountId, optionId }) =>
       optionId === option.id
       && accountId.uniqueKey === account?.accountId.uniqueKey,
   )
-  const available = earnBalance?.available ?? '0'
-  const deposited = earnBalance?.deposited ?? '0'
-  const isFunded = available !== '0' || deposited !== '0'
+  const available = earnBalance?.available
 
   // effects
-  React.useEffect(() => setIsExpectingPayment(false), [available])
+  React.useEffect(() => {
+    if (available !== undefined) {
+      setIsExpectingPayment(false)
+    }
+  }, [available])
 
   // The wallet doesn't send the payment itself, so nothing tells it the end.
   React.useEffect(() => {
@@ -132,6 +133,64 @@ export const PrivateEarn = ({ balance, onSent }: Props) => {
   }
 
   // render
+  const renderAccount = () => {
+    if (!hasAccounts || (account && areBalancesLoading)) {
+      return <ProgressRing />
+    }
+    if (!account) {
+      return (
+        <>
+          {isError && (
+            <Alert type='error'>
+              {getLocale(S.BRAVE_WALLET_PRIVATE_EARN_ACCOUNT_ERROR)}
+            </Alert>
+          )}
+          <Button
+            isLoading={isLoading}
+            isDisabled={isLoading}
+            onClick={onCreateAccount}
+          >
+            {getLocale(S.BRAVE_WALLET_PRIVATE_EARN_CREATE_ACCOUNT)}
+          </Button>
+        </>
+      )
+    }
+    if (!earnBalance) {
+      return (
+        <Alert type='warning'>
+          {getLocale(S.BRAVE_WALLET_EARN_BALANCES_INCOMPLETE)}
+        </Alert>
+      )
+    }
+    const isFunded =
+      earnBalance.available !== '0' || earnBalance.deposited !== '0'
+    return (
+      <>
+        <Summary>
+          <SummaryRow
+            label={getLocale(S.BRAVE_WALLET_PRIVATE_EARN_READY)}
+            value={formatCoins(earnBalance.available, option)}
+          />
+          <SummaryRow
+            label={getLocale(S.BRAVE_WALLET_PRIVATE_EARN_EARNING)}
+            value={formatCoins(earnBalance.deposited, option)}
+          />
+        </Summary>
+        {isFunded && (
+          <Button
+            onClick={() =>
+              history.push(
+                makeEarnRoute(option.id, account.accountId.uniqueKey),
+              )
+            }
+          >
+            {getLocale(S.BRAVE_WALLET_PRIVATE_EARN_OPEN)}
+          </Button>
+        )}
+      </>
+    )
+  }
+
   return (
     <>
       <Form>
@@ -141,46 +200,7 @@ export const PrivateEarn = ({ balance, onSent }: Props) => {
               {getLocale(S.BRAVE_WALLET_PRIVATE_EARN_NO_TOR_WARNING)}
             </Alert>
           )}
-        {account ? (
-          <>
-            <Summary>
-              <SummaryRow
-                label={getLocale(S.BRAVE_WALLET_PRIVATE_EARN_READY)}
-                value={formatCoins(available, option)}
-              />
-              <SummaryRow
-                label={getLocale(S.BRAVE_WALLET_PRIVATE_EARN_EARNING)}
-                value={formatCoins(deposited, option)}
-              />
-            </Summary>
-            {isFunded && (
-              <Button
-                onClick={() =>
-                  history.push(
-                    makeEarnRoute(option.id, account.accountId.uniqueKey),
-                  )
-                }
-              >
-                {getLocale(S.BRAVE_WALLET_PRIVATE_EARN_OPEN)}
-              </Button>
-            )}
-          </>
-        ) : (
-          <>
-            {isError && (
-              <Alert type='error'>
-                {getLocale(S.BRAVE_WALLET_PRIVATE_EARN_ACCOUNT_ERROR)}
-              </Alert>
-            )}
-            <Button
-              isLoading={isLoading}
-              isDisabled={isLoading}
-              onClick={onCreateAccount}
-            >
-              {getLocale(S.BRAVE_WALLET_PRIVATE_EARN_CREATE_ACCOUNT)}
-            </Button>
-          </>
-        )}
+        {renderAccount()}
         <FactList
           facts={FACTS.map(({ description, icon, title }) => ({
             icon,

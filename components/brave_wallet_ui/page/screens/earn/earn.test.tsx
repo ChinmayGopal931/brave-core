@@ -72,6 +72,7 @@ const add = jest.fn()
 
 const renderEarn = async (props: {
   optionId?: EarnOptionId
+  accountKey?: string
   balances?: EarnBalance[]
   /** What the deposits earned, by the unique key of the account. */
   earned?: Record<string, string>
@@ -123,7 +124,11 @@ const renderEarn = async (props: {
     },
   )
   const makePage = () => (
-    <MemoryRouter initialEntries={[optionId ? makeEarnRoute(optionId) : '/']}>
+    <MemoryRouter
+      initialEntries={[
+        optionId ? makeEarnRoute(optionId, props.accountKey) : '/',
+      ]}
+    >
       <Earn />
     </MemoryRouter>
   )
@@ -404,6 +409,54 @@ describe('Earn', () => {
     )
     // The page would show the deposit of USDT in its own coin.
     expect(container).not.toHaveTextContent('9 USDC')
+  })
+
+  it('never offers another deposit when opened from Private Earn', async () => {
+    const { container } = await renderEarn({
+      optionId: 'usdc',
+      accountKey: mockEthAccount.accountId.uniqueKey,
+      balances: [
+        createMockEarnBalance('usdc', { deposited: '7000000' }),
+        createMockEarnBalance('usdc', {
+          accountId: mockEthAccount.accountId,
+          available: '5000000',
+        }),
+      ],
+      rates: { usdc: { isOpen: true } },
+    })
+    expect(container).not.toHaveTextContent(S.BRAVE_WALLET_EARN_TAKE_OUT)
+    expect(container).not.toHaveTextContent(mockAccount.name)
+    expect(container).toHaveTextContent(mockEthAccount.name)
+  })
+
+  it('keeps the requested account when its first balance is missing', async () => {
+    const balances = [createMockEarnBalance('usdc', { deposited: '7000000' })]
+    const { container, rerender } = await renderEarn({
+      optionId: 'usdc',
+      accountKey: mockEthAccount.accountId.uniqueKey,
+      balances,
+      rates: { usdc: { isOpen: true } },
+    })
+    expect(container).toHaveTextContent(S.BRAVE_WALLET_EARN_BALANCES_INCOMPLETE)
+    expect(container.querySelector('leo-option')).toBeNull()
+    expect(container).not.toHaveTextContent(S.BRAVE_WALLET_EARN_TAKE_OUT)
+
+    balances.push(
+      createMockEarnBalance('usdc', {
+        accountId: mockEthAccount.accountId,
+        deposited: '5000000',
+      }),
+    )
+    await rerender()
+    await clickText(S.BRAVE_WALLET_EARN_TAKE_OUT)
+    await typeText(S.BRAVE_WALLET_SWAP_FROM, '1')
+    await clickButton(`${S.BRAVE_WALLET_EARN_TAKE_OUT_AMOUNT} 1 USDC`)
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'withdraw',
+        accountId: mockEthAccount.accountId,
+      }),
+    )
   })
 
   it('offers the account with most of the coin first', async () => {
