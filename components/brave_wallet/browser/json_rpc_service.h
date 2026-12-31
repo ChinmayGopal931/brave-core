@@ -517,6 +517,12 @@ class JsonRpcService : public mojom::JsonRpcService {
                                 const std::string& mint_address,
                                 GetSPLTokenProgramByMintCallback callback);
 
+  void ReadFromNetwork(const std::string& chain_id,
+                       mojom::CoinType coin,
+                       const std::string& method,
+                       const std::string& params,
+                       ReadFromNetworkCallback callback) override;
+
   void GetSolanaTokenDelegates(
       const std::string& pubkey,
       const std::string& chain_id,

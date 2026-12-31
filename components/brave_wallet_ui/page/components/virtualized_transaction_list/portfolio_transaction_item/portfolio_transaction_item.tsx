@@ -30,6 +30,8 @@ import {
   isBridgeTransaction,
   isRevokeTransaction,
 } from '$wallet/utils/tx-utils'
+import { getEarnAction } from '$wallet/utils/earn_transaction_utils'
+import { isStaking } from '$wallet/utils/earn_utils'
 import { getShieldDeposit } from '$wallet/utils/shield_utils'
 import {
   accountInfoEntityAdaptorInitialState, //
@@ -132,12 +134,27 @@ const AssetIconWithPlaceholder = withPlaceholderIcon(
 const SwapIconWithPlaceholder = withPlaceholderIcon(SwapIcon, ICON_SWAP_CONFIG)
 const NftIconWithPlaceholder = withPlaceholderIcon(NftIcon, ICON_ASSET_CONFIG)
 
-/** Labels transactions of the approvals and private balance pages. */
+/** Labels transactions of the approvals, earn and private balance pages. */
 const getActionLocale = (transaction: Props['transaction']) => {
   if (isRevokeTransaction(transaction)) {
     return S.BRAVE_WALLET_TRANSACTION_TYPE_NAME_REVOKE_ACCESS
   }
-  return getShieldDeposit(transaction) ? S.BRAVE_WALLET_SHIELDED : undefined
+  if (getShieldDeposit(transaction)) {
+    return S.BRAVE_WALLET_SHIELDED
+  }
+  const earnAction = getEarnAction(transaction)
+  switch (earnAction?.type) {
+    case 'deposit':
+      return isStaking(earnAction.option)
+        ? S.BRAVE_WALLET_EARN_STAKED
+        : S.BRAVE_WALLET_EARN_SAVED
+    case 'stop':
+      return S.BRAVE_WALLET_EARN_STOPPED_STAKING
+    case 'withdraw':
+      return S.BRAVE_WALLET_EARN_TOOK_OUT
+    default:
+      return undefined
+  }
 }
 
 export const PortfolioTransactionItem = React.forwardRef<HTMLDivElement, Props>(
@@ -286,11 +303,14 @@ export const PortfolioTransactionItem = React.forwardRef<HTMLDivElement, Props>(
     const isRevoke = isRevokeTransaction(transaction)
     const isDelegationRemoval =
       transaction.txType === BraveWallet.TransactionType.EthRemoveDelegation
+    const earnAction = getEarnAction(transaction)
+    const isWithdrawal = earnAction?.type === 'withdraw'
     const sendToken =
       transaction.txType === BraveWallet.TransactionType.ETHSend
       || transaction.fromAccountId.coin === BraveWallet.CoinType.FIL
       || transaction.fromAccountId.coin === BraveWallet.CoinType.BTC
       || transaction.txType === BraveWallet.TransactionType.SolanaSystemTransfer
+      || transaction.txType === BraveWallet.TransactionType.SolanaStake
         ? networkAsset
         : txToken
 
@@ -332,7 +352,9 @@ export const PortfolioTransactionItem = React.forwardRef<HTMLDivElement, Props>(
       transaction.txType === BraveWallet.TransactionType.ERC20Approve
       || isSwapOrBridge
         ? S.BRAVE_WALLET_ON
-        : S.BRAVE_WALLET_FROM
+        : isWithdrawal
+          ? S.BRAVE_WALLET_SWAP_TO
+          : S.BRAVE_WALLET_FROM
 
     const intentAddress =
       transaction.txType === BraveWallet.TransactionType.ERC20Approve
@@ -357,7 +379,11 @@ export const PortfolioTransactionItem = React.forwardRef<HTMLDivElement, Props>(
           .formatAsAsset(6, destinationToken.symbol)
       : ''
     const isSolanaSwap = isSwap && isSolanaTx
-    const showAmounts = !txToken?.isNft && !isSolanaSwap && !isRevoke
+    const showAmounts =
+      !txToken?.isNft
+      && !isSolanaSwap
+      && !isRevoke
+      && !(earnAction && !earnAction.amount)
     const showTransactionStatus =
       !noneTxStatusDisplayTypes.includes(effectiveStatus)
     const nativeAssetWasSent = sendToken && isNativeAsset(sendToken)
@@ -626,7 +652,7 @@ export const PortfolioTransactionItem = React.forwardRef<HTMLDivElement, Props>(
                       {transaction.txType
                       === BraveWallet.TransactionType.ERC20Approve
                         ? formattedApprovalAmount
-                        : `-${formattedSendCurrencyTotal}`}
+                        : `${isWithdrawal ? '+' : '-'}${formattedSendCurrencyTotal}`}
                     </AssetValueText>
                     {isLoadingTxTokenSpotPrice
                     && isLoadingDefaultFiatCurrency ? (

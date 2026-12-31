@@ -420,7 +420,8 @@ void SolanaTransaction::set_tx_type(mojom::TransactionType tx_type) {
          (tx_type >= mojom::TransactionType::SolanaDappSignAndSendTransaction &&
           tx_type <= mojom::TransactionType::SolanaSwap) ||
          tx_type == mojom::TransactionType::SolanaCompressedNftTransfer ||
-         tx_type == mojom::TransactionType::SolanaRevokeTokenDelegate);
+         tx_type == mojom::TransactionType::SolanaRevokeTokenDelegate ||
+         tx_type == mojom::TransactionType::SolanaStake);
   tx_type_ = tx_type;
 }
 

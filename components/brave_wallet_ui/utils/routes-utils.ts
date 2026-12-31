@@ -16,7 +16,9 @@ import {
 } from '../constants/types'
 import { LOCAL_STORAGE_KEYS } from '../common/constants/local-storage-keys'
 import { SUPPORT_LINKS } from '../common/constants/support_links'
+import type { EarnOptionId } from '../options/earn_options'
 import {
+  isEarnEnabled,
   isPrivacyPageAvailable,
   isPrivateBalanceEnabled,
 } from './feature_utils'
@@ -150,6 +152,7 @@ export function isPersistableSessionRoute(
     /**
      * These pages only exist while their feature is available.
      */
+    || (isEarnEnabled() && routePath === WalletRoutes.Earn)
     || (isPrivateBalanceEnabled() && routePath === WalletRoutes.PrivateBalance)
     || (isPrivacyPageAvailable() && routePath === WalletRoutes.Privacy)
   )
@@ -372,6 +375,9 @@ export const makeSwapOrBridgeRoute = ({
 export const makeTransactionDetailsRoute = (transactionId: string) => {
   return WalletRoutes.PortfolioActivity + `#${transactionId}`
 }
+
+export const makeEarnRoute = (optionId: EarnOptionId) =>
+  `${WalletRoutes.Earn}?option=${optionId}`
 
 export const makePortfolioAssetRoute = (isNft: boolean, assetId: string) => {
   return (

@@ -21,4 +21,5 @@ export const SolanaTransactionTypes = [
   BraveWallet.TransactionType.SolanaSwap,
   BraveWallet.TransactionType.SolanaCompressedNftTransfer,
   BraveWallet.TransactionType.SolanaRevokeTokenDelegate,
+  BraveWallet.TransactionType.SolanaStake,
 ]

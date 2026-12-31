@@ -257,6 +257,19 @@ class TxService : public mojom::TxService,
       const std::string& spl_token_mint_address,
       const std::string& from_wallet_address,
       MakeTokenProgramRevokeTxDataCallback callback) override;
+  void MakeStakeTxData(const std::string& from_wallet_address,
+                       const std::string& vote_account_address,
+                       uint64_t lamports,
+                       MakeStakeTxDataCallback callback) override;
+  void MakeDeactivateStakeTxData(
+      const std::string& from_wallet_address,
+      const std::string& stake_account_address,
+      MakeDeactivateStakeTxDataCallback callback) override;
+  void MakeWithdrawStakeTxData(
+      const std::string& from_wallet_address,
+      const std::string& stake_account_address,
+      uint64_t lamports,
+      MakeWithdrawStakeTxDataCallback callback) override;
   void MakeBubbleGumProgramTransferTxData(
       const std::string& chain_id,
       const std::string& token_address,

@@ -10,6 +10,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace brave_wallet {
@@ -25,7 +26,43 @@ std::optional<SolanaInstruction> Transfer(const std::string& from_pubkey,
                                           const std::string& to_pubkey,
                                           uint64_t lamport);
 
+// `new_account_pubkey` must be derived from `from_pubkey`, `seed` and
+// `owner_program_id`.
+std::optional<SolanaInstruction> CreateAccountWithSeed(
+    const std::string& from_pubkey,
+    const std::string& new_account_pubkey,
+    std::string_view seed,
+    uint64_t lamports,
+    uint64_t space,
+    const std::string& owner_program_id);
+
 }  // namespace system_program
+
+// https://github.com/solana-program/stake/blob/main/interface/src/instruction.rs
+namespace stake_program {
+
+inline constexpr uint64_t kStakeAccountSize = 200;
+
+// Makes `owner_pubkey` the only one who can stop the stake and withdraw it.
+std::optional<SolanaInstruction> Initialize(
+    const std::string& stake_account_pubkey,
+    const std::string& owner_pubkey);
+
+std::optional<SolanaInstruction> DelegateStake(
+    const std::string& stake_account_pubkey,
+    const std::string& vote_account_pubkey,
+    const std::string& owner_pubkey);
+
+std::optional<SolanaInstruction> Deactivate(
+    const std::string& stake_account_pubkey,
+    const std::string& owner_pubkey);
+
+std::optional<SolanaInstruction> Withdraw(
+    const std::string& stake_account_pubkey,
+    const std::string& owner_pubkey,
+    uint64_t lamports);
+
+}  // namespace stake_program
 
 namespace spl_token_program {
 

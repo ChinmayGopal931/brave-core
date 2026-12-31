@@ -1293,6 +1293,7 @@ bool IsNonPayableTokenTransactionType(mojom::TransactionType tx_type) {
     case mojom::TransactionType::CardanoSendToken:
     case mojom::TransactionType::EthRemoveDelegation:
     case mojom::TransactionType::SolanaRevokeTokenDelegate:
+    case mojom::TransactionType::SolanaStake:
       return false;
   }
   NOTREACHED();

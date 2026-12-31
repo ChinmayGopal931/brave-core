@@ -75,6 +75,8 @@ class SolanaTxManager : public TxManager, public SolanaBlockTracker::Observer {
                               const std::string& error_message)>;
   using MakeTokenProgramRevokeTxDataCallback =
       mojom::SolanaTxManagerProxy::MakeTokenProgramRevokeTxDataCallback;
+  using MakeStakeTxDataCallback =
+      mojom::SolanaTxManagerProxy::MakeStakeTxDataCallback;
   using MakeBubbleGumProgramTransferTxDataCallback =
       mojom::SolanaTxManagerProxy::MakeBubbleGumProgramTransferTxDataCallback;
   using GetSolTransactionMessageToSignCallback =
@@ -112,6 +114,17 @@ class SolanaTxManager : public TxManager, public SolanaBlockTracker::Observer {
       const std::string& spl_token_mint_address,
       const std::string& from_wallet_address,
       MakeTokenProgramRevokeTxDataCallback callback);
+  void MakeStakeTxData(const std::string& from_wallet_address,
+                       const std::string& vote_account_address,
+                       uint64_t lamports,
+                       MakeStakeTxDataCallback callback);
+  void MakeDeactivateStakeTxData(const std::string& from_wallet_address,
+                                 const std::string& stake_account_address,
+                                 MakeStakeTxDataCallback callback);
+  void MakeWithdrawStakeTxData(const std::string& from_wallet_address,
+                               const std::string& stake_account_address,
+                               uint64_t lamports,
+                               MakeStakeTxDataCallback callback);
   void MakeBubbleGumProgramTransferTxData(
       const std::string& chain_id,
       const std::string& token_address,

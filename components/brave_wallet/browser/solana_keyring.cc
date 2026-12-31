@@ -11,12 +11,14 @@
 #include <optional>
 #include <utility>
 
+#include "base/containers/extend.h"
 #include "base/containers/span.h"
 #include "base/containers/span_rust.h"
 #include "brave/components/brave_wallet/browser/brave_wallet_utils.h"
 #include "brave/components/brave_wallet/common/brave_wallet_constants.h"
 #include "brave/components/brave_wallet/common/encoding_utils.h"
 #include "brave/components/brave_wallet/common/lib.rs.h"
+#include "brave/components/brave_wallet/common/solana_address.h"
 #include "crypto/hash.h"
 
 namespace brave_wallet {
@@ -274,6 +276,25 @@ std::optional<std::string> SolanaKeyring::GetAssociatedTokenAccount(
 
   return FindProgramDerivedAddress(seeds,
                                    mojom::kSolanaAssociatedTokenProgramId);
+}
+
+// https://docs.rs/solana-program/latest/solana_program/pubkey/struct.Pubkey.html#method.create_with_seed
+// static
+std::optional<std::string> SolanaKeyring::CreateAddressWithSeed(
+    const std::string& base_address,
+    std::string_view seed,
+    const std::string& owner_program_id) {
+  const auto base_bytes = SolanaAddress::FromBase58(base_address);
+  const auto owner_program_bytes = SolanaAddress::FromBase58(owner_program_id);
+  if (!base_bytes || !owner_program_bytes || seed.size() > kMaxSeedLen) {
+    return std::nullopt;
+  }
+
+  std::vector<uint8_t> buffer;
+  base::Extend(buffer, base_bytes->bytes());
+  base::Extend(buffer, base::as_byte_span(seed));
+  base::Extend(buffer, owner_program_bytes->bytes());
+  return Base58Encode(crypto::hash::Sha256(buffer));
 }
 
 std::unique_ptr<HDKeyEd25519> SolanaKeyring::DeriveAccount(

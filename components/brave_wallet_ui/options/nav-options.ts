@@ -5,6 +5,7 @@
 
 // Utils
 import {
+  isEarnEnabled,
   isPrivacyPageAvailable,
   isPrivateBalanceEnabled,
 } from '../utils/feature_utils'
@@ -142,6 +143,13 @@ const PrivacyNavOption: NavOption = {
   route: WalletRoutes.Privacy,
 }
 
+const EarnNavOption: NavOption = {
+  id: 'earn',
+  name: S.BRAVE_WALLET_TOP_NAV_EARN,
+  icon: 'hand-coins',
+  route: WalletRoutes.Earn,
+}
+
 export const PanelNavOptions: NavOption[] = [
   {
     id: 'portfolio',
@@ -216,6 +224,7 @@ export const ExploreNavOptions: NavOption[] = [
     icon: 'discover',
     route: WalletRoutes.Market,
   },
+  ...(isEarnEnabled() ? [EarnNavOption] : []),
 ]
 
 export const PortfolioAssetOptions: NavOption[] = [

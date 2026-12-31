@@ -3,7 +3,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this file,
 // you can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { unbiasedRandom } from './random-utils'
+import { pickRandom, unbiasedRandom } from './random-utils'
 
 describe('unbiasedRandom()', () => {
   test('generates a random number between 0 and 99', () => {
@@ -16,5 +16,17 @@ describe('unbiasedRandom()', () => {
     const float = unbiasedRandom(50, 60)
     expect(float).toBeGreaterThanOrEqual(50)
     expect(float).toBeLessThanOrEqual(60)
+  })
+})
+
+describe('pickRandom()', () => {
+  test('picks different items', () => {
+    const picked = pickRandom([1, 2, 3, 4, 5], 3)
+    expect(new Set(picked).size).toBe(3)
+  })
+
+  test('picks every item if there are not enough', () => {
+    expect(pickRandom([1, 2], 3).sort()).toEqual([1, 2])
+    expect(pickRandom([], 3)).toEqual([])
   })
 })

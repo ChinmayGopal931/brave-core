@@ -2,7 +2,11 @@
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this file,
 // you can obtain one at https://mozilla.org/MPL/2.0/.
-import { formatDateAsRelative, formatTimelineDate } from './datetime-utils'
+import {
+  formatDateAsRelative,
+  formatDuration,
+  formatTimelineDate,
+} from './datetime-utils'
 
 describe('Relative dates format correctly', () => {
   const now = new Date(2021, 2, 1)
@@ -40,6 +44,19 @@ describe('Relative dates format correctly', () => {
     const date = new Date(now)
     date.setTime(date.getTime() - 1000 * 60 * 60 * 24 * 60) // 90 Days
     expect(formatDateAsRelative(date, now)).toEqual('Dec 31, 2020')
+  })
+})
+
+describe('formatDuration', () => {
+  const HOUR = 60 * 60
+  it.each([
+    [20, '1 minute'],
+    [HOUR, '60 minutes'],
+    [2 * HOUR, '2 hours'],
+    [47 * HOUR, '47 hours'],
+    [20 * 24 * HOUR, '20 days'],
+  ])('writes %s seconds as %s', (seconds, text) => {
+    expect(formatDuration(seconds)).toBe(text)
   })
 })
 

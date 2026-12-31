@@ -19,8 +19,11 @@
 #include "base/check.h"
 #include "base/containers/extend.h"
 #include "base/containers/fixed_flat_map.h"
+#include "base/containers/fixed_flat_set.h"
 #include "base/containers/map_util.h"
 #include "base/functional/bind.h"
+#include "base/json/json_reader.h"
+#include "base/json/json_writer.h"
 #include "base/no_destructor.h"
 #include "base/notreached.h"
 #include "base/strings/string_number_conversions.h"
@@ -313,6 +316,20 @@ T* GetCustomEVMNetworkFromPrefsDict(const std::string& chain_id,
 
 // https://github.com/solana-labs/solana/blob/f7b2951c79cd07685ed62717e78ab1c200924924/rpc/src/rpc.rs#L1717
 constexpr char kAccountNotCreatedError[] = "could not find account";
+
+// Requests that the UI may send as they are. None of them changes anything.
+constexpr auto kReadOnlyMethods = base::MakeFixedFlatSet<std::string_view>({
+    "eth_blockNumber",
+    "eth_call",
+    "eth_getLogs",
+    "eth_getTransactionReceipt",
+    "getEpochInfo",
+    "getMinimumBalanceForRentExemption",
+    "getProgramAccounts",
+    "getRecentPerformanceSamples",
+    "getStakeMinimumDelegation",
+    "getVoteAccounts",
+});
 
 // A contract is new if it didn't exist this many days ago.
 constexpr uint32_t kContractAgeDays[] = {1, 30};
@@ -3378,6 +3395,41 @@ void JsonRpcService::OnGetSolanaTokenAccountsByOwner(
 
   std::move(callback).Run(
       {std::move(token_accounts), mojom::SolanaProviderError::kSuccess, ""});
+}
+
+void JsonRpcService::ReadFromNetwork(const std::string& chain_id,
+                                     mojom::CoinType coin,
+                                     const std::string& method,
+                                     const std::string& params,
+                                     ReadFromNetworkCallback callback) {
+  const auto network_url = GetNetworkURL(chain_id, coin);
+  auto params_list = base::JSONReader::ReadList(params, base::JSON_PARSE_RFC);
+  if (!network_url.is_valid() || !params_list ||
+      !kReadOnlyMethods.contains(method)) {
+    std::move(callback).Run(
+        "", l10n_util::GetStringUTF8(IDS_WALLET_INVALID_PARAMETERS));
+    return;
+  }
+
+  auto internal_callback = base::BindOnce(
+      [](ReadFromNetworkCallback callback,
+         APIRequestResult api_request_result) {
+        const auto& body = api_request_result.value_body();
+        const auto* result =
+            body.is_dict() ? body.GetDict().Find("result") : nullptr;
+        if (!result) {
+          mojom::ProviderError error;
+          std::string error_message;
+          ParseErrorResult<mojom::ProviderError>(body, &error, &error_message);
+          std::move(callback).Run("", error_message);
+          return;
+        }
+        std::move(callback).Run(base::WriteJson(*result).value_or(""), "");
+      },
+      std::move(callback));
+  RequestInternal(
+      GetJSON(GetJsonRpcDictionary(method, std::move(*params_list))), true,
+      network_url, std::move(internal_callback));
 }
 
 void JsonRpcService::GetSolanaTokenDelegates(

@@ -1,0 +1,179 @@
+// Copyright (c) 2026 The Brave Authors. All rights reserved.
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// utils
+import { encodeWords } from './abi_utils'
+import {
+  getGoodValidators,
+  parseAaveReserve,
+  parseLidoReport,
+  parseSkyRate,
+  SolanaVoteAccount,
+} from './earn_rate_utils'
+
+describe('earn_rate_utils', () => {
+  describe('parseAaveReserve', () => {
+    // USDC, with a limit of 4 billion.
+    const SETTINGS = BigInt(
+      '0x100000000000000000000007d00ee6b280008cda508303e8850628d21e780000',
+    )
+    const LIMIT_BITS = BigInt('0xfffffffff') << BigInt(116)
+    const LIMIT = 4_000_000_000_000_000
+    // What Aave has earned for itself.
+    const TREASURY = 9_936_383_591
+
+    const parse = (settings: bigint, supply: number) =>
+      parseAaveReserve(
+        encodeWords(
+          settings,
+          '0x3dfcd62fb6cb6e5e9c26e7c',
+          '0x1cab182f4bb950f495fba2',
+          ...Array(9).fill('0'),
+          '0x1edf36795',
+        ),
+        BigInt(supply),
+      )
+
+    it('reads the rate, and how much more can be deposited', () => {
+      expect(parse(SETTINGS, LIMIT - TREASURY - 5_000_000)).toEqual({
+        perYear: expect.closeTo(0.03527, 5),
+        isOpen: true,
+        room: '5000000',
+      })
+    })
+
+    it('takes no deposits if the limit is reached', () => {
+      expect(parse(SETTINGS, LIMIT - TREASURY - 1).isOpen).toBe(true)
+      expect(parse(SETTINGS, LIMIT - TREASURY).isOpen).toBe(false)
+      expect(parse(SETTINGS, LIMIT).isOpen).toBe(false)
+    })
+
+    it('knows coins without a limit', () => {
+      const { isOpen, room } = parse(SETTINGS & ~LIMIT_BITS, 2 * LIMIT)
+      expect(isOpen).toBe(true)
+      expect(room).toBeUndefined()
+    })
+
+    it.each([
+      ['inactive', 56],
+      ['frozen', 57],
+      ['paused', 60],
+    ])('takes no deposits of a coin that is %s', (_, bit) => {
+      expect(parse(SETTINGS ^ (BigInt(1) << BigInt(bit)), 0).isOpen).toBe(false)
+    })
+  })
+
+  describe('other rates', () => {
+    it('reads the rate of Lido', () => {
+      const report = encodeWords(
+        '0x15180',
+        '0x659376399387a8ff603d2',
+        '0x7f4e00713c36228baf15e',
+        '0x6590efbb311848a8bc046',
+        '0x7f4ce5b817ea3f59b9a25',
+        '0x2e9ed4ab4a2830cec',
+      )
+      expect(parseLidoReport(report)).toBeCloseTo(0.02335, 5)
+    })
+
+    it('reads the rate of Sky', () => {
+      expect(
+        parseSkyRate(encodeWords('0x33b2e3cb03a167c715dfc4f')),
+      ).toBeCloseTo(0.038, 5)
+    })
+  })
+
+  describe('getGoodValidators', () => {
+    const makeVoteAccount = (
+      votePubkey: string,
+      creditsPerEpoch: number,
+      other?: Partial<SolanaVoteAccount>,
+    ): SolanaVoteAccount => ({
+      votePubkey,
+      activatedStake: 100_000 * 1e9,
+      commission: 0,
+      epochCredits: [94, 95, 96, 97, 98, 99].map((epoch) => [
+        epoch,
+        (epoch - 93) * creditsPerEpoch,
+        (epoch - 94) * creditsPerEpoch,
+      ]),
+      ...other,
+    })
+    const AVERAGE = 14_650_000_000
+
+    it('leaves out validators that pay less, keep much or are too large', () => {
+      const validators = getGoodValidators(
+        [
+          makeVoteAccount('good', AVERAGE),
+          makeVoteAccount('better', 1.1 * AVERAGE),
+          makeVoteAccount('lazy', 0.5 * AVERAGE),
+          makeVoteAccount('offline', 0),
+          makeVoteAccount('greedy', 2 * AVERAGE, { commission: 10 }),
+          makeVoteAccount('large', 100 * AVERAGE, {
+            activatedStake: 10_000_000 * 1e9,
+          }),
+          makeVoteAccount('unused', AVERAGE, { activatedStake: 0 }),
+          makeVoteAccount('new', AVERAGE, {
+            epochCredits: [[99, 1.2 * AVERAGE, 0]],
+          }),
+          makeVoteAccount('offline since epoch 99', AVERAGE, {
+            epochCredits: [94, 95, 96, 97, 98, 99].map((epoch) => [
+              epoch,
+              epoch < 99 ? AVERAGE : 0,
+              0,
+            ]),
+          }),
+          makeVoteAccount('lazier', 0.4 * AVERAGE),
+          makeVoteAccount('laziest', 0.3 * AVERAGE),
+        ],
+        100,
+        337.7,
+      )
+      expect(validators.map(({ address }) => address)).toEqual([
+        'good',
+        'better',
+      ])
+    })
+
+    it('never promises more than the network pays on average', () => {
+      const validators = getGoodValidators(
+        [
+          ...Array.from({ length: 50 }, (_, i) =>
+            makeVoteAccount(`normal ${i}`, AVERAGE),
+          ),
+          // Earned 20 times as much as its stake usually would.
+          makeVoteAccount('lucky', AVERAGE / 5, {
+            activatedStake: 1_000 * 1e9,
+          }),
+        ],
+        100,
+        337.7,
+      )
+      expect(validators).toHaveLength(51)
+      expect(validators[0].rate).toBeCloseTo(0.0507, 4)
+      expect(validators[50].address).toBe('lucky')
+      expect(validators[50].rate).toBeCloseTo(0.051, 3)
+    })
+
+    it('takes what the validator keeps from the rate', () => {
+      const [validator] = getGoodValidators(
+        [makeVoteAccount('one', AVERAGE, { commission: 5 })],
+        100,
+        337.7,
+      )
+      expect(validator.rate).toBeCloseTo(0.0481, 4)
+    })
+
+    it('offers nobody if no validator is good enough', () => {
+      expect(
+        getGoodValidators(
+          [makeVoteAccount('greedy', AVERAGE, { commission: 10 })],
+          100,
+          337.7,
+        ),
+      ).toEqual([])
+    })
+  })
+})

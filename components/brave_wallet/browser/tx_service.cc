@@ -731,6 +731,32 @@ void TxService::MakeTokenProgramRevokeTxData(
       from_wallet_address, std::move(callback));
 }
 
+void TxService::MakeStakeTxData(const std::string& from_wallet_address,
+                                const std::string& vote_account_address,
+                                uint64_t lamports,
+                                MakeStakeTxDataCallback callback) {
+  GetSolanaTxManager()->MakeStakeTxData(
+      from_wallet_address, vote_account_address, lamports, std::move(callback));
+}
+
+void TxService::MakeDeactivateStakeTxData(
+    const std::string& from_wallet_address,
+    const std::string& stake_account_address,
+    MakeDeactivateStakeTxDataCallback callback) {
+  GetSolanaTxManager()->MakeDeactivateStakeTxData(
+      from_wallet_address, stake_account_address, std::move(callback));
+}
+
+void TxService::MakeWithdrawStakeTxData(
+    const std::string& from_wallet_address,
+    const std::string& stake_account_address,
+    uint64_t lamports,
+    MakeWithdrawStakeTxDataCallback callback) {
+  GetSolanaTxManager()->MakeWithdrawStakeTxData(from_wallet_address,
+                                                stake_account_address, lamports,
+                                                std::move(callback));
+}
+
 void TxService::MakeBubbleGumProgramTransferTxData(
     const std::string& chain_id,
     const std::string& token_address,

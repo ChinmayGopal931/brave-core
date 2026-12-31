@@ -4,6 +4,7 @@
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import * as React from 'react'
+import { useLocation } from 'react-router'
 
 // Types
 import { WalletRoutes } from '$wallet/constants/types'
@@ -29,10 +30,14 @@ export const ExploreWeb3Header = () => {
   const isPanel = useSafeUISelector(UISelectors.isPanel)
   const isMobile = useSafeUISelector(UISelectors.isMobile)
 
+  // routing
+  const { pathname } = useLocation()
+  const route = Object.values(WalletRoutes).find((other) => other === pathname)
+
   return isPanel || isMobile ? (
     <DefaultPanelHeader
       title={getLocale(S.BRAVE_WALLET_TOP_NAV_EXPLORE)}
-      expandRoute={WalletRoutes.Explore}
+      expandRoute={route}
     />
   ) : (
     <Row

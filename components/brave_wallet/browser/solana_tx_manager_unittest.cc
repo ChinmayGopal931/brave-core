@@ -5,6 +5,7 @@
 
 #include "brave/components/brave_wallet/browser/solana_tx_manager.h"
 
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <optional>
@@ -1440,6 +1441,87 @@ TEST_F(SolanaTxManagerUnitTest, MakeTokenProgramRevokeTxData) {
   EXPECT_FALSE(future.Get<mojom::SolanaTxDataPtr>());
   EXPECT_EQ(future.Get<mojom::SolanaProviderError>(),
             mojom::SolanaProviderError::kInternalError);
+}
+
+TEST_F(SolanaTxManagerUnitTest, MakeStakeTxData) {
+  const std::string owner = sol_account()->address;
+  const std::string vote_account =
+      "JDqrvDz8d8tFCADashbUKQDKfJZFobNy13ugN65t1wvV";
+  MakeTxDataFuture future;
+
+  solana_tx_manager()->MakeStakeTxData(owner, vote_account, 1002282880,
+                                       future.GetCallback());
+  auto tx_data = TakeTxData(future);
+  ASSERT_TRUE(tx_data);
+  EXPECT_EQ(tx_data->tx_type, mojom::TransactionType::SolanaStake);
+  EXPECT_EQ(tx_data->lamports, 1002282880u);
+  EXPECT_EQ(tx_data->fee_payer, owner);
+  // Only the owner has to sign.
+  EXPECT_EQ(tx_data->message_header->num_required_signatures, 1);
+
+  const std::string stake_account = tx_data->to_wallet_address;
+  const auto& instructions = tx_data->instructions;
+  ASSERT_EQ(instructions.size(), 3u);
+  EXPECT_EQ(instructions[0]->program_id, mojom::kSolanaSystemProgramId);
+  EXPECT_EQ(instructions[0]->account_metas[1]->pubkey, stake_account);
+  EXPECT_EQ(instructions[1]->program_id, mojom::kSolanaStakeProgramId);
+  EXPECT_EQ(instructions[1]->account_metas[0]->pubkey, stake_account);
+  EXPECT_EQ(instructions[2]->program_id, mojom::kSolanaStakeProgramId);
+  EXPECT_EQ(instructions[2]->account_metas[0]->pubkey, stake_account);
+  EXPECT_EQ(instructions[2]->account_metas[1]->pubkey, vote_account);
+
+  // Every stake has an account of its own.
+  solana_tx_manager()->MakeStakeTxData(owner, vote_account, 1002282880,
+                                       future.GetCallback());
+  tx_data = TakeTxData(future);
+  ASSERT_TRUE(tx_data);
+  EXPECT_NE(tx_data->to_wallet_address, stake_account);
+}
+
+TEST_F(SolanaTxManagerUnitTest, MakeStakeTxData_InvalidParams) {
+  const std::string owner = sol_account()->address;
+  const std::pair<std::string, std::string> kInvalidAccounts[] = {
+      {owner, ""}, {"", owner}, {"owner", owner}};
+  for (const auto& [from, vote_account] : kInvalidAccounts) {
+    MakeTxDataFuture future;
+    solana_tx_manager()->MakeStakeTxData(from, vote_account, 1002282880,
+                                         future.GetCallback());
+    EXPECT_FALSE(future.Get<mojom::SolanaTxDataPtr>());
+    EXPECT_EQ(future.Get<mojom::SolanaProviderError>(),
+              mojom::SolanaProviderError::kInvalidParams);
+  }
+}
+
+TEST_F(SolanaTxManagerUnitTest, EndStake) {
+  const std::string owner = sol_account()->address;
+  const std::string stake_account =
+      "G63UkAjDKdt9bkerd4ensbfmBzAa8iUZZm7KPwnjquny";
+  MakeTxDataFuture future;
+
+  solana_tx_manager()->MakeDeactivateStakeTxData(owner, stake_account,
+                                                 future.GetCallback());
+  auto deactivate_tx_data = TakeTxData(future);
+  ASSERT_TRUE(deactivate_tx_data);
+  ASSERT_EQ(deactivate_tx_data->instructions.size(), 1u);
+  EXPECT_EQ(deactivate_tx_data->instructions[0]->data,
+            std::vector<uint8_t>({5, 0, 0, 0}));
+
+  solana_tx_manager()->MakeWithdrawStakeTxData(owner, stake_account, 1002282880,
+                                               future.GetCallback());
+  auto withdraw_tx_data = TakeTxData(future);
+  ASSERT_TRUE(withdraw_tx_data);
+  ASSERT_EQ(withdraw_tx_data->instructions.size(), 1u);
+  EXPECT_EQ(
+      withdraw_tx_data->instructions[0]->data,
+      std::vector<uint8_t>({4, 0, 0, 0, 0x80, 0x9f, 0xbd, 0x3b, 0, 0, 0, 0}));
+
+  for (const auto* tx_data : {&deactivate_tx_data, &withdraw_tx_data}) {
+    EXPECT_EQ((*tx_data)->tx_type, mojom::TransactionType::SolanaStake);
+    EXPECT_EQ((*tx_data)->to_wallet_address, stake_account);
+    EXPECT_EQ((*tx_data)->fee_payer, owner);
+    // The wallet doesn't spend what it gets back.
+    EXPECT_EQ((*tx_data)->lamports, 0u);
+  }
 }
 
 TEST_F(SolanaTxManagerUnitTest, MakeTxDataFromBase64EncodedTransaction) {

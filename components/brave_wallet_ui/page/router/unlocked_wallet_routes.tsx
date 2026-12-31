@@ -23,6 +23,7 @@ import {
 
 // Utils
 import {
+  isEarnEnabled,
   isPrivacyPageAvailable,
   isPrivateBalanceEnabled,
 } from '$wallet/utils/feature_utils'
@@ -65,6 +66,7 @@ import { AccountDetails } from '../screens/account_details/account_details'
 import { Swap } from '../screens/swap/swap'
 import { Privacy } from '../screens/privacy/privacy'
 import { Approvals } from '../screens/approvals/approvals'
+import { Earn } from '../screens/earn/earn'
 import {
   PrivateBalance, //
 } from '../screens/private_balance/private_balance'
@@ -226,6 +228,12 @@ export const UnlockedWalletRoutes = () => {
             </DefaultPageWrapper>
           </WalletPageWrapper>
         </Route>
+
+        {isEarnEnabled() && (
+          <Route path={WalletRoutes.Earn}>
+            <Earn />
+          </Route>
+        )}
 
         <Route
           path={WalletRoutes.MarketSub}

@@ -20,6 +20,7 @@ import {
   ConfirmTransactionPanel, //
 } from '../confirm-transaction-panel/confirm-transaction-panel'
 import { AllowSpendPanel } from '../allow_spend_panel/allow_spend_panel'
+import { ConfirmEarnPanel } from '../confirm_earn_panel/confirm_earn_panel'
 import { ConfirmRevokePanel } from '../confirm_revoke_panel/confirm_revoke_panel'
 import { ConfirmShieldPanel } from '../confirm_shield_panel/confirm_shield_panel'
 import {
@@ -31,6 +32,7 @@ import {
 
 // Utils
 import { getCoinFromTxDataUnion } from '../../../utils/network-utils'
+import { getEarnAction } from '$wallet/utils/earn_transaction_utils'
 import { getShieldDeposit } from '$wallet/utils/shield_utils'
 import {
   isCancelTransaction,
@@ -93,6 +95,11 @@ export const PendingTransactionPanel: React.FC<Props> = ({
   // Shield
   if (getShieldDeposit(selectedPendingTransaction)) {
     return <ConfirmShieldPanel />
+  }
+
+  // Earn
+  if (getEarnAction(selectedPendingTransaction)) {
+    return <ConfirmEarnPanel />
   }
 
   // Allow spend

@@ -378,6 +378,39 @@ export const createMockContractCall = (
   }
 }
 
+export const mockValidatorAddress =
+  'Voter11111111111111111111111111111111111111'
+
+/** A transaction of the Earn page that changes a stake. */
+export const createMockStakeTransaction = (
+  instruction: BraveWallet.SolanaStakeInstruction,
+  data: number[] = [],
+): SerializableTransactionInfo => ({
+  ...mockSolanaTransactionInfo,
+  dappOriginInfo: undefined,
+  txDataUnion: {
+    solanaTxData: {
+      ...mockSolanaTransactionInfo.txDataUnion.solanaTxData!,
+      instructions: [
+        {
+          programId: BraveWallet.SOLANA_STAKE_PROGRAM_ID,
+          accountMetas: ['stake', mockValidatorAddress].map((pubkey) => ({
+            pubkey,
+            addrTableLookupIndex: undefined,
+            isSigner: false,
+            isWritable: false,
+          })),
+          data: [instruction, 0, 0, 0, ...data],
+          decodedData: undefined,
+        },
+      ],
+      // 3 SOL and the deposit for the account of the stake.
+      lamports: '3002282880',
+    },
+  },
+  txType: BraveWallet.TransactionType.SolanaStake,
+})
+
 export const mockedErc20ApprovalTransaction = {
   ...mockTransactionInfo,
   txType: BraveWallet.TransactionType.ERC20Approve,

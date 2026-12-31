@@ -103,6 +103,7 @@ describe('isPayment', () => {
     for (const txType of [
       BraveWallet.TransactionType.SolanaDappSignAndSendTransaction,
       BraveWallet.TransactionType.SolanaRevokeTokenDelegate,
+      BraveWallet.TransactionType.SolanaStake,
     ]) {
       expect(isPaymentFrom(mockSolanaAccount, txType)).toBe(false)
     }

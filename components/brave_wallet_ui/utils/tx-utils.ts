@@ -48,6 +48,8 @@ import {
   networkSelectors,
 } from '../common/slices/entities/network.entity'
 import { Uint128ToBigInt } from './polkadot-utils'
+import { getEarnAction } from './earn_transaction_utils'
+import { describeEarnAction } from './earn_utils'
 import { formatUsdc, getShieldDeposit } from './shield_utils'
 
 type TxDataUnionAllUndefined = {
@@ -549,9 +551,21 @@ export const findTransactionToken = <
     )
   }
 
+  // Earn
+  const earnedAssetAddress = getEarnAction(tx)?.option.assetAddress
+  if (earnedAssetAddress) {
+    return findTokenByChainAndContractAddress(
+      earnedAssetAddress,
+      tx.chainId,
+      tx.fromAccountId.coin,
+      tokensList,
+    )
+  }
+
   // Native Asset Send
   if (
     tx.txType === BraveWallet.TransactionType.SolanaSystemTransfer
+    || tx.txType === BraveWallet.TransactionType.SolanaStake
     || tx.txType
       === BraveWallet.TransactionType.SolanaDappSignAndSendTransaction
     || tx.txType === BraveWallet.TransactionType.SolanaDappSignTransaction
@@ -842,6 +856,13 @@ export function getTransactionTransferredValue(
       normalized: Amount.empty(),
       wei: Amount.empty(),
     }
+  }
+
+  // Earn
+  const earnAction = getEarnAction(tx)
+  if (earnAction) {
+    const wei = new Amount(earnAction.amount ?? '')
+    return { wei, normalized: wei.divideByDecimals(earnAction.option.decimals) }
   }
 
   // Shield
@@ -1454,6 +1475,15 @@ export const accountHasInsufficientFundsForTransaction = ({
     )
   }
 
+  // Earn
+  const earnAction = getEarnAction(tx)
+  if (earnAction?.type === 'deposit' && earnAction.option.assetAddress) {
+    return (
+      accountTokenBalance !== ''
+      && new Amount(earnAction.amount ?? '').gt(accountTokenBalance)
+    )
+  }
+
   if (
     tx.chainId === BraveWallet.Z_CASH_MAINNET
     || tx.chainId === BraveWallet.Z_CASH_TESTNET
@@ -1494,6 +1524,7 @@ export function getTransactionTransferredToken({
 
   if (
     getShieldDeposit(tx)
+    || getEarnAction(tx)?.option.assetAddress
     || tx.txType === BraveWallet.TransactionType.ERC20Approve
     || tx.txType === BraveWallet.TransactionType.ERC20Transfer
     || tx.txType === BraveWallet.TransactionType.ERC721TransferFrom
@@ -1571,6 +1602,12 @@ export const getTransactionIntent = ({
     return formatLocale(S.BRAVE_WALLET_TRANSACTION_INTENT_SHIELD, {
       $1: formatUsdc(shieldDeposit),
     })
+  }
+
+  // Earn
+  const earnAction = getEarnAction(tx)
+  if (earnAction) {
+    return describeEarnAction(earnAction)
   }
 
   // Revoke
@@ -2364,6 +2401,9 @@ export function getTransactionTypeName(txType: BraveWallet.TransactionType) {
       return getLocale(
         S.BRAVE_WALLET_TRANSACTION_TYPE_NAME_SPL_TOKEN_TRANSFER_WITH_ASSOCIATED_TOKEN_ACCOUNT_CREATION,
       )
+
+    case BraveWallet.TransactionType.SolanaStake:
+      return getLocale(S.BRAVE_WALLET_TRANSACTION_TYPE_NAME_STAKE)
 
     case BraveWallet.TransactionType.SolanaSwap:
       return getLocale(S.BRAVE_WALLET_SWAP)

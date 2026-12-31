@@ -14,6 +14,7 @@ import {
   isPersistableSessionRoute,
   makeAccountRoute,
   makeAccountTransactionRoute,
+  makeEarnRoute,
   makePortfolioNftCollectionRoute,
   makeSendRoute,
 } from './routes-utils'
@@ -151,6 +152,12 @@ describe('makeSendRoute', () => {
     expect(makeSendRoute(mockEthToken, undefined, '0x1234567890')).toBe(
       '/crypto/send?chainId=0x1&token=ETH&recipient=0x1234567890#token',
     )
+  })
+})
+
+describe('makeEarnRoute', () => {
+  it('leads to the page of an option', () => {
+    expect(makeEarnRoute('usdc')).toBe('/crypto/explore/earn?option=usdc')
   })
 })
 

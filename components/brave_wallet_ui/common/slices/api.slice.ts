@@ -35,6 +35,7 @@ import { fiatCurrencyEndpoints } from './endpoints/fiat_currency.endpoints'
 import { sitePermissionEndpoints } from './endpoints/site_permissions.endpoints'
 import { transactionEndpoints } from './endpoints/transaction.endpoints'
 import { approvalsEndpoints } from './endpoints/approvals.endpoints'
+import { earnEndpoints } from './endpoints/earn.endpoints'
 import { swapEndpoints } from './endpoints/swap.endpoints'
 import { signingEndpoints } from './endpoints/signing.endpoints'
 import { meldIntegrationEndpoints } from './endpoints/meld_integration.endpoints'
@@ -134,6 +135,8 @@ export function createWalletApi() {
       .injectEndpoints({ endpoints: transactionEndpoints })
       // Token approvals endpoints
       .injectEndpoints({ endpoints: approvalsEndpoints })
+      // Staking and savings endpoints
+      .injectEndpoints({ endpoints: earnEndpoints })
       // Coin market endpoints
       .injectEndpoints({ endpoints: coinMarketEndpoints })
       // Fiat currency endpoints
@@ -162,6 +165,7 @@ export const {
   useAcknowledgePendingAddChainRequestMutation,
   useAcknowledgeSwitchChainRequestMutation,
   useAddAccountMutation,
+  useAddEarnTransactionsMutation,
   useAddHiddenAccountMutation,
   useAddUserTokenMutation,
   useApproveERC20AllowanceMutation,
@@ -197,6 +201,9 @@ export const {
   useGetDefaultEthereumWalletQuery,
   useGetDefaultFiatCurrencyQuery,
   useGetDefaultSolanaWalletQuery,
+  useGetEarnBalancesQuery,
+  useGetEarnMovesQuery,
+  useGetEarnRatesQuery,
   useGetERC20AllowanceQuery,
   useGetEthAddressChecksumQuery,
   useGetEthNftOwnerQuery,
@@ -241,6 +248,7 @@ export const {
   useGetNetworkForAccountOnActiveOriginQuery,
   useGetSimpleHashSpamNftsQuery,
   useGetSolanaEstimatedFeeQuery,
+  useGetSolanaStakingQuery,
   useGetSwapStatusQuery,
   useGetTokenApprovalsQuery,
   useGetTokenBalancesForChainIdQuery,

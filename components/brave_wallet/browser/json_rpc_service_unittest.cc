@@ -2424,6 +2424,55 @@ TEST_F(JsonRpcServiceUnitTest, GetCode) {
               l10n_util::GetStringUTF8(IDS_WALLET_INVALID_PARAMETERS));
 }
 
+TEST_F(JsonRpcServiceUnitTest, ReadFromNetwork) {
+  const auto network_url =
+      GetNetwork(mojom::kMainnetChainId, mojom::CoinType::ETH);
+  constexpr char kParams[] = R"([{"to":"0x1","data":"0x2"},"latest"])";
+  {
+    SetInterceptor(network_url, "eth_call", "",
+                   R"({"jsonrpc":"2.0","id":1,"result":{"a":["0x3"]}})");
+    TestFuture<const std::string&, const std::string&> future;
+    json_rpc_service_->ReadFromNetwork(mojom::kMainnetChainId,
+                                       mojom::CoinType::ETH, "eth_call",
+                                       kParams, future.GetCallback());
+    EXPECT_EQ(std::get<0>(future.Get()), R"({"a":["0x3"]})");
+    EXPECT_EQ(std::get<1>(future.Get()), "");
+  }
+  {
+    SetInterceptor(network_url, "eth_call", "",
+                   MakeJsonRpcErrorResponse(-32000, "execution reverted"));
+    TestFuture<const std::string&, const std::string&> future;
+    json_rpc_service_->ReadFromNetwork(mojom::kMainnetChainId,
+                                       mojom::CoinType::ETH, "eth_call",
+                                       kParams, future.GetCallback());
+    EXPECT_EQ(std::get<0>(future.Get()), "");
+    EXPECT_EQ(std::get<1>(future.Get()), "execution reverted");
+  }
+
+  // Fails without a request.
+  url_loader_factory_.SetInterceptor(base::BindLambdaForTesting(
+      [](const network::ResourceRequest& request) { ADD_FAILURE(); }));
+  const struct {
+    std::string chain_id;
+    std::string method;
+    std::string params;
+  } cases[] = {
+      {mojom::kMainnetChainId, "eth_sendRawTransaction", R"(["0x1"])"},
+      {mojom::kMainnetChainId, "eth_call", "{}"},
+      {"0x123456", "eth_call", kParams},
+  };
+  for (const auto& entry : cases) {
+    SCOPED_TRACE(entry.method);
+    TestFuture<const std::string&, const std::string&> future;
+    json_rpc_service_->ReadFromNetwork(entry.chain_id, mojom::CoinType::ETH,
+                                       entry.method, entry.params,
+                                       future.GetCallback());
+    EXPECT_EQ(std::get<0>(future.Get()), "");
+    EXPECT_EQ(std::get<1>(future.Get()),
+              l10n_util::GetStringUTF8(IDS_WALLET_INVALID_PARAMETERS));
+  }
+}
+
 TEST_F(JsonRpcServiceUnitTest, GetMaxContractAge) {
   const auto network_url =
       GetNetwork(mojom::kMainnetChainId, mojom::CoinType::ETH);
