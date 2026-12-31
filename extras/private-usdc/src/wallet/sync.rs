@@ -111,10 +111,10 @@ impl Wallet {
                 if answers.len() != request_count {
                     return Err(Error::MissingAnswer);
                 }
-                let chain = ChainState::parse(&answers)?;
+                let chain = ChainState::parse(&answers, self.config.pool)?;
                 chain.check_history(self.pool.as_ref(), from, first_leaf)?;
                 let pool = Pool::new(self.pool.take(), lists, chain, from, head, first_leaf);
-                self.notes = find_notes(&self.keys, &pool.events);
+                (self.notes, self.next_deposit) = find_notes(&self.keys, &pool.events);
                 self.pool = Some(pool);
                 Ok(vec![])
             }
@@ -124,6 +124,7 @@ impl Wallet {
     /// [`ChainState::parse`] reads the answers in this order.
     fn chain_requests(&self, from: u64, head: u64) -> Vec<Request> {
         let Config { entrypoint, pool, token, log_range, .. } = self.config;
+        let pools: Vec<_> = self.config.other_pools.iter().copied().chain([pool]).collect();
         let call = |to, call: Words| {
             let block = format!("{head:#x}");
             Request::node("eth_call", json!([{ "to": to, "data": call.hex() }, block]))
@@ -131,7 +132,7 @@ impl Wallet {
         let logs = |first: u64| {
             let last = first.saturating_add(u64::from(log_range.get()) - 1).min(head);
             let filter = json!({
-                "address": pool,
+                "address": pools,
                 "fromBlock": format!("{first:#x}"),
                 "toBlock": format!("{last:#x}"),
             });

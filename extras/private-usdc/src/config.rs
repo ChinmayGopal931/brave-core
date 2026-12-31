@@ -19,6 +19,9 @@ pub struct Config {
     pub chain_id: u64,
     pub entrypoint: Address,
     pub pool: Address,
+    /// The pools for other tokens. Wallets number the deposits in all pools of
+    /// the entrypoint together.
+    pub other_pools: Vec<Address>,
     pub token: Address,
     /// The server that lists all deposits and all approved ones.
     pub lists: String,
@@ -37,6 +40,22 @@ impl Default for Config {
             chain_id: 1,
             entrypoint: address("0x6818809EefCe719E480a7526D76bD3e561526b46"),
             pool: address("0xb419c2867aB3CBc78921660cB95150d95A94ce86"),
+            // All others on December 31, 2026.
+            other_pools: vec![
+                address("0xf241d57c6debae225c0f2e6ea1529373c9a9c9fb"),
+                address("0x05e4dbd71b56861eed2aaa12d00a797f04b5d3c0"),
+                address("0xbbda2173cdfea1c3bd7f2908798f1265301d750c"),
+                address("0x1c31c03b8cb2ee674d0f11de77135536db828257"),
+                address("0xe859c0bd25f260baee534fb52e307d3b64d24572"),
+                address("0x1a604e9dfa0efdc7ffda378af16cb81243b61633"),
+                address("0xf973f4b180a568157cd7a0e6006449139e6bfc32"),
+                address("0xe6d36b33b00a7c0cb0c2a8d39d07e7db0c526abc"),
+                address("0xc0a8bc0f4f982b4d4f1ffae8f4fccb58c9b29c98"),
+                address("0xc6c769fac7aabeadd31a03fae5ca0ec5b4c50f84"),
+                address("0x7d2959bcfb936a84531518e8391ddba844e03ebe"),
+                address("0xd14f4b36e1d1d98c218db782c49149876042bc56"),
+                address("0xb4b5fd38fd4788071d7287e3cb52948e0d10b23e"),
+            ],
             token: address("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"),
             lists: "https://api.0xbow.io".into(),
             relayer: "https://fastrelay.xyz/relayer".into(),

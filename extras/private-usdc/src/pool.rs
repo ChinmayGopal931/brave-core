@@ -10,7 +10,7 @@ use ruint::aliases::U256;
 use serde::{Deserialize, Deserializer};
 
 use crate::{
-    abi::{parse_words, to_field},
+    abi::{parse_words, to_field, Address},
     note::{Event, EventKind, Log},
     request::{node_result, Answer},
     tree::Tree,
@@ -49,7 +49,7 @@ fn parse_list<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Vec<F
         .map_err(|()| serde::de::Error::custom("not a number"))
 }
 
-/// The contracts in one block and the events of the pool up to it.
+/// The contracts in one block and the events of the pools up to it.
 pub(crate) struct ChainState {
     deposits_root: Fr,
     leaf_count: usize,
@@ -94,7 +94,7 @@ impl ChainState {
     }
 
     /// `answers` are those to `Wallet::chain_requests`.
-    pub fn parse(answers: &[Answer]) -> Result<Self, Error> {
+    pub fn parse(answers: &[Answer], pool: Address) -> Result<Self, Error> {
         let [deposits_root, leaf_count, approved_root, terms, logs @ ..] = answers else {
             return Err(Error::MissingAnswer);
         };
@@ -106,7 +106,7 @@ impl ChainState {
         let mut events = vec![];
         for logs in logs {
             for log in node_result::<Vec<Log>>(*logs)? {
-                events.extend(Event::parse(&log)?);
+                events.extend(Event::parse(&log, pool)?);
             }
         }
         Ok(Self {

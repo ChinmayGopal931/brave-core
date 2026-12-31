@@ -34,6 +34,7 @@ pub struct Wallet {
     /// Not there until a sync was complete.
     pool: Option<Pool>,
     notes: Vec<Note>,
+    next_deposit: u64,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -99,6 +100,7 @@ impl Wallet {
             round: None,
             pool: None,
             notes: vec![],
+            next_deposit: 0,
         })
     }
 
@@ -151,7 +153,7 @@ impl Wallet {
         let deposit = Words::call("deposit(address,uint256,uint256)")
             .address(token)
             .uint(amount)
-            .uint(self.keys.note(self.notes.len() as u64, 0).precommitment);
+            .uint(self.keys.note(self.next_deposit, 0).precommitment);
         Ok(Deposit {
             transactions: [Transaction::new(token, approve), Transaction::new(entrypoint, deposit)],
             private: Amount(amount.0 - terms.deposit_fee.of(amount).0),

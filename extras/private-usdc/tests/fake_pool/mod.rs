@@ -67,6 +67,17 @@ impl FakePool {
         self.add_deposit(Fr::from(self.leaves.len() as u64), value)
     }
 
+    /// Adds deposit number `deposit` of the wallet to the pool of another token,
+    /// whose amounts can be too large for this one.
+    pub fn deposit_elsewhere(&mut self, deposit: u64) {
+        let precommitment = self.keys.note(deposit, 0).precommitment;
+        self.add_event_of(
+            Config::default().other_pools[0],
+            "Deposited(address,uint256,uint256,uint256,uint256)",
+            &[Fr::from(1), Fr::from(1), -Fr::from(1), precommitment],
+        );
+    }
+
     fn add_deposit(&mut self, precommitment: Fr, value: u64) -> Fr {
         let label = Fr::from(1_000 + self.leaves.len() as u64);
         let commitment = poseidon(&[value.into(), label, precommitment]);
@@ -117,8 +128,13 @@ impl FakePool {
     }
 
     fn add_event(&mut self, signature: &str, data: &[Fr]) {
+        self.add_event_of(Config::default().pool, signature, data);
+    }
+
+    fn add_event_of(&mut self, pool: Address, signature: &str, data: &[Fr]) {
         let data = data.iter().fold(Words::default(), |words, value| words.uint(*value));
         let event = json!({
+            "address": pool,
             "topics": [topic(signature), Words::default().address(DEPOSITOR).hex()],
             "data": data.hex(),
             "blockNumber": format!("{:#x}", self.head),
@@ -145,8 +161,11 @@ impl FakePool {
             "eth_call" => json!(self.call(params["data"].as_str().unwrap()).hex()),
             "eth_getLogs" => {
                 let (from, to) = (number(&params["fromBlock"]), number(&params["toBlock"]));
-                let in_range = self.events.iter().filter(|(block, _)| (from..=to).contains(block));
-                in_range.map(|(_, event)| event.clone()).collect()
+                let pools = params["address"].as_array().unwrap();
+                let found = self.events.iter().filter(|(block, event)| {
+                    (from..=to).contains(block) && pools.contains(&event["address"])
+                });
+                found.map(|(_, event)| event.clone()).collect()
             }
             method => panic!("unexpected call of {method}"),
         };

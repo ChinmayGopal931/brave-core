@@ -109,6 +109,23 @@ fn withdrawals_and_exits_lower_the_balance() {
 }
 
 #[test]
+fn deposits_in_other_pools_use_up_numbers() {
+    let mut pool = FakePool::new();
+    pool.deposit_elsewhere(0);
+    pool.approved = vec![pool.deposit(1, 500_000_000)];
+    pool.deposit_elsewhere(2);
+
+    let mut wallet = FakePool::wallet();
+    pool.sync(&mut wallet).unwrap();
+    assert_eq!(notes(&wallet), [(500_000_000, true)]);
+    assert_eq!(wallet.balance().notes[0].deposit, 1);
+
+    let deposit = wallet.deposit(Amount(MINIMUM_DEPOSIT.into())).unwrap();
+    let precommitment = Words::default().uint(pool.keys.note(3, 0).precommitment).hex();
+    assert!(deposit.transactions[1].data.ends_with(&precommitment[2..]));
+}
+
+#[test]
 fn finds_the_events_of_every_block() {
     let mut pool = FakePool::new();
     // One request for logs covers 2000 blocks.

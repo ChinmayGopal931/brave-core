@@ -110,7 +110,7 @@ amount or the time gives it away.
   Ethereum events and check them against the pool contract. Until it can verify
   approval, private payments are paused. The original account can take back
   the remaining USDC in public. It needs ETH for gas and the pool keeps its fee.
-- An incomplete page of pool events stops the refresh. The wallet keeps
+- An incomplete page of USDC pool events stops the refresh. The wallet keeps
   the last good balance and retries from there on the next refresh.
 - For Private USDC and Earn deposits, the wallet checks the allowance again
   after an earlier spend confirms. It can count an unconfirmed approval only
@@ -119,13 +119,15 @@ amount or the time gives it away.
 - Locking the wallet makes it forget the key, the balance and a payment that
   isn't sent yet.
 - The secrets come from the recovery phrase, in the same way as in Kohaku, the
-  wallet toolkit of the Ethereum Foundation.
+  wallet toolkit of the Ethereum Foundation. Both number the deposits of all
+  tokens together. The wallet only knows the pools of December 31, 2026. After
+  a deposit in a newer one, it can miss later deposits.
 - **Not for real money yet:** it isn't audited, and the proofs use the curve
   BN254, which
   [should be treated as insecure](https://blog.ethereum.org/2026/12/06/bn254-security-warning)
   since December 2026. So it only runs in development builds that get the
   library from a folder.
-- **Slow at first:** after each unlock it reads the whole history of the pool,
+- **Slow at first:** after each unlock it reads the whole history of the pools,
   about 2,300 requests.
 
 ## Stealth receive

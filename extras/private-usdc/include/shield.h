@@ -39,6 +39,8 @@ void shield_key_from_seed(const uint8_t* seed,
 // `config` is NULL for the USDC pool on Ethereum. Otherwise it is a JSON object
 // that replaces some of its values:
 //   chainId, entrypoint, pool, token
+//   otherPools       all other pools of the entrypoint, because deposits in
+//                    them use up numbers too
 //   lists, relayer   the URLs of the servers
 //   startBlock       the first block that can have a deposit of this wallet
 //   logRange         the most blocks that the node accepts in one eth_getLogs

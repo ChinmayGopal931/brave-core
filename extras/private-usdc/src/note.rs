@@ -39,6 +39,7 @@ pub(crate) struct Note {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Log {
+    address: Address,
     topics: Vec<String>,
     data: String,
     block_number: Quantity,
@@ -46,7 +47,7 @@ pub(crate) struct Log {
 
 impl Log {
     /// The first value that is a topic.
-    fn address(&self) -> Result<Address, Error> {
+    fn account(&self) -> Result<Address, Error> {
         self.topics
             .get(1)
             .and_then(|topic| parse_words(topic)?.first().copied())
@@ -80,6 +81,10 @@ pub(crate) enum EventKind {
         precommitment: Fr,
         depositor: Address,
     },
+    /// A deposit in another pool. Only its number matters here.
+    OtherDeposit {
+        precommitment: Fr,
+    },
     Withdrawal {
         value: Amount,
         nullifier_hash: Fr,
@@ -94,11 +99,18 @@ pub(crate) enum EventKind {
 
 impl Event {
     /// Returns `None` for an event that doesn't matter here.
-    pub fn parse(log: &Log) -> Result<Option<Self>, Error> {
+    pub fn parse(log: &Log, pool: Address) -> Result<Option<Self>, Error> {
         let Some(name) = log.topics.first() else { return Ok(None) };
         let is = |signature: &str| *name == topic(signature);
+        let is_deposit = is("Deposited(address,uint256,uint256,uint256,uint256)");
 
-        let kind = if is("LeafInserted(uint256,uint256,uint256)") {
+        let kind = if log.address != pool {
+            if !is_deposit {
+                return Ok(None);
+            }
+            let [_commitment, _label, _value, precommitment] = log.words()?;
+            EventKind::OtherDeposit { precommitment: to_field(precommitment) }
+        } else if is("LeafInserted(uint256,uint256,uint256)") {
             let [number, leaf] = log.words()?;
             // The contract counts from 1.
             let index = number.checked_sub(U256::ONE).and_then(|index| index.try_into().ok());
@@ -106,14 +118,14 @@ impl Event {
                 index: index.ok_or(Error::InvalidNodeAnswer("event"))?,
                 leaf: to_field(leaf),
             }
-        } else if is("Deposited(address,uint256,uint256,uint256,uint256)") {
+        } else if is_deposit {
             let [commitment, label, value, precommitment] = log.words()?;
             EventKind::Deposit {
                 commitment: to_field(commitment),
                 label: to_field(label),
                 value: value.try_into()?,
                 precommitment: to_field(precommitment),
-                depositor: log.address()?,
+                depositor: log.account()?,
             }
         } else if is("Withdrawn(address,uint256,uint256,uint256)") {
             let [value, nullifier_hash, commitment] = log.words()?;
@@ -132,8 +144,9 @@ impl Event {
     }
 }
 
-/// `events` are all events of the pool since the first deposit of `keys`.
-pub(crate) fn find_notes(keys: &Keys, events: &[Event]) -> Vec<Note> {
+/// `events` are all events of the pools since the first deposit of `keys`. Also
+/// returns the number of the next deposit.
+pub(crate) fn find_notes(keys: &Keys, events: &[Event]) -> (Vec<Note>, u64) {
     let mut deposits = HashMap::new();
     let mut withdrawals = HashMap::new();
     let mut exits = HashSet::new();
@@ -150,7 +163,10 @@ pub(crate) fn find_notes(keys: &Keys, events: &[Event]) -> Vec<Note> {
                     block: event.block,
                     depositor,
                 };
-                deposits.insert(precommitment, note);
+                deposits.insert(precommitment, Some(note));
+            }
+            EventKind::OtherDeposit { precommitment } => {
+                deposits.insert(precommitment, None);
             }
             EventKind::Withdrawal { value, nullifier_hash, commitment } => {
                 withdrawals.insert(nullifier_hash, (value, commitment));
@@ -162,9 +178,12 @@ pub(crate) fn find_notes(keys: &Keys, events: &[Event]) -> Vec<Note> {
     }
 
     let mut notes = vec![];
+    let mut next = 0;
     for deposit in 0.. {
         let mut secrets = keys.note(deposit, 0);
-        let Some(mut note) = deposits.remove(&secrets.precommitment) else { break };
+        let Some(note) = deposits.remove(&secrets.precommitment) else { break };
+        next = deposit + 1;
+        let Some(mut note) = note else { continue };
         note.deposit = deposit;
         while let Some((value, commitment)) = withdrawals.get(&secrets.nullifier_hash) {
             note.value.0 = note.value.0.saturating_sub(value.0);
@@ -177,5 +196,5 @@ pub(crate) fn find_notes(keys: &Keys, events: &[Event]) -> Vec<Note> {
         }
         notes.push(note);
     }
-    notes
+    (notes, next)
 }
