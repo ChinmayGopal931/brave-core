@@ -33,6 +33,7 @@ class BlockchainRegistry : public mojom::BlockchainRegistry {
   static constexpr char kRestrictedAddressFileName[] =
       "prohibited-addresses.json";
   static constexpr char kPolkadotRpcUrlsFileName[] = "polkadot-rpc-urls.json";
+  static constexpr char kPopularAppsFileName[] = "dapp-lists.json";
 
   BlockchainRegistry(const BlockchainRegistry&) = delete;
   BlockchainRegistry& operator=(const BlockchainRegistry&) = delete;
@@ -49,6 +50,12 @@ class BlockchainRegistry : public mojom::BlockchainRegistry {
   void UpdateRestrictedAddressesList(
       std::vector<std::string> restricted_addresses_list);
   void UpdatePolkadotRpcUrls(PolkadotRpcUrlsMap polkadot_rpc_urls);
+  void UpdatePopularAppHosts(std::vector<std::string> popular_app_hosts);
+
+  // Hosts of the most used web3 websites.
+  const std::vector<std::string>& popular_app_hosts() const {
+    return popular_app_hosts_;
+  }
   const PolkadotRpcUrlsMap& GetPolkadotRpcUrls() const;
   mojom::BlockchainTokenPtr GetTokenByAddress(const std::string& chain_id,
                                               mojom::CoinType coin,
@@ -136,6 +143,7 @@ class BlockchainRegistry : public mojom::BlockchainRegistry {
   base::flat_set<std::array<uint8_t, kSs58PublicKeySize>>
       restricted_substrate_public_keys_;
   PolkadotRpcUrlsMap polkadot_rpc_urls_;
+  std::vector<std::string> popular_app_hosts_;
 
   SEQUENCE_CHECKER(sequence_checker_);
   mojo::ReceiverSet<mojom::BlockchainRegistry> receivers_;

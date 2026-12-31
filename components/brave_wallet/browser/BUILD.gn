@@ -1000,6 +1000,7 @@ source_set("unit_tests") {
   } else {
     deps += [
       "//brave/components/brave_wallet/browser/privacy:unit_tests",
+      "//brave/components/brave_wallet/browser/site_info:unit_tests",
     ]
   }
   }

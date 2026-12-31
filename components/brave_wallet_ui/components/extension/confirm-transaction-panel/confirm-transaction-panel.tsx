@@ -23,6 +23,7 @@ import {
 } from '../../../common/slices/api.slice'
 
 // Components
+import { TransactionSafetyChecks } from '../safety_checks/safety_checks'
 import CreateSiteOrigin from '../../shared/create-site-origin/index'
 import { Tooltip } from '../../shared/tooltip/index'
 import { withPlaceholderIcon } from '../../shared/create-placeholder-icon'
@@ -95,6 +96,7 @@ export const ConfirmTransactionPanel = () => {
     isERC721TransferFrom,
     isEthereumTransaction,
     isAssociatedTokenAccountCreation,
+    toAccount,
     toOrb,
     transactionDetails,
     transactionsNetwork,
@@ -367,6 +369,16 @@ export const ConfirmTransactionPanel = () => {
                   )}
                 </TransactionFiatAmountBig>
               )}
+
+              <Column
+                fullWidth
+                padding='8px 16px'
+              >
+                <TransactionSafetyChecks
+                  transaction={selectedPendingTransaction}
+                  ownAccountName={toAccount?.name}
+                />
+              </Column>
             </>
           )}
 

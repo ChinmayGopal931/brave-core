@@ -62,6 +62,7 @@ import {
 import {
   OriginInfoCard, //
 } from '../origin_info_card/origin_info_card'
+import { TransactionSafetyChecks } from '../safety_checks/safety_checks'
 import {
   ApprovalForAllWarning, //
 } from '../approval_for_all_warning/approval_for_all_warning'
@@ -245,6 +246,12 @@ export function ConfirmSendTransaction() {
                 origin={selectedPendingTransaction.dappOriginInfo}
                 orientation='vertical'
                 noBackground={true}
+              />
+            )}
+            {!isShieldingFunds && !isUnshieldingFunds && !isMigratingFunds && (
+              <TransactionSafetyChecks
+                transaction={selectedPendingTransaction}
+                ownAccountName={toAccount?.name}
               />
             )}
             <InfoBox width='100%'>

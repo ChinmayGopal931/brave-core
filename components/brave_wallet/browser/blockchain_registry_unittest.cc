@@ -613,6 +613,9 @@ TEST(BlockchainRegistryUnitTest, ParseLists) {
   ASSERT_TRUE(base::WriteFile(
       path.AppendASCII(BlockchainRegistry::kPolkadotRpcUrlsFileName),
       R"({"polkadot_acala": ["https://acala-rpc-0.aca-api.network"]})"));
+  ASSERT_TRUE(base::WriteFile(
+      path.AppendASCII(BlockchainRegistry::kPopularAppsFileName),
+      R"({"ethereum": {"results": [{"website": "https://app.uniswap.org"}]}})"));
 
   auto* registry = BlockchainRegistry::GetInstance();
   absl::Cleanup drop_guard = [registry] { registry->ResetForTesting(); };
@@ -624,6 +627,7 @@ TEST(BlockchainRegistryUnitTest, ParseLists) {
   registry->UpdateChainList(ChainList());
   registry->UpdateRestrictedAddressesList({});
   registry->UpdatePolkadotRpcUrls(PolkadotRpcUrlsMap());
+  registry->UpdatePopularAppHosts({});
   EXPECT_FALSE(
       registry->GetCoingeckoId(mojom::kOptimismMainnetChainId,
                                "0x7f5c764cbc14f9669b88837ca1490cca17c31607"));
@@ -634,6 +638,7 @@ TEST(BlockchainRegistryUnitTest, ParseLists) {
   EXPECT_FALSE(registry->IsRestrictedAddress(
       "0xb9ef770b6a5e12e45983c5d80545258aa38f3b78"));
   EXPECT_TRUE(registry->GetPolkadotRpcUrls().empty());
+  EXPECT_TRUE(registry->popular_app_hosts().empty());
 
   base::test::TestFuture<void> parse_future;
   registry->ParseLists(path, parse_future.GetCallback());
@@ -681,6 +686,10 @@ TEST(BlockchainRegistryUnitTest, ParseLists) {
       testing::ElementsAre(testing::Pair(
           mojom::kPolkadotAcala,
           ElementsAreArray({GURL("https://acala-rpc-0.aca-api.network")}))));
+
+  // kPopularAppsFileName
+  EXPECT_THAT(registry->popular_app_hosts(),
+              testing::ElementsAre("app.uniswap.org"));
 }
 
 }  // namespace brave_wallet

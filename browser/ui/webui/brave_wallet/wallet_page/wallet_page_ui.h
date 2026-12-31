@@ -13,6 +13,7 @@
 #include "brave/components/brave_wallet/common/brave_wallet.mojom.h"
 #include "brave/components/brave_wallet/common/ledger_bridge.mojom.h"
 #include "brave/components/brave_wallet/common/wallet_privacy.mojom-forward.h"
+#include "brave/components/brave_wallet/common/wallet_site.mojom-forward.h"
 #include "content/public/browser/web_ui_controller.h"
 #include "content/public/browser/web_ui_message_handler.h"
 #include "content/public/browser/webui_config.h"
@@ -28,6 +29,7 @@
 namespace brave_wallet {
 class WalletPageHandler;
 class WalletPrivacyHandler;
+class WalletSiteHandler;
 
 class WalletPageUI : public ui::MojoWebUIController,
                      public mojom::PageHandlerFactory,
@@ -53,6 +55,8 @@ class WalletPageUI : public ui::MojoWebUIController,
 
   void BindInterface(
       mojo::PendingReceiver<mojom::WalletPrivacyHandler> receiver);
+
+  void BindInterface(mojo::PendingReceiver<mojom::WalletSiteHandler> receiver);
 
   // Called with `LedgerBridge` coming from untrusted subframe.
   void BindLedgerBridge(mojo::PendingRemote<mojom::LedgerBridge> bridge);
@@ -100,6 +104,7 @@ class WalletPageUI : public ui::MojoWebUIController,
   std::unique_ptr<brave_rewards::mojom::RewardsPageHandler> rewards_handler_;
 #endif
   std::unique_ptr<WalletPrivacyHandler> privacy_handler_;
+  std::unique_ptr<WalletSiteHandler> site_handler_;
 
   mojo::Receiver<mojom::LedgerBridgeService> service_receiver_{this};
   mojo::Receiver<mojom::PageHandlerFactory> page_factory_receiver_{this};

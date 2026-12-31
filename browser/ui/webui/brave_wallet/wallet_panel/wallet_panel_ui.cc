@@ -21,10 +21,12 @@
 #include "brave/components/brave_rewards/core/buildflags/buildflags.h"
 #include "brave/components/brave_wallet/browser/blockchain_registry.h"
 #include "brave/components/brave_wallet/browser/brave_wallet_service.h"
+#include "brave/components/brave_wallet/browser/site_info/wallet_site_handler.h"
 #include "brave/components/brave_wallet/common/common_utils.h"
 #include "brave/components/brave_wallet/common/web_ui_constants.h"
 #include "brave/components/brave_wallet/common/web_ui_features.h"
 #include "brave/components/brave_wallet_panel/resources/grit/brave_wallet_panel_generated_map.h"
+#include "chrome/browser/history/history_service_factory.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/webui/favicon_source.h"
 #include "chrome/browser/ui/webui/plural_string_handler.h"
@@ -34,6 +36,7 @@
 #include "components/grit/brave_components_resources.h"
 #include "components/grit/brave_components_strings.h"
 #include "components/grit/brave_components_webui_strings.h"
+#include "components/keyed_service/core/service_access_type.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_ui.h"
 #include "content/public/browser/web_ui_data_source.h"
@@ -182,6 +185,14 @@ void WalletPanelUI::BindInterface(
     mojo::PendingReceiver<brave_wallet::mojom::WalletPrivacyHandler> receiver) {
   privacy_handler_ = std::make_unique<brave_wallet::WalletPrivacyHandler>(
       std::move(receiver), Profile::FromWebUI(web_ui()));
+}
+
+void WalletPanelUI::BindInterface(
+    mojo::PendingReceiver<brave_wallet::mojom::WalletSiteHandler> receiver) {
+  site_handler_ = std::make_unique<brave_wallet::WalletSiteHandler>(
+      std::move(receiver),
+      HistoryServiceFactory::GetForProfile(Profile::FromWebUI(web_ui()),
+                                           ServiceAccessType::EXPLICIT_ACCESS));
 }
 
 void WalletPanelUI::CreatePanelHandler(
