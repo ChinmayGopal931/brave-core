@@ -21,6 +21,7 @@
 #include "brave/components/brave_wallet/browser/brave_wallet_service.h"
 #include "brave/components/brave_wallet/common/common_utils.h"
 #include "brave/components/brave_wallet/common/web_ui_constants.h"
+#include "brave/components/brave_wallet/common/web_ui_features.h"
 #include "brave/components/brave_wallet_panel/resources/grit/brave_wallet_panel_generated_map.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/webui/favicon_source.h"
@@ -105,6 +106,7 @@ WalletPanelUI::WalletPanelUI(content::WebUI* web_ui)
   source->AddBoolean("isPolkadotDAppSupportEnabled",
                      brave_wallet::IsPolkadotDAppSupportEnabled());
   source->AddBoolean("walletDebug", brave_wallet::IsWalletDebugEnabled());
+  source->AddLocalizedStrings(brave_wallet::GetWebUIFeatures());
 
   content::URLDataSource::Add(profile,
                               std::make_unique<SanitizedImageSource>(profile));

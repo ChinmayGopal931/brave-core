@@ -63,6 +63,8 @@ static_library("common") {
     "switches.h",
     "value_conversion_utils.cc",
     "value_conversion_utils.h",
+    "web_ui_features.cc",
+    "web_ui_features.h",
     "zcash_utils.cc",
     "zcash_utils.h",
   ]

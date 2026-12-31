@@ -48,6 +48,9 @@ inline constexpr char kCardanoMainnetProjectId[] = "cardano-mainnet-project-id";
 // Cardano testnet rpc project id.
 inline constexpr char kCardanoTestnetProjectId[] = "cardano-testnet-project-id";
 
+// Directory with the library that the private balance needs.
+inline constexpr char kShieldLibraryDir[] = "wallet-shield-library-dir";
+
 }  // namespace brave_wallet::switches
 
 #endif  // BRAVE_COMPONENTS_BRAVE_WALLET_COMMON_SWITCHES_H_

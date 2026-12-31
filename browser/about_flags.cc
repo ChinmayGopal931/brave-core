@@ -362,6 +362,51 @@ const char* const kBraveSyncImplLink[1] = {"https://github.com/brave/go-sync"};
 #define BRAVE_NATIVE_WALLET_FEATURE_ENTRIES
 #endif
 
+#if BUILDFLAG(ENABLE_BRAVE_WALLET)
+#define BRAVE_WALLET_DEFI_FEATURE_ENTRIES                                      \
+  EXPAND_FEATURE_ENTRIES(                                                      \
+      {                                                                        \
+          "brave-wallet-earn",                                                 \
+          "Brave Wallet Earn page",                                            \
+          "Lend or stake tokens in Brave Wallet.",                             \
+          kOsDesktop,                                                          \
+          FEATURE_VALUE_TYPE(brave_wallet::features::kBraveWalletEarnFeature), \
+      },                                                                       \
+      {                                                                        \
+          "brave-wallet-stocks",                                               \
+          "Brave Wallet Stocks page",                                          \
+          "Find tokenized stocks in Brave Wallet.",                            \
+          kOsDesktop,                                                          \
+          FEATURE_VALUE_TYPE(                                                  \
+              brave_wallet::features::kBraveWalletStocksFeature),              \
+      },                                                                       \
+      {                                                                        \
+          "brave-wallet-gasless-swap",                                         \
+          "Brave Wallet gasless swaps",                                        \
+          "Pay the network fee of a swap with the tokens that you sell.",      \
+          kOsDesktop,                                                          \
+          FEATURE_VALUE_TYPE(                                                  \
+              brave_wallet::features::kBraveWalletGaslessSwapFeature),         \
+      })
+#else
+#define BRAVE_WALLET_DEFI_FEATURE_ENTRIES
+#endif
+
+#if BUILDFLAG(ENABLE_BRAVE_WALLET_PRIVATE_BALANCE)
+#define BRAVE_WALLET_PRIVATE_BALANCE_FEATURE_ENTRY                           \
+  EXPAND_FEATURE_ENTRIES({                                                   \
+      "brave-wallet-private-balance",                                        \
+      "Brave Wallet private balance",                                        \
+      "Keep USDC in a private balance. Needs a library in the directory of " \
+      "--wallet-shield-library-dir.",                                        \
+      kOsDesktop,                                                            \
+      FEATURE_VALUE_TYPE(                                                    \
+          brave_wallet::features::kBraveWalletPrivateBalanceFeature),        \
+  })
+#else
+#define BRAVE_WALLET_PRIVATE_BALANCE_FEATURE_ENTRY
+#endif
+
 #if BUILDFLAG(ENABLE_BRAVE_NEWS)
 #define BRAVE_NEWS_FEATURE_ENTRIES                                             \
   EXPAND_FEATURE_ENTRIES(                                                      \
@@ -1834,6 +1879,8 @@ constexpr flags_ui::FeatureEntry::Choice kVerticalTabMigrationChoices[] = {
           FEATURE_VALUE_TYPE(features::kBraveRequestInfoUniquePtr),            \
       })                                                                       \
   BRAVE_NATIVE_WALLET_FEATURE_ENTRIES                                          \
+  BRAVE_WALLET_DEFI_FEATURE_ENTRIES                                            \
+  BRAVE_WALLET_PRIVATE_BALANCE_FEATURE_ENTRY                                   \
   BRAVE_NEWS_FEATURE_ENTRIES                                                   \
   SPEEDREADER_FEATURE_ENTRIES                                                  \
   REQUEST_OTR_FEATURE_ENTRIES                                                  \
