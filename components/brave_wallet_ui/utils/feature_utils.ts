@@ -18,5 +18,8 @@ export const isGaslessSwapEnabled = () =>
 export const isPrivateBalanceEnabled = () =>
   loadTimeData.getBoolean('isPrivateBalanceEnabled')
 
+export const isTransactionPreviewEnabled = () =>
+  loadTimeData.getBoolean('isTransactionPreviewEnabled')
+
 /** The browser on iOS can't list the requests of the wallet or use Tor. */
 export const isPrivacyPageAvailable = () => !loadTimeData.getBoolean('isIOS')

@@ -434,6 +434,16 @@ export class MockedWalletApiProxy {
     },
   }
 
+  simulationService: Partial<
+    InstanceType<typeof BraveWallet.SimulationServiceInterface>
+  > = {
+    simulateEvmTransaction: async () => ({
+      result: null,
+      error: BraveWallet.ProviderError.kMethodNotFound,
+      errorMessage: '',
+    }),
+  }
+
   swapService: Partial<InstanceType<typeof BraveWallet.SwapServiceInterface>> =
     {
       getTransaction: async (

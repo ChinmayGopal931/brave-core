@@ -51,6 +51,9 @@ inline constexpr char kCardanoTestnetProjectId[] = "cardano-testnet-project-id";
 // Directory with the library that the private balance needs.
 inline constexpr char kShieldLibraryDir[] = "wallet-shield-library-dir";
 
+// Directory with the library that looks up Zcash transactions in private.
+inline constexpr char kZCashPirLibraryDir[] = "wallet-zcash-pir-library-dir";
+
 }  // namespace brave_wallet::switches
 
 #endif  // BRAVE_COMPONENTS_BRAVE_WALLET_COMMON_SWITCHES_H_

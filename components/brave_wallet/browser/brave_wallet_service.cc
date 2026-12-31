@@ -65,6 +65,7 @@
 
 #if BUILDFLAG(ENABLE_SNAP)
 #include "brave/components/brave_wallet/browser/snap_service.h"
+#include "brave/components/brave_wallet/browser/zcash/zcash_private_status_client.h"
 #endif
 
 namespace brave_wallet {
@@ -287,9 +288,14 @@ BraveWalletService::BraveWalletService(
   }
 
   if (IsZCashEnabled()) {
+    auto zcash_rpc =
+        std::make_unique<ZCashRpc>(network_manager(), url_loader_factory);
+    auto private_status_client =
+        ZCashPrivateStatusClient::MaybeCreate(*zcash_rpc, url_loader_factory);
     zcash_wallet_service_ = std::make_unique<ZCashWalletService>(
-        *keyring_service(),
-        std::make_unique<ZCashRpc>(network_manager(), url_loader_factory));
+        *keyring_service(), std::move(zcash_rpc));
+    zcash_wallet_service_->SetPrivateStatusClient(
+        std::move(private_status_client));
     zcash_wallet_service_->SetupSyncState(
         OrchardSyncState::CreateSyncStateSequence(),
         OrchardSyncState::CreateSyncState(

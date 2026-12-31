@@ -114,6 +114,8 @@ void WalletPageUI::CreatePageHandler(
     mojo::PendingReceiver<brave_wallet::mojom::CardanoWalletService>
         cardano_wallet_service_receiver,
     mojo::PendingReceiver<brave_wallet::mojom::SwapService> swap_service,
+    mojo::PendingReceiver<brave_wallet::mojom::SimulationService>
+        simulation_service,
     mojo::PendingReceiver<brave_wallet::mojom::AssetRatioService>
         asset_ratio_service,
     mojo::PendingReceiver<brave_wallet::mojom::KeyringService> keyring_service,
@@ -156,6 +158,7 @@ void WalletPageUI::CreatePageHandler(
     wallet_service->Bind(std::move(filecoin_tx_manager_proxy));
     wallet_service->Bind(std::move(bitcoin_tx_manager_proxy_receiver));
     wallet_service->Bind(std::move(swap_service));
+    wallet_service->Bind(std::move(simulation_service));
     wallet_service->Bind(std::move(asset_ratio_service));
     wallet_service->Bind(std::move(meld_integration_service));
     wallet_service->Bind(std::move(brave_wallet_ipfs_service_receiver));

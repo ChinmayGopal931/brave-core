@@ -74,7 +74,7 @@ BASE_FEATURE(kBraveWalletAnkrBalancesFeature,
 
 BASE_FEATURE(kBraveWalletTransactionSimulationsFeature,
              "BraveWalletTransactionSimulations",
-             base::FEATURE_DISABLED_BY_DEFAULT);
+             base::FEATURE_ENABLED_BY_DEFAULT);
 
 BASE_FEATURE(kBraveWalletMojoForLedgerFeature,
              base::FEATURE_ENABLED_BY_DEFAULT);

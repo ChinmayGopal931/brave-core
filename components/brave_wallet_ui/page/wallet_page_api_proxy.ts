@@ -23,6 +23,7 @@ export class WalletPageApiProxy extends WalletApiProxy {
       this.zcashWalletService.$.bindNewPipeAndPassReceiver(),
       this.cardanoWalletService.$.bindNewPipeAndPassReceiver(),
       this.swapService.$.bindNewPipeAndPassReceiver(),
+      this.simulationService.$.bindNewPipeAndPassReceiver(),
       this.assetRatioService.$.bindNewPipeAndPassReceiver(),
       this.keyringService.$.bindNewPipeAndPassReceiver(),
       this.blockchainRegistry.$.bindNewPipeAndPassReceiver(),

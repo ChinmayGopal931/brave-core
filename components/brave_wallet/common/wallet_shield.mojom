@@ -12,6 +12,10 @@ struct ShieldedNote {
   string value;
   // The pool has checked where the money comes from, so that it can be sent.
   bool is_approved;
+  // The number of the deposit, for `CreateExit`.
+  uint32 deposit;
+  // The public account that made the deposit.
+  string depositor;
 };
 
 struct ShieldedBalance {
@@ -46,6 +50,11 @@ interface WalletShieldHandler {
   // Returns the transactions that a public account has to send, in this order.
   // Empty if the deposit can't be made.
   CreateDeposit(string amount) => (array<ShieldTransaction> transactions);
+
+  // Returns the transaction that takes a deposit back in public, also if the
+  // pool never approves it. Only the depositor can send it. Null if that
+  // failed.
+  CreateExit(uint32 deposit) => (ShieldTransaction? transaction);
 
   // Asks for the fee and makes the proof, which takes a few seconds. Null if
   // that failed.

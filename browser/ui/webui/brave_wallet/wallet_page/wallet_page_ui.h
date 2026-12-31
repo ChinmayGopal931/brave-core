@@ -89,6 +89,7 @@ class WalletPageUI : public ui::MojoWebUIController,
       mojo::PendingReceiver<mojom::CardanoWalletService>
           cardano_wallet_service_receiver,
       mojo::PendingReceiver<mojom::SwapService> swap_service,
+      mojo::PendingReceiver<mojom::SimulationService> simulation_service,
       mojo::PendingReceiver<mojom::AssetRatioService> asset_ratio_service,
       mojo::PendingReceiver<mojom::KeyringService> keyring_service,
       mojo::PendingReceiver<mojom::BlockchainRegistry> blockchain_registry,

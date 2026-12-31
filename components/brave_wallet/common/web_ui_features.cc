@@ -14,6 +14,7 @@ base::DictValue GetWebUIFeatures() {
       .Set("isEarnEnabled", IsEarnEnabled())
       .Set("isGaslessSwapEnabled", IsGaslessSwapEnabled())
       .Set("isPrivateBalanceEnabled", IsPrivateBalanceEnabled())
+      .Set("isTransactionPreviewEnabled", IsTransactionSimulationsEnabled())
       .Set("isStocksEnabled", IsStocksEnabled());
 }
 
