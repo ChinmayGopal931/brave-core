@@ -271,9 +271,19 @@ export const addressEndpoints = ({
     generateReceiveAddress: mutation<string, BraveWallet.AccountId>({
       queryFn: async (accountId, { endpoint }, extraOptions, baseQuery) => {
         try {
-          const { braveWalletService } = baseQuery(undefined).data
+          const { bitcoinWalletService, braveWalletService } =
+            baseQuery(undefined).data
           const { address, errorMessage } =
             await braveWalletService.generateReceiveAddress(accountId)
+
+          // Without an answer from the server, the latest address still works.
+          if (!address && accountId.coin === BraveWallet.CoinType.BTC) {
+            const { accountInfo } =
+              await bitcoinWalletService.getBitcoinAccountInfo(accountId)
+            if (accountInfo) {
+              return { data: accountInfo.nextReceiveAddress.addressString }
+            }
+          }
 
           if (!address || errorMessage) {
             throw new Error(errorMessage ?? 'Unknown error')

@@ -99,6 +99,29 @@ export const AccountNameWrapper = styled(Row)`
   }
 `
 
+export const CopyButton = styled(WalletButton)`
+  align-items: center;
+  background: none;
+  border: none;
+  border-radius: ${leo.radius.m};
+  cursor: pointer;
+  display: flex;
+  height: 36px;
+  justify-content: center;
+  outline: none;
+  padding: 0px;
+  width: 36px;
+  &:hover {
+    background-color: ${leo.color.container.interactive};
+  }
+`
+
+export const CopyIcon = styled(Icon)<{ isCopied: boolean }>`
+  --leo-icon-size: 18px;
+  color: ${(p) =>
+    p.isCopied ? leo.color.systemfeedback.successIcon : leo.color.icon.default};
+`
+
 export const WarningIcon = styled(Icon).attrs({
   name: 'warning-triangle-filled',
 })`

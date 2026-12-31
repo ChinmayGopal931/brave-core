@@ -76,6 +76,7 @@ import {
 import { TokenIconsStack } from '$wallet/components/shared/icon-stacks/token-icons-stack'
 import LoadingSkeleton from '$wallet/components/shared/loading-skeleton'
 import { RewardsLogin } from '../rewards_login/rewards_login'
+import { CopyAddressButton } from './copy_address_button'
 import {
   ShieldZCashAccountModal, //
 } from '$wallet/components/desktop/popup-modals/shield_zcash_account/shield_zcash_account'
@@ -226,6 +227,9 @@ export const AccountListItem = ({
     isZCashShieldedTransactionsEnabled
     && !!zcashAccountInfo
     && !!zcashAccountInfo.accountShieldBirthday
+
+  // The address of a Polkadot account depends on the network.
+  const canCopyAddress = account.accountId.coin !== BraveWallet.CoinType.DOT
 
   const { data: chainTipStatus } = useGetChainTipStatusQuery(
     isShieldedAccount ? account.accountId : skipToken,
@@ -515,10 +519,18 @@ export const AccountListItem = ({
               {isRewardsAccount ? (
                 <RewardsMenu />
               ) : (
-                <AccountActionsMenu
-                  onClick={onClickButtonOption}
-                  options={buttonOptions}
-                />
+                <>
+                  {canCopyAddress && (
+                    <CopyAddressButton
+                      account={account}
+                      isShieldedAccount={isShieldedAccount}
+                    />
+                  )}
+                  <AccountActionsMenu
+                    onClick={onClickButtonOption}
+                    options={buttonOptions}
+                  />
+                </>
               )}
             </>
           )}
