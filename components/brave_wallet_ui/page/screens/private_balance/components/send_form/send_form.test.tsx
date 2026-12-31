@@ -258,7 +258,7 @@ describe('SendForm', () => {
   })
 
   it('shows the largest payment without rounding', async () => {
-    const notes = [{ value: '33163350', isApproved: true }]
+    const notes = [{ ...mockShieldedBalance.notes[0], value: '33163350' }]
     const { container } = renderForm({
       balance: { ...mockShieldedBalance, notes },
     })

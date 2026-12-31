@@ -5,11 +5,18 @@
 
 import * as React from 'react'
 import { useHistory } from 'react-router'
+import { skipToken } from '@reduxjs/toolkit/query/react'
 import Alert from '@brave/nala/react/alert'
 import Button from '@brave/nala/react/button'
 
 // types
 import { BraveWallet } from '$wallet/constants/types'
+
+// queries
+import { useGetNetworkQuery } from '$wallet/common/slices/api.slice'
+
+// options
+import { makeNetworkAsset } from '$wallet/options/asset-options'
 
 // utils
 import { formatLocale, getLocale } from '$web-common/locale'
@@ -26,6 +33,9 @@ interface Props {
 export const NoEtherHint = ({ account, usdc }: Props) => {
   // routing
   const history = useHistory()
+
+  // queries
+  const { data: network } = useGetNetworkQuery(usdc ?? skipToken)
 
   // computed
   const canSwap = usdc && isGaslessSwapEnabled()
@@ -46,7 +56,11 @@ export const NoEtherHint = ({ account, usdc }: Props) => {
           size='small'
           onClick={() =>
             history.push(
-              makeSwapOrBridgeRoute({ fromToken: usdc, fromAccount: account }),
+              makeSwapOrBridgeRoute({
+                fromToken: usdc,
+                fromAccount: account,
+                toToken: makeNetworkAsset(network),
+              }),
             )
           }
         >

@@ -359,13 +359,12 @@ export const makeSwapOrBridgeRoute = ({
         }
       : toTokenParams
 
-  const allParams =
-    toToken && toToken.zcashTokenType !== BraveWallet.ZCashTokenType.kNone
-      ? {
-          ...fromShieldedParams,
-          toZcashTokenType: String(toToken.zcashTokenType),
-        }
-      : fromShieldedParams
+  const allParams = toToken?.zcashTokenType
+    ? {
+        ...fromShieldedParams,
+        toZcashTokenType: String(toToken.zcashTokenType),
+      }
+    : fromShieldedParams
 
   const params = new URLSearchParams(allParams)
 
@@ -378,8 +377,11 @@ export const makeTransactionDetailsRoute = (transactionId: string) => {
   return WalletRoutes.PortfolioActivity + `#${transactionId}`
 }
 
-export const makeEarnRoute = (optionId: EarnOptionId) =>
-  `${WalletRoutes.Earn}?option=${optionId}`
+export const makeEarnRoute = (optionId: EarnOptionId, accountKey?: string) =>
+  `${WalletRoutes.Earn}?${new URLSearchParams({
+    option: optionId,
+    ...(accountKey && { account: accountKey }),
+  })}`
 
 export const makeStockRoute = (ticker: string) =>
   `${WalletRoutes.Stocks}?stock=${encodeURIComponent(ticker)}`

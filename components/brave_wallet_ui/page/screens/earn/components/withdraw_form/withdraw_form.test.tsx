@@ -4,6 +4,7 @@
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import * as React from 'react'
+import { MemoryRouter } from 'react-router'
 import { act, render, screen } from '@testing-library/react'
 
 // hooks
@@ -45,13 +46,15 @@ const makeForm = (
   deposited: string,
   overrides?: Partial<React.ComponentProps<typeof WithdrawForm>>,
 ) => (
-  <WithdrawForm
-    option={getEarnOption('usdc')}
-    rate={{ isOpen: true }}
-    balances={[createMockEarnBalance('usdc', { deposited })]}
-    isPending={false}
-    {...overrides}
-  />
+  <MemoryRouter>
+    <WithdrawForm
+      option={getEarnOption('usdc')}
+      rate={{ isOpen: true }}
+      balances={[createMockEarnBalance('usdc', { deposited })]}
+      isPending={false}
+      {...overrides}
+    />
+  </MemoryRouter>
 )
 
 const renderForm = (...args: Parameters<typeof makeForm>) =>

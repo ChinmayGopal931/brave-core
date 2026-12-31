@@ -62,11 +62,13 @@ const PAYMENT_LIFETIME_MS = 50_000
 
 interface Props {
   balance: BraveWallet.ShieldedBalance
+  /** Lets the user pay any address if there is no receiver. */
+  receiver?: BraveWallet.AccountInfo
   onSent: () => void
 }
 
-/** Pays from the private balance to any Ethereum address. */
-export const SendForm = ({ balance, onSent }: Props) => {
+/** Pays from the private balance to an Ethereum address. */
+export const SendForm = ({ balance, onSent, receiver }: Props) => {
   // state
   const [to, setTo] = React.useState('')
   const [amountText, setAmountText] = React.useState('')
@@ -80,7 +82,7 @@ export const SendForm = ({ balance, onSent }: Props) => {
   }>()
 
   // computed
-  const address = to.trim()
+  const address = receiver?.address ?? to.trim()
   const isAddress = isValidEVMAddress(address)
   const amount = parseUsdc(amountText)
   const max = getMaxShieldedPayment(balance)
@@ -103,7 +105,9 @@ export const SendForm = ({ balance, onSent }: Props) => {
     isAddress && amount
       ? getShieldedPaymentWarning(
           balance,
-          [...accounts, ...hiddenAccounts].map((account) => account.address),
+          [...accounts, ...hiddenAccounts]
+            .map((account) => account.address)
+            .filter((ownAddress) => ownAddress !== receiver?.address),
           address,
           amount,
         )
@@ -207,26 +211,28 @@ export const SendForm = ({ balance, onSent }: Props) => {
 
   return (
     <Form>
-      <Input
-        type='text'
-        placeholder='0x…'
-        value={to}
-        disabled={isBusy}
-        showErrors={!!address && (!isAddress || hasTypo)}
-        onInput={({ value }) => {
-          setTo(value)
-          setPayment(undefined)
-        }}
-      >
-        <FieldLabel>{getLocale(S.BRAVE_WALLET_SWAP_TO)}</FieldLabel>
-        <div slot='errors'>
-          {getLocale(
-            hasTypo
-              ? S.BRAVE_WALLET_INVALID_CHECKSUM_DESCRIPTION
-              : S.BRAVE_WALLET_NOT_VALID_ETH_ADDRESS,
-          )}
-        </div>
-      </Input>
+      {!receiver && (
+        <Input
+          type='text'
+          placeholder='0x…'
+          value={to}
+          disabled={isBusy}
+          showErrors={!!address && (!isAddress || hasTypo)}
+          onInput={({ value }) => {
+            setTo(value)
+            setPayment(undefined)
+          }}
+        >
+          <FieldLabel>{getLocale(S.BRAVE_WALLET_SWAP_TO)}</FieldLabel>
+          <div slot='errors'>
+            {getLocale(
+              hasTypo
+                ? S.BRAVE_WALLET_INVALID_CHECKSUM_DESCRIPTION
+                : S.BRAVE_WALLET_NOT_VALID_ETH_ADDRESS,
+            )}
+          </div>
+        </Input>
+      )}
       {addressProblem === AddressMessageInfoIds.missingChecksumWarning && (
         <Alert type='warning'>
           {getLocale(S.BRAVE_WALLET_MISSING_CHECKSUM_DESCRIPTION)}
