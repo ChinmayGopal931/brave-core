@@ -21,7 +21,8 @@ import { WalletSelectors, UISelectors } from '$wallet/common/selectors'
 // Queries
 import {
   useGetAvailableShieldedAccountQuery,
-  useUpdateUserAssetVisibleMutation, //
+  useGetSwapSupportedNetworksQuery,
+  useUpdateUserAssetVisibleMutation,
 } from '$wallet/common/slices/api.slice'
 import { useAccountsQuery } from '$wallet/common/slices/api.slice.extra'
 
@@ -72,6 +73,7 @@ export const AssetItemMenu = (props: Props) => {
 
   // Queries
   const { accounts } = useAccountsQuery()
+  const { data: swapNetworks = [] } = useGetSwapSupportedNetworksQuery()
   const zcashAccountIds = accounts
     .filter((account) => account.accountId.coin === BraveWallet.CoinType.ZEC)
     .map((account) => account.accountId)
@@ -115,8 +117,11 @@ export const AssetItemMenu = (props: Props) => {
     && isShieldedToken(asset)
     && !isAssetsBalanceZero
 
-  const isSwapSupported = getDoesTokenSupportSwap(asset)
-  const isBridgeSupported = getDoesTokenSupportBridge(asset)
+  const isSwapNetwork = swapNetworks.some(
+    ({ chainId }) => chainId === asset.chainId,
+  )
+  const isSwapSupported = isSwapNetwork && getDoesTokenSupportSwap(asset)
+  const isBridgeSupported = isSwapNetwork && getDoesTokenSupportBridge(asset)
   const isDepositSupported = getDoesTokenSupportDeposit(asset)
 
   // Methods

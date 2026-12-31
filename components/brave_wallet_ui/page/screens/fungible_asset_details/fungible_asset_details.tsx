@@ -291,12 +291,15 @@ export const FungibleAssetDetails = () => {
     querySubscriptionOptions60s,
   )
 
+  const isSwapNetwork =
+    selectedAssetFromParams !== undefined
+    && !!networksRegistry?.swapChainIds.includes(
+      selectedAssetFromParams.chainId,
+    )
   const isSwapSupported =
-    selectedAssetFromParams !== undefined
-    && getDoesTokenSupportSwap(selectedAssetFromParams)
+    isSwapNetwork && getDoesTokenSupportSwap(selectedAssetFromParams)
   const isBridgeSupported =
-    selectedAssetFromParams !== undefined
-    && getDoesTokenSupportBridge(selectedAssetFromParams)
+    isSwapNetwork && getDoesTokenSupportBridge(selectedAssetFromParams)
 
   const selectedAssetTransactions = React.useMemo(() => {
     if (selectedAssetFromParams && tokensList && networksRegistry) {
