@@ -5,13 +5,16 @@
 
 #include "brave/components/brave_wallet/browser/zcash/zcash_resolve_transaction_status_task.h"
 
+#include <algorithm>
 #include <optional>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "base/check.h"
 #include "base/time/time.h"
 #include "brave/components/brave_wallet/browser/zcash/zcash_tx_meta.h"
+#include "brave/components/brave_wallet/common/zcash_utils.h"
 
 namespace brave_wallet {
 
@@ -148,10 +151,61 @@ void ZCashResolveTransactionStatusTask::OnGetChainTipResult(
 void ZCashResolveTransactionStatusTask::GetTransaction() {
   CHECK(tx_meta_);
 
+  if (GetTransactionInPrivate()) {
+    return;
+  }
+
   context_.zcash_rpc->GetTransaction(
       context_.chain_id, tx_meta_->tx_hash(),
       base::BindOnce(&ZCashResolveTransactionStatusTask::OnGetTransactionResult,
                      weak_ptr_factory_.GetWeakPtr()));
+}
+
+bool ZCashResolveTransactionStatusTask::GetTransactionInPrivate() {
+  auto* client = zcash_wallet_service_->private_status_client_.get();
+  const uint32_t expiry_height = tx_meta_->tx()->expiry_height();
+  if (!client || context_.chain_id != mojom::kZCashMainnet ||
+      expiry_height <= kDefaultZCashBlockHeightDelta) {
+    return false;
+  }
+  const uint32_t earliest_height =
+      expiry_height - kDefaultZCashBlockHeightDelta;
+  if (!ZCashPrivateStatusClient::IsCovered(earliest_height,
+                                           chain_tip_.value()->height)) {
+    return false;
+  }
+  client->GetStatus(
+      tx_meta_->tx_hash(), earliest_height,
+      base::BindOnce(&ZCashResolveTransactionStatusTask::OnPrivateStatus,
+                     weak_ptr_factory_.GetWeakPtr()));
+  return true;
+}
+
+void ZCashResolveTransactionStatusTask::OnPrivateStatus(
+    base::expected<ZCashPrivateStatusClient::Status, std::string> result) {
+  // The next check tries again. A public lookup would tell the server what the
+  // private one hides.
+  if (!result.has_value()) {
+    error_ = result.error();
+    ScheduleWorkOnTask();
+    return;
+  }
+
+  // The transaction can only be expired if the server has searched every block
+  // that could have it.
+  if (!result->mined_height) {
+    std::move(callback_).Run(
+        base::ok(ResolveExpiredStatus(result->searched_height, *tx_meta_)
+                     .value_or(ResolveTransactionStatusResult::kInProgress)));
+    return;
+  }
+
+  // The server can know the block before the one that told `chain_tip_`.
+  chain_tip_.value()->height =
+      std::max(chain_tip_.value()->height, result->mined_height);
+  transaction_ = zcash::mojom::RawTransaction::New(std::vector<uint8_t>(),
+                                                   result->mined_height);
+  ScheduleWorkOnTask();
 }
 
 void ZCashResolveTransactionStatusTask::OnGetTransactionResult(

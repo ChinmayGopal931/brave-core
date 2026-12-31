@@ -12,6 +12,7 @@
 
 #include "base/files/scoped_temp_dir.h"
 #include "base/functional/callback_helpers.h"
+#include "base/memory/raw_ptr.h"
 #include "base/test/scoped_feature_list.h"
 #include "base/test/task_environment.h"
 #include "base/test/test_future.h"
@@ -19,11 +20,13 @@
 #include "brave/components/brave_wallet/browser/pref_names.h"
 #include "brave/components/brave_wallet/browser/test_utils.h"
 #include "brave/components/brave_wallet/browser/zcash/zcash_action_context.h"
+#include "brave/components/brave_wallet/browser/zcash/zcash_private_status_client.h"
 #include "brave/components/brave_wallet/browser/zcash/zcash_rpc.h"
 #include "brave/components/brave_wallet/browser/zcash/zcash_test_utils.h"
 #include "brave/components/brave_wallet/browser/zcash/zcash_transaction.h"
 #include "brave/components/brave_wallet/browser/zcash/zcash_tx_meta.h"
 #include "brave/components/brave_wallet/common/features.h"
+#include "brave/components/brave_wallet/common/zcash_utils.h"
 #include "brave/components/services/brave_wallet/public/mojom/zcash_decoder.mojom.h"
 #include "components/sync_preferences/testing_pref_service_syncable.h"
 #include "testing/gmock/include/gmock/gmock.h"
@@ -398,6 +401,90 @@ TEST_F(ZCashResolveTransactionStatusTaskTest, Error_LatestBlock) {
       });
 
   EXPECT_FALSE(ResolveTransactionStatus(std::move(tx_meta)).has_value());
+}
+
+namespace {
+
+class FakePrivateStatusClient : public ZCashPrivateStatusClient {
+ public:
+  explicit FakePrivateStatusClient(ZCashRpc& rpc)
+      : ZCashPrivateStatusClient(rpc, nullptr, {}) {}
+
+  void GetStatus(const std::string& txid,
+                 uint32_t earliest_height,
+                 StatusCallback callback) override {
+    EXPECT_EQ(txid, "txid");
+    EXPECT_EQ(earliest_height, 1000u);
+    std::move(callback).Run(status);
+  }
+
+  base::expected<Status, std::string> status = base::unexpected("down");
+};
+
+}  // namespace
+
+class ZCashResolveTransactionStatusTaskPrivateTest
+    : public ZCashResolveTransactionStatusTaskTest {
+ public:
+  void SetUp() override {
+    ZCashResolveTransactionStatusTaskTest::SetUp();
+    auto client = std::make_unique<FakePrivateStatusClient>(zcash_rpc());
+    client_ = client.get();
+    zcash_wallet_service().SetPrivateStatusClient(std::move(client));
+  }
+
+  void TearDown() override {
+    client_ = nullptr;
+    ZCashResolveTransactionStatusTaskTest::TearDown();
+  }
+
+ protected:
+  base::expected<ZCashWalletService::ResolveTransactionStatusResult,
+                 std::string>
+  Resolve(uint32_t chain_tip,
+          base::expected<ZCashPrivateStatusClient::Status, std::string>
+              private_status) {
+    ON_CALL(zcash_rpc(), GetLatestBlock)
+        .WillByDefault([=](auto&, ZCashRpc::GetLatestBlockCallback callback) {
+          std::move(callback).Run(
+              zcash::mojom::BlockID::New(chain_tip, std::vector<uint8_t>()));
+        });
+    client_->status = std::move(private_status);
+    auto tx_meta = CreateZCashTxMeta();
+    tx_meta->set_tx_hash("txid");
+    tx_meta->tx()->set_expiry_height(1000 + kDefaultZCashBlockHeightDelta);
+    return ResolveTransactionStatus(std::move(tx_meta));
+  }
+
+  raw_ptr<FakePrivateStatusClient> client_ = nullptr;
+};
+
+TEST_F(ZCashResolveTransactionStatusTaskPrivateTest, NeverAsksInPublic) {
+  using enum ZCashWalletService::ResolveTransactionStatusResult;
+  using Status = ZCashPrivateStatusClient::Status;
+  EXPECT_CALL(zcash_rpc(), GetTransaction).Times(0);
+
+  EXPECT_EQ(Resolve(1010, Status{.mined_height = 1005}), kCompleted);
+  EXPECT_EQ(Resolve(1006, Status{.mined_height = 1005}), kInProgress);
+  // The other server doesn't know the block yet.
+  EXPECT_EQ(Resolve(1004, Status{.mined_height = 1005}), kInProgress);
+  EXPECT_EQ(Resolve(1010, Status{.searched_height = 1010}), kInProgress);
+  EXPECT_EQ(Resolve(1030, Status{.searched_height = 1030}), kExpired);
+  // The last blocks that could have the transaction weren't searched.
+  EXPECT_EQ(Resolve(1030, Status{.searched_height = 1015}), kInProgress);
+  // It isn't expired just because nobody answers.
+  EXPECT_FALSE(Resolve(1030, base::unexpected("down")).has_value());
+}
+
+TEST_F(ZCashResolveTransactionStatusTaskPrivateTest,
+       AsksInPublicAboutOldTransaction) {
+  EXPECT_CALL(zcash_rpc(), GetTransaction)
+      .WillOnce([](auto&, auto&, ZCashRpc::GetTransactionCallback callback) {
+        std::move(callback).Run(
+            zcash::mojom::RawTransaction::New(std::vector<uint8_t>(), 1005));
+      });
+  EXPECT_EQ(Resolve(5000, base::unexpected("down")),
+            ZCashWalletService::ResolveTransactionStatusResult::kCompleted);
 }
 
 }  // namespace brave_wallet

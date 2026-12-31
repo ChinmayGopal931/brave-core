@@ -12,6 +12,7 @@
 
 #include "base/functional/callback.h"
 #include "brave/components/brave_wallet/browser/zcash/zcash_action_context.h"
+#include "brave/components/brave_wallet/browser/zcash/zcash_private_status_client.h"
 #include "brave/components/brave_wallet/browser/zcash/zcash_wallet_service.h"
 #include "brave/components/brave_wallet/common/brave_wallet.mojom.h"
 
@@ -49,6 +50,11 @@ class ZCashResolveTransactionStatusTask {
   void GetTransaction();
   void OnGetTransactionResult(
       base::expected<zcash::mojom::RawTransactionPtr, std::string> result);
+
+  // Returns false if only a public lookup is possible.
+  bool GetTransactionInPrivate();
+  void OnPrivateStatus(
+      base::expected<ZCashPrivateStatusClient::Status, std::string> result);
 
   ZCashActionContext context_;
   raw_ref<ZCashWalletService> zcash_wallet_service_;

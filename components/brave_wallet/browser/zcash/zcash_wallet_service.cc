@@ -29,6 +29,7 @@
 #include "brave/components/brave_wallet/browser/zcash/zcash_discover_next_unused_zcash_address_task.h"
 #include "brave/components/brave_wallet/browser/zcash/zcash_get_transparent_utxos_context.h"
 #include "brave/components/brave_wallet/browser/zcash/zcash_get_zcash_chain_tip_status_task.h"
+#include "brave/components/brave_wallet/browser/zcash/zcash_private_status_client.h"
 #include "brave/components/brave_wallet/browser/zcash/zcash_resolve_balance_task.h"
 #include "brave/components/brave_wallet/browser/zcash/zcash_resolve_transaction_status_task.h"
 #include "brave/components/brave_wallet/browser/zcash/zcash_serializer.h"
@@ -72,6 +73,11 @@ ZCashWalletService::ZCashWalletService(KeyringService& keyring_service,
 }
 
 ZCashWalletService::~ZCashWalletService() = default;
+
+void ZCashWalletService::SetPrivateStatusClient(
+    std::unique_ptr<ZCashPrivateStatusClient> private_status_client) {
+  private_status_client_ = std::move(private_status_client);
+}
 
 void ZCashWalletService::SetupSyncState(
     scoped_refptr<base::SequencedTaskRunner> sequence,

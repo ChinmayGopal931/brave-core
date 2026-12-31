@@ -43,6 +43,7 @@ class ZCashCreateTransparentTransactionTask;
 class ZCashGetTransparentUtxosContext;
 class ZCashGetZCashChainTipStatusTask;
 class ZCashResolveBalanceTask;
+class ZCashPrivateStatusClient;
 class ZCashResolveTransactionStatusTask;
 class ZCashTxMeta;
 
@@ -75,6 +76,9 @@ class ZCashWalletService : public mojom::ZCashWalletService,
   ZCashWalletService(KeyringService& keyring_service,
                      std::unique_ptr<ZCashRpc> zcash_rpc);
   ~ZCashWalletService() override;
+
+  void SetPrivateStatusClient(
+      std::unique_ptr<ZCashPrivateStatusClient> private_status_client);
 
   // Bind `sync_state` with `sequence` into `sync_state_`. Must be called after
   // service is constructed.
@@ -439,6 +443,8 @@ class ZCashWalletService : public mojom::ZCashWalletService,
 
   raw_ref<KeyringService> keyring_service_;
   std::unique_ptr<ZCashRpc> zcash_rpc_;
+  // Null if transactions are looked up in public.
+  std::unique_ptr<ZCashPrivateStatusClient> private_status_client_;
 
   TaskContainer<ZCashCompleteTransactionTaskV5> complete_transaction_tasks_v5_;
   TaskContainer<ZCashCompleteTransactionTaskV6> complete_transaction_tasks_v6_;
