@@ -133,7 +133,10 @@ describe('PrivateBalance', () => {
 
   it('shows a deposit that the pool has not checked yet', async () => {
     const { container } = await renderPage({
-      balance: { ...mockShieldedBalance, waiting: '24875000' },
+      balance: {
+        ...mockShieldedBalance,
+        totals: { ready: '0', waiting: '24875000' },
+      },
     })
     expect(container).toHaveTextContent(
       `${S.BRAVE_WALLET_PRIVATE_BALANCE_WAITING} 24.875 USDC`,
@@ -230,6 +233,46 @@ describe('PrivateBalance', () => {
       renderPage({
         balance: { ...mockShieldedBalance, notes: [{ ...note, depositor }] },
       })
+
+    it('does not offer an exit from a stale deposit after a failed sync', async () => {
+      const { container } = await renderPage({
+        balance: { ...mockShieldedBalance, totals: undefined, notes: [note] },
+        isUnavailable: true,
+      })
+      expect(container).toHaveTextContent(
+        S.BRAVE_WALLET_PRIVATE_BALANCE_UNAVAILABLE_ERROR,
+      )
+      expect(container).not.toHaveTextContent(
+        S.BRAVE_WALLET_PRIVATE_BALANCE_APPROVALS_UNAVAILABLE,
+      )
+      expect(screen.queryByText(TAKE_BACK)).toBeNull()
+    })
+
+    it('allows only public recovery when the approval list is unavailable at unlock', async () => {
+      const createExit = mockExit({ to: USDC_POOL_ADDRESS, data: [1] })
+      const { container, sendTransaction } = await renderPage({
+        balance: { ...mockShieldedBalance, totals: undefined, notes: [note] },
+      })
+      expect(container).toHaveTextContent(
+        S.BRAVE_WALLET_PRIVATE_BALANCE_APPROVALS_UNAVAILABLE,
+      )
+      expect(container).toHaveTextContent('24.875 USDC')
+      expect(container).not.toHaveTextContent(
+        S.BRAVE_WALLET_PRIVATE_BALANCE_WAITING,
+      )
+      expect(container).not.toHaveTextContent(
+        S.BRAVE_WALLET_PRIVATE_BALANCE_SEND_TAB,
+      )
+      expect(container).not.toHaveTextContent(S.BRAVE_WALLET_PRIVATE_EARN_TAB)
+      await clickButton(TAKE_BACK)
+      expect(createExit).toHaveBeenCalledWith(note.deposit)
+      expect(sendTransaction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          from: mockAccount.accountId,
+          to: USDC_POOL_ADDRESS,
+        }),
+      )
+    })
 
     it('takes it back to the account that made it', async () => {
       const createExit = mockExit({ to: USDC_POOL_ADDRESS, data: [1] })

@@ -32,6 +32,7 @@ pub struct FakePool {
     pub head: u64,
     pub leaves: Vec<Fr>,
     pub approved: Vec<Fr>,
+    pub approval_server_online: bool,
     pub keys: Keys,
     events: Vec<(u64, Value)>,
 }
@@ -43,6 +44,7 @@ impl FakePool {
             head: FIRST_BLOCK,
             leaves: vec![],
             approved: vec![],
+            approval_server_online: true,
             keys: Keys::new(&KEY, config.chain_id, config.entrypoint).unwrap(),
             events: vec![],
         }
@@ -123,6 +125,9 @@ impl FakePool {
     /// The answer of the server, or of the node to a JSON-RPC request.
     pub fn answer(&self, request: &Request) -> Value {
         let Some(body) = &request.body else {
+            if !self.approval_server_online {
+                return Value::Null;
+            }
             let text = |list: &[Fr]| list.iter().map(ToString::to_string).collect::<Vec<_>>();
             return json!({
                 "aspLeaves": text(&self.approved),

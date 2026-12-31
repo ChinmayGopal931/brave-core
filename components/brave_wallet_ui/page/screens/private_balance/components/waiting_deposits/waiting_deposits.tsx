@@ -35,7 +35,7 @@ interface Props {
   isTakingBack: boolean
 }
 
-/** Lists the deposits that aren't approved yet and offers to take them back. */
+/** Offers a public exit for deposits with pending or unknown approval. */
 export const WaitingDeposits = ({ notes, isTakingBack }: Props) => {
   // state
   const [openDeposit, setOpenDeposit] = React.useState<number>()
@@ -123,7 +123,10 @@ export const WaitingDeposits = ({ notes, isTakingBack }: Props) => {
                 size='small'
                 isLoading={openDeposit === note.deposit}
                 isDisabled={
-                  !account || isTakingBack || openDeposit !== undefined
+                  !account
+                  || !network
+                  || isTakingBack
+                  || openDeposit !== undefined
                 }
                 onClick={() => account && onTakeBack(note, account)}
               >

@@ -33,7 +33,10 @@ const getBalance = async () => {
 }
 
 const rememberPrivateBalance = (balance: BraveWallet.ShieldedBalance) => {
-  if (balance.ready === '0' && balance.waiting === '0') {
+  const hasFunds = balance.totals
+    ? balance.totals.ready !== '0' || balance.totals.waiting !== '0'
+    : balance.notes.some(({ value }) => value !== '0')
+  if (!hasFunds) {
     window.localStorage.removeItem(LOCAL_STORAGE_KEYS.HAS_PRIVATE_BALANCE)
   } else {
     window.localStorage.setItem(LOCAL_STORAGE_KEYS.HAS_PRIVATE_BALANCE, 'true')
@@ -50,12 +53,6 @@ export const useShieldedBalance = (isExpectingChange: boolean) => {
   const [isUnavailable, setIsUnavailable] = React.useState(false)
   const [refreshCount, setRefreshCount] = React.useState(0)
 
-  // computed
-  const interval =
-    isExpectingChange || (balance && balance.waiting !== '0')
-      ? WAITING_INTERVAL_MS
-      : IDLE_INTERVAL_MS
-
   // methods
   const refresh = React.useCallback(
     () => setRefreshCount((count) => count + 1),
@@ -65,6 +62,7 @@ export const useShieldedBalance = (isExpectingChange: boolean) => {
   // effects
   React.useEffect(() => {
     let isActive = true
+    let timer: ReturnType<typeof setTimeout>
     const readBalance = async () => {
       const newBalance = await getBalance()
       if (!isActive) {
@@ -75,14 +73,19 @@ export const useShieldedBalance = (isExpectingChange: boolean) => {
         setBalance(newBalance)
         rememberPrivateBalance(newBalance)
       }
+      // A slow sync must not race the next read of the approval list.
+      const isWaiting = newBalance?.totals && newBalance.totals.waiting !== '0'
+      timer = setTimeout(
+        readBalance,
+        isExpectingChange || isWaiting ? WAITING_INTERVAL_MS : IDLE_INTERVAL_MS,
+      )
     }
     readBalance()
-    const timer = setInterval(readBalance, interval)
     return () => {
       isActive = false
-      clearInterval(timer)
+      clearTimeout(timer)
     }
-  }, [interval, refreshCount])
+  }, [isExpectingChange, refreshCount])
 
   return { balance, isUnavailable, refresh }
 }

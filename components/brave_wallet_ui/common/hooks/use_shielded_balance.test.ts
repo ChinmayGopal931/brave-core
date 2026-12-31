@@ -30,8 +30,7 @@ jest.mock('$wallet/constants/types', () => {
 })
 
 const emptyBalance: BraveWallet.ShieldedBalance = {
-  ready: '0',
-  waiting: '0',
+  totals: { ready: '0', waiting: '0' },
   minimumDeposit: '10000000',
   depositFeeBps: 50,
   notes: [],
@@ -59,7 +58,10 @@ describe('useShieldedBalance', () => {
   })
 
   it('keeps the last balance while there is no answer', async () => {
-    const balance = { ...emptyBalance, ready: '25000000' }
+    const balance = {
+      ...emptyBalance,
+      totals: { ready: '25000000', waiting: '0' },
+    }
     answerWith(balance)
     const { result } = renderHook(() => useShieldedBalance(false))
     await passTime(0)
@@ -80,7 +82,10 @@ describe('useShieldedBalance', () => {
   it.each(['ready', 'waiting'])(
     'remembers that there is a %s balance until it is empty',
     async (kind) => {
-      answerWith({ ...emptyBalance, [kind]: '25000000' })
+      answerWith({
+        ...emptyBalance,
+        totals: { ready: '0', waiting: '0', [kind]: '25000000' },
+      })
       renderHook(() => useShieldedBalance(false))
       await passTime(0)
       expect(getFlag()).toBe('true')
@@ -91,8 +96,38 @@ describe('useShieldedBalance', () => {
     },
   )
 
+  it('replaces a spendable balance with recovery notes until approval is known', async () => {
+    const balance = {
+      ...emptyBalance,
+      totals: { ready: '50000000', waiting: '0' },
+    }
+    answerWith(balance)
+    const { result } = renderHook(() => useShieldedBalance(false))
+    await passTime(0)
+    expect(result.current.balance).toEqual(balance)
+
+    const recovery = {
+      ...emptyBalance,
+      totals: undefined,
+      notes: [
+        { value: '50000000', isApproved: false, deposit: 1, depositor: '0x01' },
+      ],
+    }
+    answerWith(recovery)
+    await passTime(20_000)
+    expect(result.current.balance).toEqual(recovery)
+    expect(getFlag()).toBe('true')
+
+    answerWith(balance)
+    await passTime(20_000)
+    expect(result.current.balance).toEqual(balance)
+  })
+
   it('ignores an old answer that comes after the new one', async () => {
-    const oldBalance = { ...emptyBalance, ready: '25000000' }
+    const oldBalance = {
+      ...emptyBalance,
+      totals: { ready: '25000000', waiting: '0' },
+    }
     let sendOldAnswer = () => {}
     mockGetBalance.mockReturnValueOnce(
       new Promise((resolve) => {
@@ -108,6 +143,29 @@ describe('useShieldedBalance', () => {
     sendOldAnswer()
     await passTime(0)
     expect(result.current.balance).toEqual(emptyBalance)
+  })
+
+  it('waits for a slow sync before scheduling a check for approval', async () => {
+    const { promise, resolve } = Promise.withResolvers<{
+      balance: BraveWallet.ShieldedBalance
+    }>()
+    mockGetBalance.mockReturnValueOnce(promise)
+    answerWith(emptyBalance)
+    renderHook(() => useShieldedBalance(false))
+    await passTime(60_000)
+    expect(mockGetBalance).toHaveBeenCalledTimes(1)
+
+    await act(async () =>
+      resolve({
+        balance: { ...emptyBalance, totals: { ready: '0', waiting: '1' } },
+      }),
+    )
+    await passTime(2999)
+    expect(mockGetBalance).toHaveBeenCalledTimes(1)
+    await passTime(1)
+    expect(mockGetBalance).toHaveBeenCalledTimes(2)
+    await passTime(3000)
+    expect(mockGetBalance).toHaveBeenCalledTimes(2)
   })
 
   it('checks more often while something is about to change', async () => {

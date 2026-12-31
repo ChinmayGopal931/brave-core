@@ -33,10 +33,10 @@ const PrivateBalanceText = () => {
   const { balance, isUnavailable } = useShieldedBalance(false)
   return (
     <>
-      {balance
-        ? formatUsdc(balance.ready)
+      {balance?.totals
+        ? formatUsdc(balance.totals.ready)
         : getLocale(
-            isUnavailable
+            isUnavailable || balance
               ? S.BRAVE_WALLET_SHORTCUT_PRIVATE_BALANCE_DESCRIPTION
               : S.BRAVE_WALLET_SHORTCUT_LOADING,
           )}

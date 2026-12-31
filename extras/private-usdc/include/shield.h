@@ -63,7 +63,9 @@ char* shield_sync(ShieldWallet* wallet, const char* answers);
 // {"ready":"99500000","waiting":"0",
 //  "notes":[{"deposit":0,"depositor":"0x...","value":"99500000",
 //            "approved":true,"block":1}],"block":9,
-//  "listsMatchChain":true,"minimumDeposit":"25000000","depositFeeBps":50}
+//  "depositsMatchChain":true,"listsMatchChain":true,
+//  "minimumDeposit":"25000000","depositFeeBps":50}
+// Only "depositsMatchChain" is required to offer a public exit.
 // "waiting" isn't approved yet, or not known to be if "listsMatchChain" is
 // false. "block" and the last two are null until a sync was complete.
 char* shield_balance(const ShieldWallet* wallet);

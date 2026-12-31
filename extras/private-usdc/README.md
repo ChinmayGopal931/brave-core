@@ -11,16 +11,22 @@ public link to the accounts that filled it.
 - **Pay:** the library makes a zero-knowledge proof that the money comes from an
   approved deposit, without saying which one. A relayer sends the transaction
   and takes its fee in USDC, so the receiver needs no ETH.
-- **Take back:** the account that made a deposit can always get it back in
-  public, also if 0xbow never approves it.
+- **Take back** the remaining USDC in public from the account that made the
+  deposit. This needs a working Ethereum node and ETH for gas. It also works
+  when the approval server is down.
 - **Recover:** the secrets come from the recovery phrase, in the same way as in
   Kohaku, the wallet toolkit of the Ethereum Foundation
   (`@kohaku-eth/privacy-pools`).
 
 The library never opens a connection, reads a file or starts a thread. It tells
 the wallet which requests it needs and the wallet sends them, through Tor if
-that is on. The lists of deposits come from a server, so they only count if they
-give the Merkle root that the contract has.
+that is on.
+
+The wallet checks deposits and approvals separately. It can rebuild the deposit
+tree from Ethereum events after a fresh unlock. When its root matches the pool
+contract, `depositsMatchChain` allows a public exit. Private payments also need
+the approval list to match the on-chain root. Until `listsMatchChain` is true,
+the wallet hides both the ready and waiting totals.
 
 [`shield.h`](include/shield.h) describes the C interface. The code behind it is
 in `src`:
@@ -40,7 +46,8 @@ in `src`:
 The library isn't part of the browser: it needs a review first, and the files of
 the circuit are built with circomlib, which is GPL-3.0. Development builds of
 the browser (`enable_brave_wallet_private_balance`) can load it from a folder.
-`build.py` needs Rust and makes that folder:
+Rebuild the library to enable recovery during an approval server outage. Older
+libraries only report whether both lists match. The build script needs Rust.
 
 ```sh
 python3 build.py ~/shield

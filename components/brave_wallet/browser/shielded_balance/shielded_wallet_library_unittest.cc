@@ -119,14 +119,16 @@ TEST_F(ShieldedWalletLibraryUnitTest, PassesKeyAndConfig) {
   LoadWallet();
   auto balance = Call(&ShieldedWallet::GetBalance);
   ASSERT_TRUE(balance);
-  EXPECT_EQ(balance->ready, std::string(32, 'k'));
-  EXPECT_EQ(balance->waiting, "none");
+  ASSERT_TRUE(balance->totals);
+  EXPECT_EQ(balance->totals->ready, std::string(32, 'k'));
+  EXPECT_EQ(balance->totals->waiting, "none");
 
   AddFile("config.json", "a config");
   LoadWallet();
   balance = Call(&ShieldedWallet::GetBalance);
   ASSERT_TRUE(balance);
-  EXPECT_EQ(balance->waiting, "a config");
+  ASSERT_TRUE(balance->totals);
+  EXPECT_EQ(balance->totals->waiting, "a config");
 }
 
 TEST_F(ShieldedWalletLibraryUnitTest, PassesArguments) {

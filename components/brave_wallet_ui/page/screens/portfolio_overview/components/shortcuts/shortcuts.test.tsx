@@ -79,14 +79,29 @@ describe('Shortcuts', () => {
     expect(
       renderShortcuts({
         balance: {
-          ready: '25000000',
-          waiting: '0',
+          totals: { ready: '25000000', waiting: '0' },
           minimumDeposit: '0',
           depositFeeBps: 0,
           notes: [],
         },
       }),
     ).toHaveTextContent('25 USDC')
+  })
+
+  it('does not show zero or a spinner while approvals are unknown', () => {
+    const container = renderShortcuts({
+      balance: {
+        totals: undefined,
+        minimumDeposit: '0',
+        depositFeeBps: 0,
+        notes: [],
+      },
+    })
+    expect(container).toHaveTextContent(
+      S.BRAVE_WALLET_SHORTCUT_PRIVATE_BALANCE_DESCRIPTION,
+    )
+    expect(container).not.toHaveTextContent('0 USDC')
+    expect(container).not.toHaveTextContent(S.BRAVE_WALLET_SHORTCUT_LOADING)
   })
 
   it("doesn't wait for a private balance that is unavailable", () => {

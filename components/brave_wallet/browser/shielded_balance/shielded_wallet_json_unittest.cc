@@ -169,8 +169,9 @@ TEST(ShieldedWalletJsonUnitTest, ParseShieldedSyncRequests) {
 TEST(ShieldedWalletJsonUnitTest, ParseShieldedBalance) {
   const auto balance = ParseShieldedBalance(ParseJsonDict(kBalance));
   ASSERT_TRUE(balance);
-  EXPECT_EQ(balance->ready, "99500000");
-  EXPECT_EQ(balance->waiting, "49750000");
+  ASSERT_TRUE(balance->totals);
+  EXPECT_EQ(balance->totals->ready, "99500000");
+  EXPECT_EQ(balance->totals->waiting, "49750000");
   ASSERT_EQ(balance->notes.size(), 2u);
   EXPECT_EQ(balance->notes[0],
             mojom::ShieldedNote::New("99500000", true, 0, "0x01"));
@@ -178,6 +179,25 @@ TEST(ShieldedWalletJsonUnitTest, ParseShieldedBalance) {
             mojom::ShieldedNote::New("49750000", false, 1, "0x02"));
   EXPECT_EQ(balance->minimum_deposit, "25000000");
   EXPECT_EQ(balance->deposit_fee_bps, 50u);
+}
+
+TEST(ShieldedWalletJsonUnitTest, RecoveryRequiresOnlyVerifiedDeposits) {
+  auto dict = ParseJsonDict(kBalance);
+  dict.Set("depositsMatchChain", true);
+  dict.Set("listsMatchChain", false);
+  auto balance = ParseShieldedBalance(dict);
+  ASSERT_TRUE(balance);
+  EXPECT_FALSE(balance->totals);
+  ASSERT_EQ(balance->notes.size(), 2u);
+  EXPECT_EQ(balance->notes[0],
+            mojom::ShieldedNote::New("99500000", false, 0, "0x01"));
+  EXPECT_EQ(balance->notes[1],
+            mojom::ShieldedNote::New("49750000", false, 1, "0x02"));
+
+  dict.Set("depositsMatchChain", false);
+  EXPECT_FALSE(ParseShieldedBalance(dict));
+  dict.Set("listsMatchChain", true);
+  EXPECT_FALSE(ParseShieldedBalance(dict));
 }
 
 TEST(ShieldedWalletJsonUnitTest, ParseShieldedBalanceRefusesInvalidBalance) {

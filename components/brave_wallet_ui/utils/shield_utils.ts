@@ -101,8 +101,8 @@ export const getShieldExit = (transaction: Transaction) => {
     : undefined
 }
 
-/** The deposits that the pool hasn't approved. */
-export const getWaitingNotes = ({
+/** Unspent deposits whose approval is pending or unknown. */
+export const getRecoverableNotes = ({
   notes,
 }: Pick<BraveWallet.ShieldedBalance, 'notes'>) =>
   notes.filter(({ value, isApproved }) => !isApproved && value !== '0')

@@ -46,6 +46,8 @@ pub struct Balance {
     pub notes: Vec<BalanceNote>,
     /// The last block that the last complete sync has seen.
     pub block: Option<u64>,
+    /// Enough for a public exit, even if the approval list is unavailable.
+    pub deposits_match_chain: bool,
     pub lists_match_chain: bool,
     pub minimum_deposit: Option<Amount>,
     pub deposit_fee_bps: Option<Bps>,
@@ -129,6 +131,7 @@ impl Wallet {
             waiting: sum(false),
             notes,
             block: self.pool.as_ref().map(|pool| pool.head),
+            deposits_match_chain: self.pool.as_ref().is_some_and(Pool::deposits_match),
             lists_match_chain: self.pool.as_ref().is_some_and(Pool::lists_match),
             minimum_deposit: self.pool.as_ref().map(|pool| pool.terms.minimum_deposit),
             deposit_fee_bps: self.pool.as_ref().map(|pool| pool.terms.deposit_fee),

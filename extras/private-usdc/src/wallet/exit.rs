@@ -13,7 +13,11 @@ impl Wallet {
     /// doesn't have to approve the deposit for that, and it keeps its fee. The
     /// contract only takes the transaction from the depositor.
     pub fn exit(&self, deposit: u64) -> Result<Transaction, Error> {
-        self.pool()?;
+        // Sync runs again before creating the exit, so recheck the deposit
+        // tree even if it matched when the user opened the page.
+        if !self.pool()?.deposits_match() {
+            return Err(Error::ListsDontMatch);
+        }
         let note = self
             .notes
             .iter()

@@ -21,8 +21,7 @@ import {
 import { createMockContractCall } from './mock-transaction-info'
 
 export const mockShieldedBalance: BraveWallet.ShieldedBalance = {
-  ready: '99500000',
-  waiting: '0',
+  totals: { ready: '99500000', waiting: '0' },
   minimumDeposit: '10000000',
   depositFeeBps: 50,
   notes: [

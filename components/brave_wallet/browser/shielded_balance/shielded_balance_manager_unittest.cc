@@ -123,7 +123,8 @@ class FakeShieldedWallet : public ShieldedWallet {
       return nullptr;
     }
     auto balance = mojom::ShieldedBalance::New();
-    balance->ready = base::NumberToString(complete_sync_count_);
+    balance->totals = mojom::ShieldedTotals::New(
+        base::NumberToString(complete_sync_count_), "0");
     return balance;
   }
 
@@ -208,7 +209,8 @@ class ShieldedBalanceManagerUnitTest : public testing::Test {
   std::string GetReadyBalance() {
     TestFuture<mojom::ShieldedBalancePtr> balance;
     manager_->GetBalance(balance.GetCallback());
-    return balance.Get() ? balance.Get()->ready : "";
+    return balance.Get() && balance.Get()->totals ? balance.Get()->totals->ready
+                                                  : "";
   }
 
   // Waits until `count` requests have no answer yet.

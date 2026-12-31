@@ -38,6 +38,7 @@ fn nothing_is_known_before_a_sync() {
             "waiting": "0",
             "notes": [],
             "block": null,
+            "depositsMatchChain": false,
             "listsMatchChain": false,
             "minimumDeposit": null,
             "depositFeeBps": null,
@@ -81,6 +82,7 @@ fn deposits_wait_for_approval() {
                 },
             ],
             "block": FIRST_BLOCK + 1,
+            "depositsMatchChain": true,
             "listsMatchChain": true,
             "minimumDeposit": "25000000",
             "depositFeeBps": 50,
@@ -178,6 +180,73 @@ fn lists_only_count_with_the_root_of_the_chain() {
 }
 
 #[test]
+fn a_fresh_wallet_can_recover_a_deposit_without_the_approval_server() {
+    let mut pool = FakePool::new();
+    let label = pool.deposit(0, 100);
+    pool.approved = vec![label];
+    pool.withdraw(0, 0, label, 40, 60);
+    let mut wallet = FakePool::wallet();
+    pool.approval_server_online = false;
+    pool.sync(&mut wallet).unwrap();
+
+    let balance = wallet.balance();
+    assert!(balance.deposits_match_chain);
+    assert!(!balance.lists_match_chain);
+    assert_eq!(notes(&wallet), [(60, false)]);
+    assert!(matches!(wallet.exit(0), Err(Error::ProverNotLoaded)));
+    assert!(matches!(
+        wallet.withdraw(address(RECEIVER), Amount(60), None),
+        Err(Error::ListsDontMatch)
+    ));
+
+    pool.approval_server_online = true;
+    pool.sync(&mut wallet).unwrap();
+    assert!(wallet.balance().lists_match_chain);
+    assert_eq!(notes(&wallet), [(60, true)]);
+}
+
+#[test]
+fn recovery_follows_a_replaced_deposit_while_the_approval_server_is_down() {
+    let mut pool = FakePool::new();
+    pool.approval_server_online = false;
+    pool.head += 1;
+    pool.deposit(0, 100);
+    let mut wallet = FakePool::wallet();
+    pool.sync(&mut wallet).unwrap();
+    assert!(wallet.balance().deposits_match_chain);
+
+    // A reorganization replaces the last leaf without changing the tree size.
+    pool.drop_blocks_after(FIRST_BLOCK);
+    pool.leaves.pop();
+    pool.head += 1;
+    pool.deposit(0, 50);
+    pool.sync(&mut wallet).unwrap();
+    assert!(wallet.balance().deposits_match_chain);
+    assert!(!wallet.balance().lists_match_chain);
+    assert_eq!(notes(&wallet), [(50, false)]);
+}
+
+#[test]
+fn an_exit_rechecks_the_deposit_tree_after_a_refresh() {
+    let mut pool = FakePool::new();
+    pool.deposit(0, 100);
+    let mut wallet = FakePool::wallet();
+    pool.approval_server_online = false;
+    pool.sync(&mut wallet).unwrap();
+    assert!(wallet.balance().deposits_match_chain);
+
+    // The node now reports a different root for the same events.
+    pool.sync_with(&mut wallet, |round, answers| {
+        if round == 1 {
+            answers[0]["result"] = json!(Words::default().uint(Fr::from(1)).hex());
+        }
+    })
+    .unwrap();
+    assert!(!wallet.balance().deposits_match_chain);
+    assert!(matches!(wallet.exit(0), Err(Error::ListsDontMatch)));
+}
+
+#[test]
 fn known_lists_count_while_the_server_is_down() {
     let mut pool = FakePool::new();
     pool.approved = vec![pool.deposit(0, 100)];
@@ -185,18 +254,14 @@ fn known_lists_count_while_the_server_is_down() {
     pool.sync(&mut wallet).unwrap();
 
     pool.deposit(1, 50);
-    let without_lists = |round, answers: &mut Vec<Value>| {
-        if round == 0 {
-            answers[0] = Value::Null;
-        }
-    };
-    pool.sync_with(&mut wallet, without_lists).unwrap();
+    pool.approval_server_online = false;
+    pool.sync(&mut wallet).unwrap();
     assert_eq!(notes(&wallet), [(100, true), (50, false)]);
     assert!(wallet.balance().lists_match_chain);
 
     // The chain has a newer list.
     pool.approved.push(Fr::from(1));
-    pool.sync_with(&mut wallet, without_lists).unwrap();
+    pool.sync(&mut wallet).unwrap();
     assert_eq!(notes(&wallet), [(100, false), (50, false)]);
 }
 
@@ -505,7 +570,9 @@ fn exits_have_valid_proofs() {
     let left = pool.withdraw(0, 0, label, 40_000_000, 60_000_000);
     let mut wallet = FakePool::wallet();
     wallet.load_prover(Circuit::Commitment, prover(Circuit::Commitment, "commitment"));
+    pool.approval_server_online = false;
     pool.sync(&mut wallet).unwrap();
+    assert!(!wallet.balance().lists_match_chain);
 
     // One that isn't approved, and what a payment has left of the other one.
     let second = Fr::from(1_001);

@@ -23,7 +23,7 @@ import { formatLocale, getLocale } from '$web-common/locale'
 import {
   formatUsdc,
   getShieldDeposit,
-  getWaitingNotes,
+  getRecoverableNotes,
   getShieldExit,
 } from '$wallet/utils/shield_utils'
 import {
@@ -88,8 +88,10 @@ export const PrivateBalance = () => {
   // Without gasless swaps, the ETH for the network would come from an account
   // that others know.
   const canEarn = isEarnEnabled() && isGaslessSwapEnabled()
-  const isWaiting = !!balance && balance.waiting !== '0'
-  const waitingNotes = balance ? getWaitingNotes(balance) : []
+  const totals = balance?.totals
+  const isWaiting = totals && totals.waiting !== '0'
+  const recoverableNotes =
+    balance && !isUnavailable ? getRecoverableNotes(balance) : []
 
   // render
   return (
@@ -116,15 +118,15 @@ export const PrivateBalance = () => {
             {getLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_CARD_TITLE)}
           </Text>
         </Row>
-        {balance ? (
+        {totals ? (
           <Text
             variant='heading.h1'
             textColor='primary'
           >
-            {formatUsdc(balance.ready)}
+            {formatUsdc(totals.ready)}
           </Text>
         ) : (
-          !isUnavailable && <ProgressRing />
+          !isUnavailable && !balance && <ProgressRing />
         )}
         {(isShielding || isWaiting) && (
           <WaitingRow>
@@ -136,7 +138,7 @@ export const PrivateBalance = () => {
             >
               {isWaiting
                 ? formatLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_WAITING, {
-                    $1: formatUsdc(balance.waiting),
+                    $1: formatUsdc(totals.waiting),
                   })
                 : getLocale(
                     needsConfirmation
@@ -148,9 +150,14 @@ export const PrivateBalance = () => {
         )}
       </BalanceCard>
 
-      {waitingNotes.length > 0 && (
+      {balance && !totals && !isUnavailable && (
+        <Alert type='warning'>
+          {getLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_APPROVALS_UNAVAILABLE)}
+        </Alert>
+      )}
+      {recoverableNotes.length > 0 && (
         <WaitingDeposits
-          notes={waitingNotes}
+          notes={recoverableNotes}
           isTakingBack={isTakingBack}
         />
       )}
@@ -170,7 +177,7 @@ export const PrivateBalance = () => {
           {getLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_RISK_WARNING)}
         </Alert>
       </Column>
-      {balance && (
+      {balance && totals && !isUnavailable && (
         <>
           <SegmentedControl
             value={view}

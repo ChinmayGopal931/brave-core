@@ -13,7 +13,7 @@ import {
   getMaxShieldedPayment,
   getShieldDeposit,
   getShieldedPaymentWarning,
-  getWaitingNotes,
+  getRecoverableNotes,
   getShieldExit,
   splitShieldAmount,
   USDC_POOL_ADDRESS,
@@ -133,7 +133,7 @@ describe('shield utils', () => {
   })
 
   it('finds the deposits that can be taken back', () => {
-    expect(getWaitingNotes(balance)).toEqual([balance.notes[2]])
+    expect(getRecoverableNotes(balance)).toEqual([balance.notes[2]])
   })
 
   it('finds the largest payment', () => {

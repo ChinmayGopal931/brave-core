@@ -32,6 +32,8 @@ dictionary BalanceResponse {
   required DOMString ready;
   required DOMString waiting;
   required sequence<Note> notes;
+  // Older libraries report only the combined result.
+  boolean depositsMatchChain;
   // If not, approved notes can look like waiting ones.
   required boolean listsMatchChain;
   // These two are null until a sync was complete.

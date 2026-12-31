@@ -108,23 +108,26 @@ std::optional<ShieldedWallet::Requests> ParseShieldedSyncRequests(
 mojom::ShieldedBalancePtr ParseShieldedBalance(
     const base::DictValue& response) {
   auto parsed = shielded_wallet_responses::BalanceResponse::FromValue(response);
-  if (!parsed || !parsed->lists_match_chain ||
+  if (!parsed ||
+      !parsed->deposits_match_chain.value_or(parsed->lists_match_chain) ||
       !base::IsValueInRangeForNumericType<uint32_t>(parsed->deposit_fee_bps)) {
     return nullptr;
   }
 
   auto balance = mojom::ShieldedBalance::New();
-  balance->ready = std::move(parsed->ready);
-  balance->waiting = std::move(parsed->waiting);
+  if (parsed->lists_match_chain) {
+    balance->totals = mojom::ShieldedTotals::New(std::move(parsed->ready),
+                                                 std::move(parsed->waiting));
+  }
   balance->minimum_deposit = std::move(parsed->minimum_deposit);
   balance->deposit_fee_bps = parsed->deposit_fee_bps;
   for (auto& note : parsed->notes) {
     if (!base::IsValueInRangeForNumericType<uint32_t>(note.deposit)) {
       return nullptr;
     }
-    balance->notes.push_back(
-        mojom::ShieldedNote::New(std::move(note.value), note.approved,
-                                 note.deposit, std::move(note.depositor)));
+    balance->notes.push_back(mojom::ShieldedNote::New(
+        std::move(note.value), parsed->lists_match_chain && note.approved,
+        note.deposit, std::move(note.depositor)));
   }
   return balance;
 }

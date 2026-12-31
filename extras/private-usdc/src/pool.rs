@@ -125,12 +125,15 @@ impl Pool {
 
         let mut leaves = lists.state_tree_leaves.unwrap_or_else(|| deposits.into_leaves());
         leaves.truncate(chain.leaf_count);
-        // The server can be behind the chain.
+        // The list can lag behind the chain. A reorganization can also
+        // replace a leaf we already have, even when the size stays the same.
         for event in &events {
-            if let EventKind::Leaf { index, leaf } = event.kind
-                && index == leaves.len()
-            {
-                leaves.push(leaf);
+            if let EventKind::Leaf { index, leaf } = event.kind {
+                if let Some(entry) = leaves.get_mut(index) {
+                    *entry = leaf;
+                } else if index == leaves.len() {
+                    leaves.push(leaf);
+                }
             }
         }
         Self {
@@ -142,10 +145,15 @@ impl Pool {
         }
     }
 
+    /// The deposit tree can be rebuilt from chain events alone.
+    pub fn deposits_match(&self) -> bool {
+        !self.deposits.leaves().is_empty()
+    }
+
     /// Whether both lists give the roots that the chain has. If not, a new sync
     /// a moment later helps.
     pub fn lists_match(&self) -> bool {
-        !self.deposits.leaves().is_empty() && !self.approved.leaves().is_empty()
+        self.deposits_match() && !self.approved.leaves().is_empty()
     }
 }
 

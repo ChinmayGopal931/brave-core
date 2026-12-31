@@ -10,7 +10,8 @@ module brave_wallet.mojom;
 // What is left of one deposit.
 struct ShieldedNote {
   string value;
-  // The pool has checked where the money comes from, so that it can be sent.
+  // True only with verified approval. If totals are unavailable, the
+  // approval status of every note is unknown.
   bool is_approved;
   // The number of the deposit, for `CreateExit`.
   uint32 deposit;
@@ -18,11 +19,15 @@ struct ShieldedNote {
   string depositor;
 };
 
-struct ShieldedBalance {
-  // The sum of all approved notes.
+struct ShieldedTotals {
   string ready;
-  // The sum of the others.
   string waiting;
+};
+
+struct ShieldedBalance {
+  // Without a verified approval list the notes can only be taken back in
+  // public. There is no reliable split between ready and waiting.
+  ShieldedTotals? totals;
   array<ShieldedNote> notes;
   string minimum_deposit;
   // What the pool keeps of a deposit, in hundredths of a percent.
