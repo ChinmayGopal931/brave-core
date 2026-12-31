@@ -13,12 +13,10 @@ import {
 } from '$wallet/constants/types'
 import type {
   TokenSpending, //
-} from '$wallet/common/hooks/use_is_approval_missing'
-import type {
-  Props as ConfirmRejectButtonsProps, //
-} from '../confirm_reject_buttons/confirm_reject_buttons'
+} from '$wallet/common/hooks/use_approval_status'
 
 // Utils
+import { clickButton, getButton } from '$wallet/utils/nala_test_utils'
 import { getAPIProxy } from '../../../common/async/bridge'
 import {
   deserializeTransaction, //
@@ -42,24 +40,13 @@ import {
 // Components
 import { ConfirmationLayout } from './confirmation_layout'
 
-// The real button waits before it can be clicked.
-jest.mock('../confirm_reject_buttons/confirm_reject_buttons', () => ({
-  ConfirmRejectButtons: ({
-    isConfirmButtonDisabled,
-    onConfirm,
-    onReject,
-  }: ConfirmRejectButtonsProps) => (
-    <>
-      <button
-        disabled={isConfirmButtonDisabled}
-        onClick={onConfirm}
-      >
-        Confirm
-      </button>
-      <button onClick={onReject}>Reject</button>
-    </>
-  ),
+// Keep the real Nala controls, without the unrelated confirmation delay.
+jest.mock('$wallet/common/hooks/use_disabled_delay', () => ({
+  useDisabledDelay: () => false,
 }))
+
+const CONFIRM = S.BRAVE_WALLET_ALLOW_SPEND_CONFIRM_BUTTON
+const REJECT = S.BRAVE_WALLET_ALLOW_SPEND_REJECT_BUTTON
 
 const TOKEN = '0x1111111111111111111111111111111111111111'
 
@@ -77,7 +64,7 @@ const renderLayout = async ({
 }: {
   transaction?: SerializableTransactionInfo
   etherBalance?: string
-  allowance?: string
+  allowance?: string | Promise<string>
   spending?: TokenSpending
 } = {}) => {
   const store = createMockStore(
@@ -94,11 +81,14 @@ const renderLayout = async ({
     },
   )
   const { jsonRpcService, txService } = getAPIProxy()
-  jsonRpcService.getERC20TokenAllowance = jest.fn().mockResolvedValue({
-    allowance,
-    error: BraveWallet.ProviderError.kSuccess,
+  jsonRpcService.getERC20TokenAllowance = jest.fn(async () => ({
+    allowance: await allowance,
+    error:
+      allowance === ''
+        ? BraveWallet.ProviderError.kInternalError
+        : BraveWallet.ProviderError.kSuccess,
     errorMessage: '',
-  })
+  }))
   txService.approveTransaction = jest.fn().mockResolvedValue({ status: true })
   txService.rejectTransaction = jest.fn().mockResolvedValue({ status: true })
   render(
@@ -110,19 +100,19 @@ const renderLayout = async ({
     />,
     renderComponentOptionsWithMockStore(store),
   )
-  await screen.findByText('Confirm')
+  await screen.findByText(CONFIRM)
   return txService
 }
 
 describe('ConfirmationLayout', () => {
   it.each([
-    ['Confirm', 'approveTransaction', 'rejectTransaction'],
-    ['Reject', 'rejectTransaction', 'approveTransaction'],
+    [CONFIRM, 'approveTransaction', 'rejectTransaction'],
+    [REJECT, 'rejectTransaction', 'approveTransaction'],
   ] as const)(
     'does what the button "%s" says',
     async (button, method, otherMethod) => {
       const txService = await renderLayout()
-      await act(async () => screen.getByText(button).click())
+      await clickButton(button)
       expect(txService[method]).toHaveBeenCalledWith(
         BraveWallet.CoinType.ETH,
         contractCall.chainId,
@@ -134,7 +124,42 @@ describe('ConfirmationLayout', () => {
 
   it("doesn't confirm what the account can't pay", async () => {
     await renderLayout({ etherBalance: '0' })
-    expect(screen.getByText('Confirm')).toBeDisabled()
+    expect(getButton(CONFIRM)).toBeDisabled()
+  })
+
+  it('keeps Confirm disabled until the allowance arrives', async () => {
+    const { promise, resolve } = Promise.withResolvers<string>()
+    const txService = await renderLayout({
+      allowance: promise,
+      spending: { tokenAddress: TOKEN, amount: '100' },
+    })
+    const confirm = getButton(CONFIRM)
+    expect(confirm).toBeDisabled()
+    confirm.click()
+    expect(txService.approveTransaction).not.toHaveBeenCalled()
+    await act(async () => resolve('0x64'))
+    expect(confirm).toBeEnabled()
+  })
+
+  it('keeps Reject available if the allowance check fails', async () => {
+    jest.spyOn(console, 'error').mockImplementation()
+    jest.spyOn(console, 'log').mockImplementation()
+    const txService = await renderLayout({
+      allowance: '',
+      spending: { tokenAddress: TOKEN, amount: '100' },
+    })
+    await screen.findByText(S.BRAVE_WALLET_APPROVAL_UNAVAILABLE_ERROR)
+    const confirm = getButton(CONFIRM)
+    expect(confirm).toBeDisabled()
+    confirm.click()
+    expect(txService.approveTransaction).not.toHaveBeenCalled()
+    expect(getButton(REJECT)).toBeEnabled()
+    await clickButton(REJECT)
+    expect(txService.rejectTransaction).toHaveBeenCalledWith(
+      BraveWallet.CoinType.ETH,
+      contractCall.chainId,
+      contractCall.id,
+    )
   })
 
   it.each([
@@ -150,9 +175,7 @@ describe('ConfirmationLayout', () => {
       expect(
         screen.queryAllByText(S.BRAVE_WALLET_APPROVAL_MISSING_ERROR),
       ).toHaveLength(errorCount)
-      expect(screen.getByText<HTMLButtonElement>('Confirm').disabled).toBe(
-        errorCount === 1,
-      )
+      expect(getButton(CONFIRM).disabled).toBe(errorCount === 1)
     },
   )
 

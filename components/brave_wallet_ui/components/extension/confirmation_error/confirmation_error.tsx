@@ -13,6 +13,7 @@ import {
 } from '../../../common/hooks/use-multi-chain-buy-assets'
 
 // Types
+import type { ApprovalStatus } from '$wallet/common/hooks/use_approval_status'
 import { BraveWallet } from '../../../constants/types'
 import { ParsedTransaction } from '../../../utils/tx-utils'
 
@@ -28,7 +29,7 @@ import { Row } from '../../shared/style'
 export interface Props {
   insufficientFundsError?: boolean
   insufficientFundsForGasError?: boolean
-  isApprovalMissing?: boolean
+  approvalStatus?: ApprovalStatus
   transactionDetails?: ParsedTransaction
   transactionsNetwork?: BraveWallet.NetworkInfo
   account?: BraveWallet.AccountInfo
@@ -38,7 +39,7 @@ export const ConfirmationError = (props: Props) => {
   const {
     insufficientFundsError,
     insufficientFundsForGasError,
-    isApprovalMissing,
+    approvalStatus,
     transactionDetails,
     transactionsNetwork,
     account,
@@ -56,15 +57,18 @@ export const ConfirmationError = (props: Props) => {
       !insufficientFundsForGasError && insufficientFundsError
         ? getLocale(S.BRAVE_WALLET_SWAP_INSUFFICIENT_BALANCE)
         : undefined,
-      isApprovalMissing
+      approvalStatus === 'missing'
         ? getLocale(S.BRAVE_WALLET_APPROVAL_MISSING_ERROR)
+        : undefined,
+      approvalStatus === 'unavailable'
+        ? getLocale(S.BRAVE_WALLET_APPROVAL_UNAVAILABLE_ERROR)
         : undefined,
     ].filter((error): error is string => Boolean(error))
   }, [
     transactionDetails,
     insufficientFundsForGasError,
     insufficientFundsError,
-    isApprovalMissing,
+    approvalStatus,
   ])
 
   // Computed

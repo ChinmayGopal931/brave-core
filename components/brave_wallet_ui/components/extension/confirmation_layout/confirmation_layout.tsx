@@ -8,8 +8,8 @@ import * as React from 'react'
 // Hooks
 import {
   TokenSpending,
-  useIsApprovalMissing,
-} from '$wallet/common/hooks/use_is_approval_missing'
+  useApprovalStatus,
+} from '$wallet/common/hooks/use_approval_status'
 import {
   usePendingTransactions, //
 } from '$wallet/common/hooks/use-pending-transaction'
@@ -100,10 +100,7 @@ export const ConfirmationLayout = ({
     transactionsNetwork,
     transactionsQueueLength,
   } = usePendingTransactions()
-  const isApprovalMissing = useIsApprovalMissing(
-    selectedPendingTransaction,
-    spending,
-  )
+  const approvalStatus = useApprovalStatus(selectedPendingTransaction, spending)
 
   if (!selectedPendingTransaction || !transactionDetails) {
     return <LoadingPanel />
@@ -184,7 +181,7 @@ export const ConfirmationLayout = ({
                   <ConfirmationError
                     insufficientFundsError={insufficientFundsError}
                     insufficientFundsForGasError={insufficientFundsForGasError}
-                    isApprovalMissing={isApprovalMissing}
+                    approvalStatus={approvalStatus}
                     transactionDetails={transactionDetails}
                     transactionsNetwork={transactionsNetwork}
                     account={fromAccount}
@@ -199,7 +196,7 @@ export const ConfirmationLayout = ({
               onConfirm={onConfirm ?? onConfirmTransaction}
               onReject={onReject}
               isConfirmButtonDisabled={
-                isConfirmButtonDisabled || isApprovalMissing
+                isConfirmButtonDisabled || approvalStatus !== 'ready'
               }
               confirmationId={selectedPendingTransaction.id}
             />
