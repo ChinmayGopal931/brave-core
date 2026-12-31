@@ -129,8 +129,12 @@ class ZCashResolveTransactionStatusTaskTest : public testing::Test {
         ZCashWalletService::ResolveTransactionStatusResult, std::string>>
         tx_result_future;
     task->Start(tx_result_future.GetCallback());
-    return tx_result_future.Take();
+    auto result = tx_result_future.Take();
+    lookup_ = task->status_lookup();
+    return result;
   }
+
+  mojom::ZCashStatusLookup lookup_ = mojom::ZCashStatusLookup::kUnknown;
 
  private:
   // Must be declared before `task_environment_`.
@@ -478,6 +482,10 @@ TEST_F(ZCashResolveTransactionStatusTaskPrivateTest, NeverAsksInPublic) {
 
 TEST_F(ZCashResolveTransactionStatusTaskPrivateTest,
        AsksInPublicAboutOldTransaction) {
+  // Check the last covered block during an outage, then cross the boundary.
+  EXPECT_CALL(zcash_rpc(), GetTransaction).Times(0);
+  EXPECT_FALSE(Resolve(4999, base::unexpected("down")).has_value());
+  EXPECT_EQ(lookup_, mojom::ZCashStatusLookup::kPrivateDelayed);
   EXPECT_CALL(zcash_rpc(), GetTransaction)
       .WillOnce([](auto&, auto&, ZCashRpc::GetTransactionCallback callback) {
         std::move(callback).Run(
@@ -485,6 +493,17 @@ TEST_F(ZCashResolveTransactionStatusTaskPrivateTest,
       });
   EXPECT_EQ(Resolve(5000, base::unexpected("down")),
             ZCashWalletService::ResolveTransactionStatusResult::kCompleted);
+  EXPECT_EQ(lookup_, mojom::ZCashStatusLookup::kById);
+}
+
+TEST_F(ZCashResolveTransactionStatusTaskPrivateTest, RecoversPrivately) {
+  EXPECT_CALL(zcash_rpc(), GetTransaction).Times(0);
+  EXPECT_FALSE(Resolve(1009, base::unexpected("down")).has_value());
+  EXPECT_EQ(lookup_, mojom::ZCashStatusLookup::kPrivateDelayed);
+  EXPECT_EQ(
+      Resolve(1010, ZCashPrivateStatusClient::Status{.mined_height = 1005}),
+      ZCashWalletService::ResolveTransactionStatusResult::kCompleted);
+  EXPECT_EQ(lookup_, mojom::ZCashStatusLookup::kPrivate);
 }
 
 }  // namespace brave_wallet

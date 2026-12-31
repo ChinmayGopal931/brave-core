@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "base/barrier_callback.h"
+#include "base/cancelable_callback.h"
 #include "base/check.h"
 #include "base/check_is_test.h"
 #include "base/containers/span.h"
@@ -59,6 +60,14 @@ bool IsShieldedToken(mojom::ZCashTokenType token_type) {
 }
 
 }  // namespace
+
+struct ZCashWalletService::PendingShieldSync {
+  mojom::AccountIdPtr account_id;
+  StartShieldSyncCallback callback;
+  // Pausing cancels this preflight only. A late reply must not start a new
+  // sync or interfere with an independent reset requested by the user.
+  base::CancelableOnceCallback<void(const std::optional<std::string>&)> rewind;
+};
 
 void ZCashWalletService::Bind(
     mojo::PendingReceiver<mojom::ZCashWalletService> receiver) {
@@ -210,16 +219,19 @@ void ZCashWalletService::StartShieldSync(mojom::AccountIdPtr account_id,
 
   if (IsZCashIronwoodEnabled() &&
       !keyring_service_->GetZCashIronwoodSyncStateReset(account_id)) {
-    if (!pending_sync_callback_.is_null()) {
+    if (pending_sync_) {
       std::move(callback).Run("Already in sync");
       return;
     }
-    pending_sync_callback_ = std::move(callback);
-    ResetSyncStateToIronwoodActivationInternal(
-        account_id.Clone(), /*persist_flag_on_success=*/true,
+    pending_sync_ = std::make_unique<PendingShieldSync>();
+    pending_sync_->account_id = account_id.Clone();
+    pending_sync_->callback = std::move(callback);
+    pending_sync_->rewind.Reset(
         base::BindOnce(&ZCashWalletService::OnIronwoodRewindBeforeShieldSync,
-                       ironwood_rewind_weak_ptr_factory_.GetWeakPtr(),
-                       account_id.Clone(), to));
+                       ironwood_rewind_weak_ptr_factory_.GetWeakPtr(), to));
+    ResetSyncStateToIronwoodActivationInternal(
+        std::move(account_id), /*persist_flag_on_success=*/true,
+        pending_sync_->rewind.callback());
     return;
   }
 
@@ -253,52 +265,69 @@ void ZCashWalletService::StartShieldSyncInternal(
   auto [it, inserted] = shield_sync_services_.emplace(std::move(account_id),
                                                       std::move(sync_service));
   CHECK(inserted);
+  auto manager = auto_sync_managers_.find(it->first);
+  if (manager != auto_sync_managers_.end() && !manager->second->IsStarted()) {
+    manager->second->Resume();
+  }
   it->second->StartSyncing(to == 0 ? std::nullopt
                                    : std::optional<uint32_t>(to));
 
   std::move(callback).Run(std::nullopt);
 }
 
+bool ZCashWalletService::IsPendingShieldSync(
+    const mojom::AccountIdPtr& account_id) const {
+  return pending_sync_ && pending_sync_->account_id == account_id;
+}
+
 void ZCashWalletService::OnIronwoodRewindBeforeShieldSync(
-    mojom::AccountIdPtr account_id,
     uint32_t to,
     const std::optional<std::string>& error) {
-  if (pending_sync_callback_.is_null()) {
-    return;
-  }
-  auto callback = std::move(pending_sync_callback_);
-
+  auto pending = std::move(pending_sync_);
   if (error) {
-    OnSyncError(account_id, *error);
-    std::move(callback).Run(error);
+    OnSyncError(pending->account_id, *error);
+    std::move(pending->callback).Run(error);
     return;
   }
 
-  StartShieldSyncInternal(std::move(account_id), to, std::move(callback));
+  StartShieldSyncInternal(std::move(pending->account_id), to,
+                          std::move(pending->callback));
 }
 
 void ZCashWalletService::StopShieldSync(mojom::AccountIdPtr account_id,
                                         StopShieldSyncCallback callback) {
-  if (IsZCashShieldedTransactionsEnabled()) {
-    auto it = shield_sync_services_.find(account_id);
-    if (it != shield_sync_services_.end()) {
-      shield_sync_services_.erase(it);
-      OnSyncStop(account_id);
-    } else {
-      std::move(callback).Run("Not syncing");
-      return;
-    }
-    std::move(callback).Run(std::nullopt);
+  if (!IsZCashShieldedTransactionsEnabled()) {
+    std::move(callback).Run("Not supported");
     return;
   }
-  std::move(callback).Run("Not supported");
+
+  StartShieldSyncCallback cancelled_start;
+  if (IsPendingShieldSync(account_id)) {
+    cancelled_start = std::move(pending_sync_->callback);
+    pending_sync_.reset();
+  } else if (!shield_sync_services_.erase(account_id)) {
+    std::move(callback).Run("Not syncing");
+    return;
+  }
+
+  // Pause lasts until the next manual sync or wallet lock. Closing the
+  // popup leaves the account's manager in place.
+  auto manager = auto_sync_managers_.find(account_id);
+  if (manager != auto_sync_managers_.end()) {
+    manager->second->Pause();
+  }
+  OnSyncStop(account_id);
+  if (cancelled_start) {
+    std::move(cancelled_start).Run("Sync paused");
+  }
+  std::move(callback).Run(std::nullopt);
 }
 
 void ZCashWalletService::IsSyncInProgress(mojom::AccountIdPtr account_id,
                                           IsSyncInProgressCallback callback) {
   if (IsZCashShieldedTransactionsEnabled()) {
     std::move(callback).Run(shield_sync_services_.contains(account_id) ||
-                                !pending_sync_callback_.is_null(),
+                                IsPendingShieldSync(account_id),
                             std::nullopt);
     return;
   }
@@ -843,7 +872,7 @@ void ZCashWalletService::ResetSyncState(mojom::AccountIdPtr account_id,
 void ZCashWalletService::ResetSyncStateToIronwoodActivation(
     mojom::AccountIdPtr account_id,
     ResetSyncStateToIronwoodActivationCallback callback) {
-  if (!pending_sync_callback_.is_null()) {
+  if (pending_sync_) {
     std::move(callback).Run("Sync in progress");
     return;
   }
@@ -1324,6 +1353,9 @@ void ZCashWalletService::OnGetAccountMetaForResetSyncStateToIronwoodActivation(
     ResetSyncStateToIronwoodActivationCallback callback,
     base::expected<std::optional<OrchardStorage::AccountMeta>,
                    OrchardStorage::Error> result) {
+  if (callback.IsCancelled()) {
+    return;
+  }
   if (!result.has_value()) {
     std::move(callback).Run(result.error().message);
     return;
@@ -1368,6 +1400,9 @@ void ZCashWalletService::OnGetTreeStateForResetSyncStateToIronwoodActivation(
     bool persist_flag_on_success,
     ResetSyncStateToIronwoodActivationCallback callback,
     base::expected<zcash::mojom::TreeStatePtr, std::string> result) {
+  if (callback.IsCancelled()) {
+    return;
+  }
   if (!result.has_value() || !result.value() ||
       result.value()->height != rewind_height) {
     std::move(callback).Run("Failed to retrieve tree state");
@@ -1394,6 +1429,9 @@ void ZCashWalletService::OnRewindForResetSyncStateToIronwoodActivation(
     bool persist_flag_on_success,
     ResetSyncStateToIronwoodActivationCallback callback,
     base::expected<OrchardStorage::Result, OrchardStorage::Error> result) {
+  if (callback.IsCancelled()) {
+    return;
+  }
   if (!result.has_value()) {
     std::move(callback).Run(result.error().message);
     return;
@@ -1452,9 +1490,10 @@ void ZCashWalletService::OnTransactionResolvedForStatus(
     ZCashResolveTransactionStatusTask* task,
     GetTransactionStatusCallback callback,
     base::expected<ResolveTransactionStatusResult, std::string> result) {
+  const auto lookup = task->status_lookup();
   CHECK(resolve_transaction_status_tasks_.erase(task));
 
-  std::move(callback).Run(std::move(result));
+  std::move(callback).Run(lookup, std::move(result));
 }
 
 void ZCashWalletService::OnCreateTransparentTransactionTaskDone(
@@ -1486,8 +1525,9 @@ void ZCashWalletService::Unlocked() {
 }
 
 void ZCashWalletService::Locked() {
-  if (!pending_sync_callback_.is_null()) {
-    std::move(pending_sync_callback_).Run("Wallet locked");
+  if (pending_sync_) {
+    auto pending = std::move(pending_sync_);
+    std::move(pending->callback).Run("Wallet locked");
   }
   ironwood_rewind_weak_ptr_factory_.InvalidateWeakPtrs();
   auto_sync_managers_.clear();
@@ -1497,7 +1537,8 @@ void ZCashWalletService::Locked() {
 void ZCashWalletService::Reset() {
   weak_ptr_factory_.InvalidateWeakPtrs();
   ironwood_rewind_weak_ptr_factory_.InvalidateWeakPtrs();
-  pending_sync_callback_.Reset();
+  pending_sync_.reset();
+  auto_sync_managers_.clear();
   shield_sync_services_.clear();
   sync_state().AsyncCall(&OrchardSyncState::ResetDatabase);
 }
@@ -1508,7 +1549,7 @@ void ZCashWalletService::ShutdownSyncStateForTesting() {
   // sync_state is being reset, AsyncCall DCHECKs because storage is null.
   auto_sync_managers_.clear();
   get_zcash_chain_tip_status_tasks_.clear();
-  pending_sync_callback_.Reset();
+  pending_sync_.reset();
   shield_sync_services_.clear();
   ironwood_rewind_weak_ptr_factory_.InvalidateWeakPtrs();
   weak_ptr_factory_.InvalidateWeakPtrs();

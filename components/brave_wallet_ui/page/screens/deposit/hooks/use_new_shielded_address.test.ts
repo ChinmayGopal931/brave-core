@@ -60,6 +60,20 @@ describe('useNewShieldedAddress', () => {
     expect(renewShieldedAddress).toHaveBeenLastCalledWith(otherAccountId)
   })
 
+  it('forgets the old address when leaving the shielded account', async () => {
+    const { rerender, result } = renderAddress()
+    await waitFor(() =>
+      expect(result.current.accountInfo?.orchardAddress).toBe('address 1'),
+    )
+    rerender(undefined)
+    expect(result.current.accountInfo).toBeUndefined()
+    rerender(accountId)
+    expect(result.current.accountInfo).toBeUndefined()
+    await waitFor(() =>
+      expect(result.current.accountInfo?.orchardAddress).toBe('address 2'),
+    )
+  })
+
   it('gets another address on demand', async () => {
     const { result } = renderAddress()
     await waitFor(() => expect(result.current.accountInfo).toBeDefined())

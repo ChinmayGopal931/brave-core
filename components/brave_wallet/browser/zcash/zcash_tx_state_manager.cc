@@ -45,6 +45,12 @@ std::unique_ptr<TxMeta> ZCashTxStateManager::ValueToTxMeta(
   if (!ValueToBaseTxMeta(value, meta.get())) {
     return nullptr;
   }
+  if (auto raw = value.FindInt("status_lookup")) {
+    auto lookup = static_cast<mojom::ZCashStatusLookup>(*raw);
+    if (mojom::IsKnownEnumValue(lookup)) {
+      meta->set_status_lookup(lookup);
+    }
+  }
   const base::DictValue* tx = value.FindDict("tx");
   if (!tx) {
     return nullptr;

@@ -52,11 +52,26 @@ const clickCopy = async (
 }
 
 describe('CopyAddressButton', () => {
-  beforeEach(() => jest.mocked(copyToClipboard).mockClear())
+  beforeEach(() => {
+    jest.mocked(copyToClipboard).mockReset().mockResolvedValue(true)
+  })
+
+  // jsdom does not provide the native methods used by the Nala dialog.
+  beforeAll(() => {
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true
+    }
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false
+    }
+  })
 
   it('copies the address of an account', async () => {
     await clickCopy(mockAccount)
     expect(copyToClipboard).toHaveBeenCalledWith(mockAccount.address)
+    expect(
+      screen.getByRole('button').querySelector('[name="check-normal"]'),
+    ).not.toBeNull()
   })
 
   it('gets the address of an account that has several', async () => {
@@ -74,5 +89,87 @@ describe('CopyAddressButton', () => {
     jest.spyOn(console, 'error').mockImplementation()
     await clickCopy(mockZecAccount, null)
     expect(copyToClipboard).not.toHaveBeenCalled()
+    expect(
+      screen.getByText(S.BRAVE_WALLET_RECEIVE_ADDRESS_UNAVAILABLE),
+    ).toBeInTheDocument()
   })
+
+  it('offers the exact address for manual copy when the clipboard rejects it', async () => {
+    const previous = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    const writeText = jest
+      .fn()
+      .mockRejectedValue(new Error('Clipboard unavailable'))
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    })
+    const realCopy = jest.requireActual('$wallet/utils/copy-to-clipboard')
+    jest
+      .mocked(copyToClipboard)
+      .mockImplementationOnce(realCopy.copyToClipboard)
+    try {
+      await clickCopy(mockZecAccount, 'u1-generated')
+      expect(writeText).toHaveBeenCalledWith('u1-generated')
+      expect(
+        screen.getByRole('button').querySelector('[name="check-normal"]'),
+      ).toBeNull()
+      expect(
+        screen.getByText(S.BRAVE_WALLET_COPY_ADDRESS_FAILED),
+      ).toBeInTheDocument()
+      expect(screen.getByText('u1-generated')).toBeInTheDocument()
+    } finally {
+      if (previous) {
+        Object.defineProperty(navigator, 'clipboard', previous)
+      } else {
+        Reflect.deleteProperty(navigator, 'clipboard')
+      }
+    }
+  })
+
+  it.each(['switching accounts', 'copying another row'])(
+    'ignores a delayed result after %s',
+    async (action) => {
+      const store = createMockStore({})
+      let resolveAddress!: (result: {
+        accountInfo: { orchardAddress: string }
+      }) => void
+      const address = new Promise<{ accountInfo: { orchardAddress: string } }>(
+        (resolve) => {
+          resolveAddress = resolve
+        },
+      )
+      const renew = jest.fn().mockReturnValue(address)
+      getAPIProxy().zcashWalletService.renewShieldedAddress = renew
+      const second = (
+        <CopyAddressButton
+          account={mockAccount}
+          isShieldedAccount={false}
+        />
+      )
+      const { rerender } = render(
+        <>
+          <CopyAddressButton
+            account={mockZecAccount}
+            isShieldedAccount
+          />
+          {second}
+        </>,
+        renderComponentOptionsWithMockStore(store),
+      )
+      const [firstButton, secondButton] = screen.getAllByRole('button')
+      await act(async () => firstButton.click())
+      expect(renew).toHaveBeenCalledWith(mockZecAccount.accountId)
+      if (action === 'switching accounts') {
+        rerender(<>{second}</>)
+      } else {
+        await act(async () => secondButton.click())
+      }
+      await act(async () =>
+        resolveAddress({ accountInfo: { orchardAddress: 'u1-stale' } }),
+      )
+      const expectedCopies =
+        action === 'switching accounts' ? [] : [[mockAccount.address]]
+      expect(jest.mocked(copyToClipboard).mock.calls).toEqual(expectedCopies)
+    },
+  )
 })

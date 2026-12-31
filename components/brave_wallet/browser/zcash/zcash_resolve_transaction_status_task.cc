@@ -155,6 +155,7 @@ void ZCashResolveTransactionStatusTask::GetTransaction() {
     return;
   }
 
+  status_lookup_ = mojom::ZCashStatusLookup::kById;
   context_.zcash_rpc->GetTransaction(
       context_.chain_id, tx_meta_->tx_hash(),
       base::BindOnce(&ZCashResolveTransactionStatusTask::OnGetTransactionResult,
@@ -186,11 +187,13 @@ void ZCashResolveTransactionStatusTask::OnPrivateStatus(
   // The next check tries again. A public lookup would tell the server what the
   // private one hides.
   if (!result.has_value()) {
+    status_lookup_ = mojom::ZCashStatusLookup::kPrivateDelayed;
     error_ = result.error();
     ScheduleWorkOnTask();
     return;
   }
 
+  status_lookup_ = mojom::ZCashStatusLookup::kPrivate;
   // The transaction can only be expired if the server has searched every block
   // that could have it.
   if (!result->mined_height) {

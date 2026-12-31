@@ -56,12 +56,12 @@ import {
   useGetNetworkQuery,
   useGetQrCodeImageQuery,
   useGetVisibleNetworksQuery,
-  useGetZCashAccountInfoQuery,
 } from '../../../common/slices/api.slice'
 import {
   useAccountsQuery,
   useGetCombinedTokensListQuery,
   useReceiveAddressQuery,
+  useZcashReceiveInfoQuery,
 } from '../../../common/slices/api.slice.extra'
 import { useDebouncedCallback } from '../swap/hooks/useDebouncedCallback'
 import { useNewShieldedAddress } from './hooks/use_new_shielded_address'
@@ -563,16 +563,20 @@ function DepositAccount() {
   const [accountSearchText, setAccountSearchText] = React.useState<string>('')
 
   // selected account
-  const [selectedAccount, setSelectedAccount] = React.useState<
-    BraveWallet.AccountInfo | undefined
-  >(accountsForSelectedAssetCoinType[0])
-  const { receiveAddress, isFetchingAddress } = useReceiveAddressQuery(
-    selectedAccount?.accountId.coin === BraveWallet.CoinType.DOT
-      ? undefined
-      : selectedAccount?.accountId,
-  )
-  const [selectedZCashAddressOption, setSelectedZCashAddressOption] =
-    React.useState<string>('shielded')
+  const [selectedAccountKey, setSelectedAccountKey] = React.useState<string>()
+  const selectedAccount =
+    accountsForSelectedAssetCoinType.find(
+      (account) => account.accountId.uniqueKey === selectedAccountKey,
+    ) ?? accountsForSelectedAssetCoinType[0]
+  const [zcashReceiver, setZcashReceiver] = React.useState<{
+    account: string
+    option: string
+  }>()
+  const selectedZCashAddressOption =
+    zcashReceiver
+    && zcashReceiver.account === selectedAccount?.accountId.uniqueKey
+      ? zcashReceiver.option
+      : 'shielded'
   const [stealthAssetId, setStealthAssetId] = React.useState<string>()
   const stealthWalletKey =
     selectedAsset?.coin === BraveWallet.CoinType.ETH
@@ -599,25 +603,37 @@ function DepositAccount() {
         }
       : skipToken,
   )
-  const { data: zcashAccountInfo } = useGetZCashAccountInfoQuery(
-    isZCashShieldedTransactionsEnabled
-      && selectedAccount?.accountId.coin === BraveWallet.CoinType.ZEC
-      ? selectedAccount?.accountId
-      : skipToken,
+  const {
+    zcashAccountInfo,
+    isShieldedAccount,
+    canResolveAddress,
+    hasZcashInfoError,
+    retryZcashInfo,
+  } = useZcashReceiveInfoQuery(
+    selectedAccount?.accountId,
+    isZCashShieldedTransactionsEnabled,
   )
 
   // custom hooks
-  const { copyToClipboard, isCopied, resetCopyState } = useCopyToClipboard()
-  const isShieldedAccount =
-    isZCashShieldedTransactionsEnabled
-    && selectedAccount?.accountId.coin === BraveWallet.CoinType.ZEC
-    && !!zcashAccountInfo?.accountShieldBirthday
+  const { copyToClipboard, isCopied, resetCopyState, hasCopyFailed } =
+    useCopyToClipboard()
+  const showShieldedReceiver =
+    isShieldedAccount && selectedZCashAddressOption !== 'transparent'
+
+  // Don't run transparent discovery while determining the account type or
+  // displaying a locally generated shielded receiver.
+  const { receiveAddress, hasAddressError, retryAddress } =
+    useReceiveAddressQuery(
+      isPolkadotAccount || showShieldedReceiver || !canResolveAddress
+        ? undefined
+        : selectedAccount?.accountId,
+    )
   const {
     accountInfo: renewedAccountInfo,
     isError: hasRenewAddressError,
     renewAddress,
   } = useNewShieldedAddress(
-    isShieldedAccount ? selectedAccount.accountId : undefined,
+    isShieldedAccount ? selectedAccount?.accountId : undefined,
   )
   const shieldedAccountInfo = hasRenewAddressError
     ? zcashAccountInfo
@@ -657,35 +673,25 @@ function DepositAccount() {
     )
   }, [selectedAsset])
 
-  const address = React.useMemo(() => {
-    if (isPolkadotAccount) {
-      return polkadotAddress ?? ''
-    }
-
-    if (isShieldedAccount) {
-      switch (selectedZCashAddressOption) {
-        case 'unified':
-          return shieldedAccountInfo?.unifiedAddress
-        case 'shielded':
-          return shieldedAccountInfo?.orchardAddress
-        default:
-          return shieldedAccountInfo?.nextTransparentReceiveAddress
-            .addressString
-      }
-    }
-    return receiveAddress
-  }, [
-    isPolkadotAccount,
-    polkadotAddress,
-    isShieldedAccount,
-    receiveAddress,
-    shieldedAccountInfo,
-    selectedZCashAddressOption,
-  ])
-
-  const isFetchingDisplayAddress = isPolkadotAccount
-    ? isFetchingPolkadotAddress
-    : isFetchingAddress
+  const address = isPolkadotAccount
+    ? polkadotAddress
+    : showShieldedReceiver
+      ? selectedZCashAddressOption === 'unified'
+        ? shieldedAccountInfo?.unifiedAddress
+        : shieldedAccountInfo?.orchardAddress
+      : receiveAddress
+  const renewalFailed =
+    showShieldedReceiver
+    && (hasRenewAddressError || (!!renewedAccountInfo && !address))
+  const retry = hasZcashInfoError
+    ? retryZcashInfo
+    : renewalFailed
+      ? renewAddress
+      : hasAddressError
+        ? retryAddress
+        : undefined
+  const isFetchingDisplayAddress =
+    isPolkadotAccount && isFetchingPolkadotAddress
 
   const { currentData: qrCode, isFetching: isLoadingQrCode } =
     useGetQrCodeImageQuery(!showStealth && address ? address : skipToken)
@@ -709,31 +715,23 @@ function DepositAccount() {
   const onSelectAccountFromSearch = React.useCallback(
     (account: BraveWallet.AccountInfo) => {
       closeAccountSearch()
-      setSelectedAccount(account)
+      setSelectedAccountKey(account.accountId.uniqueKey)
+      setZcashReceiver(undefined)
       resetCopyState()
     },
     [closeAccountSearch, resetCopyState],
   )
 
   const copyAddressToClipboard = React.useCallback(() => {
-    copyToClipboard(address || '')
+    if (address) {
+      void copyToClipboard(address)
+    }
   }, [copyToClipboard, address])
-
-  const onCopyKeyPress = React.useCallback(
-    ({ key }: React.KeyboardEvent) => {
-      // Invoke for space or enter, just like a regular input or button
-      if ([' ', 'Enter'].includes(key)) {
-        copyAddressToClipboard()
-      }
-    },
-    [copyAddressToClipboard],
-  )
 
   // effects
   React.useEffect(() => {
-    // force selected account option state
-    setSelectedAccount(accountsForSelectedAssetCoinType[0])
-  }, [accountsForSelectedAssetCoinType])
+    resetCopyState()
+  }, [address, resetCopyState])
 
   // render
   if (!selectedDepositAssetId) {
@@ -745,7 +743,7 @@ function DepositAccount() {
     return (
       <CreateAccountTab
         network={selectedAssetNetwork}
-        onCreated={setSelectedAccount}
+        onCreated={onSelectAccountFromSearch}
         onCancel={() => {
           resetCopyState()
           history.push(WalletRoutes.DepositPage)
@@ -859,13 +857,17 @@ function DepositAccount() {
             <HorizontalSpace space={'45%'} />
           </Row>
 
-          {zcashAccountInfo && zcashAccountInfo.accountShieldBirthday && (
+          {isShieldedAccount && (
             <ControlsWrapper width='unset'>
               <SegmentedControl
                 value={selectedZCashAddressOption}
                 onChange={({ value }) => {
                   if (value) {
-                    setSelectedZCashAddressOption(value)
+                    resetCopyState()
+                    setZcashReceiver({
+                      account: selectedAccount.accountId.uniqueKey,
+                      option: value,
+                    })
                   }
                 }}
               >
@@ -887,6 +889,32 @@ function DepositAccount() {
               {':'}
             </AddressTextLabel>
 
+            {retry && (
+              <Column gap='8px'>
+                <NewAddressText
+                  role='alert'
+                  textSize='12px'
+                  textColor='warning'
+                >
+                  {getLocale(
+                    renewalFailed && address
+                      ? S.BRAVE_WALLET_PREVIOUS_SHIELDED_ADDRESS
+                      : S.BRAVE_WALLET_RECEIVE_ADDRESS_UNAVAILABLE,
+                  )}
+                </NewAddressText>
+                <Button
+                  kind='plain'
+                  size='small'
+                  onClick={() => {
+                    resetCopyState()
+                    retry()
+                  }}
+                >
+                  {getLocale(S.BRAVE_WALLET_BUTTON_RETRY)}
+                </Button>
+              </Column>
+            )}
+
             {address && !isFetchingDisplayAddress ? (
               <>
                 <Row gap={'12px'}>
@@ -897,14 +925,24 @@ function DepositAccount() {
                     {address}
                   </AddressText>
                   <CopyButton
-                    onKeyPress={onCopyKeyPress}
+                    aria-label={getLocale(S.BRAVE_WALLET_COPY_ADDRESS)}
                     onClick={copyAddressToClipboard}
                   />
                 </Row>
 
                 {isCopied && <CopiedToClipboardConfirmation />}
+                {hasCopyFailed && (
+                  <NewAddressText
+                    role='alert'
+                    textSize='12px'
+                    textColor='warning'
+                  >
+                    {getLocale(S.BRAVE_WALLET_COPY_ADDRESS_FAILED)}
+                  </NewAddressText>
+                )}
 
                 {isShieldedAccount
+                  && !renewalFailed
                   && selectedZCashAddressOption === 'shielded' && (
                     <Column gap='8px'>
                       <NewAddressText
@@ -933,21 +971,28 @@ function DepositAccount() {
                   )}
               </>
             ) : (
-              <Skeleton
-                height={'20px'}
-                width={'300px'}
-              />
+              !retry && (
+                <Skeleton
+                  height={'20px'}
+                  width={'300px'}
+                />
+              )
             )}
 
-            <Row>
-              <QRCodeContainer>
-                {isLoadingQrCode || !address || isFetchingDisplayAddress ? (
-                  <LoadingRing />
-                ) : (
-                  <QRCodeImage src={qrCode} />
-                )}
-              </QRCodeContainer>
-            </Row>
+            {(address || !retry) && (
+              <Row>
+                <QRCodeContainer>
+                  {isLoadingQrCode || !address || isFetchingDisplayAddress ? (
+                    <LoadingRing />
+                  ) : (
+                    <QRCodeImage
+                      src={qrCode}
+                      alt={address}
+                    />
+                  )}
+                </QRCodeContainer>
+              </Row>
+            )}
           </Column>
         </>
       )}

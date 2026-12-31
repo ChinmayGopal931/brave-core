@@ -252,6 +252,25 @@ export function isZCashTransaction(
   return tx.txDataUnion.zecTxData !== undefined
 }
 
+export function getZCashLookupMessage(
+  tx: Pick<TransactionInfo, 'txDataUnion' | 'txStatus'>,
+): string | undefined {
+  const lookup = tx.txDataUnion.zecTxData?.statusLookup
+  if (lookup === BraveWallet.ZCashStatusLookup.kById) {
+    return getLocale(S.BRAVE_WALLET_ZCASH_LOOKUP_BY_ID)
+  }
+  if (tx.txStatus !== BraveWallet.TransactionStatus.Submitted) {
+    return undefined
+  }
+  if (lookup === BraveWallet.ZCashStatusLookup.kPrivateDelayed) {
+    return getLocale(S.BRAVE_WALLET_ZCASH_LOOKUP_DELAYED)
+  }
+  if (lookup === BraveWallet.ZCashStatusLookup.kPrivate) {
+    return getLocale(S.BRAVE_WALLET_ZCASH_LOOKUP_PRIVATE)
+  }
+  return undefined
+}
+
 export function isCardanoTransaction(
   tx?: Pick<TransactionInfo, 'txDataUnion'>,
 ): tx is CardanoTransactionInfo {

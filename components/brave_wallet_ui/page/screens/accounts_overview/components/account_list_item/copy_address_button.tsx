@@ -4,6 +4,7 @@
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import * as React from 'react'
+import Dialog from '@brave/nala/react/dialog'
 
 // types
 import { BraveWallet } from '$wallet/constants/types'
@@ -24,16 +25,35 @@ import { useCopyToClipboard } from '$wallet/common/hooks/use-copy-to-clipboard'
 import { Tooltip } from '$wallet/components/shared/tooltip'
 
 // styles
-import { CopyButton, CopyIcon } from './account_list_item.style'
+import {
+  CopyButton,
+  CopyIcon,
+  ManualCopyAddress,
+} from './account_list_item.style'
 
 interface Props {
   account: BraveWallet.AccountInfo
   isShieldedAccount: boolean
 }
 
+// All rows share one clipboard. A slow lookup must yield to a newer click
+// even if the other account's button is a separate component.
+let latestCopyRequest = 0
+
 export const CopyAddressButton = ({ account, isShieldedAccount }: Props) => {
   // hooks
-  const { isCopied, copyToClipboard } = useCopyToClipboard()
+  const { isCopied, copyToClipboard, resetCopyState } = useCopyToClipboard()
+  const [error, setError] = React.useState<{ address?: string }>()
+  const request = React.useRef(0)
+
+  // An address that finishes loading after leaving the row must not be copied.
+  React.useEffect(() => {
+    resetCopyState()
+    setError(undefined)
+    return () => {
+      request.current = 0
+    }
+  }, [account.accountId.uniqueKey, isShieldedAccount, resetCopyState])
 
   // mutations
   const [generateReceiveAddress] = useGenerateReceiveAddressMutation()
@@ -54,39 +74,76 @@ export const CopyAddressButton = ({ account, isShieldedAccount }: Props) => {
   }
 
   const onCopyAddress = async () => {
-    // The endpoints log their errors. Without an address, no check mark shows.
+    const current = ++latestCopyRequest
+    request.current = current
+    const isCurrent = () =>
+      current === latestCopyRequest && current === request.current
+    resetCopyState()
     const address = await getAddress().catch(() => undefined)
-    if (address) {
-      await copyToClipboard(address)
+    if (!isCurrent()) {
+      return
+    }
+    if (!address) {
+      setError({})
+      return
+    }
+    const copied = await copyToClipboard(address)
+    if (!copied && isCurrent()) {
+      setError({ address })
     }
   }
 
   // render
   return (
-    <Tooltip
-      text={getLocale(
-        isShieldedAccount
-          ? S.BRAVE_WALLET_COPY_NEW_ADDRESS
-          : S.BRAVE_WALLET_COPY_ADDRESS,
-      )}
-      actionText={getLocale(
-        isShieldedAccount
-          ? S.BRAVE_WALLET_NEW_ADDRESS_COPIED
-          : S.BRAVE_WALLET_BUTTON_COPIED,
-      )}
-      isActionVisible={isCopied}
-    >
-      <CopyButton
-        aria-label={formatLocale(S.BRAVE_WALLET_COPY_ADDRESS_OF_ACCOUNT, {
-          $1: account.name,
-        })}
-        onClick={onCopyAddress}
+    <>
+      <Tooltip
+        text={getLocale(
+          isShieldedAccount
+            ? S.BRAVE_WALLET_COPY_NEW_ADDRESS
+            : S.BRAVE_WALLET_COPY_ADDRESS,
+        )}
+        actionText={getLocale(
+          isShieldedAccount
+            ? S.BRAVE_WALLET_NEW_ADDRESS_COPIED
+            : S.BRAVE_WALLET_BUTTON_COPIED,
+        )}
+        isActionVisible={isCopied}
       >
-        <CopyIcon
-          name={isCopied ? 'check-normal' : 'copy'}
-          isCopied={isCopied}
-        />
-      </CopyButton>
-    </Tooltip>
+        <CopyButton
+          aria-label={formatLocale(S.BRAVE_WALLET_COPY_ADDRESS_OF_ACCOUNT, {
+            $1: account.name,
+          })}
+          onClick={onCopyAddress}
+        >
+          <CopyIcon
+            name={isCopied ? 'check-normal' : 'copy'}
+            isCopied={isCopied}
+          />
+        </CopyButton>
+      </Tooltip>
+      {error && (
+        <Dialog
+          isOpen
+          onClose={() => setError(undefined)}
+        >
+          <div slot='title'>{account.name}</div>
+          <div role='alert'>
+            {getLocale(
+              error.address
+                ? S.BRAVE_WALLET_COPY_ADDRESS_FAILED
+                : S.BRAVE_WALLET_RECEIVE_ADDRESS_UNAVAILABLE,
+            )}
+          </div>
+          {error.address && (
+            <ManualCopyAddress
+              variant='default.regular'
+              textColor='primary'
+            >
+              {error.address}
+            </ManualCopyAddress>
+          )}
+        </Dialog>
+      )}
+    </>
   )
 }

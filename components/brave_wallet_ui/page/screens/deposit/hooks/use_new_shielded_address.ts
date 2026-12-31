@@ -22,11 +22,12 @@ export const useNewShieldedAddress = (
   accountId: BraveWallet.AccountId | undefined,
 ) => {
   // mutations
-  const [renewShieldedAddress, { data, isError, originalArgs }] =
+  const [renewShieldedAddress, { data, isError, originalArgs, reset }] =
     useRenewShieldedAddressMutation()
 
   // computed
-  const isRenewed = originalArgs?.uniqueKey === accountId?.uniqueKey
+  const isRenewed =
+    !!accountId && originalArgs?.uniqueKey === accountId.uniqueKey
 
   // methods
   const renewAddress = React.useCallback(() => {
@@ -37,10 +38,12 @@ export const useNewShieldedAddress = (
 
   // effects
   React.useEffect(() => {
-    if (!isRenewed) {
+    if (!accountId && originalArgs) {
+      reset()
+    } else if (!isRenewed) {
       renewAddress()
     }
-  }, [isRenewed, renewAddress])
+  }, [accountId, isRenewed, originalArgs, renewAddress, reset])
 
   return {
     accountInfo: isRenewed ? data : undefined,

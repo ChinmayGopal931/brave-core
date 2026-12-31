@@ -27,6 +27,9 @@ class ZCashAutoSyncManager {
 
   bool IsStarted();
   void Start();
+  // A manual sync resumes periodic checks without starting a second scan.
+  void Pause();
+  void Resume();
 
  private:
   void OnTimerHit();

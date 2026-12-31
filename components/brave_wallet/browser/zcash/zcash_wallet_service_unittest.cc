@@ -199,7 +199,8 @@ class TestZCashWalletServiceObserver
   }
 
   // mojom::ZCashWalletServiceObserver
-  void OnSyncStart(mojom::AccountIdPtr account_id) override {}
+  int starts() const { return starts_; }
+  void OnSyncStart(mojom::AccountIdPtr account_id) override { ++starts_; }
   void OnSyncStatusUpdate(mojom::AccountIdPtr account_id,
                           mojom::ZCashShieldSyncStatusPtr status) override {
     status_.SetValue(std::move(account_id), std::move(status));
@@ -212,13 +213,17 @@ class TestZCashWalletServiceObserver
   base::test::TestFuture<mojom::AccountIdPtr, mojom::ZCashShieldSyncStatusPtr>
       status_;
   mojo::Receiver<mojom::ZCashWalletServiceObserver> receiver_{this};
+  int starts_ = 0;
 };
 
 }  // namespace
 
 class ZCashWalletServiceUnitTest : public testing::Test {
  public:
-  ZCashWalletServiceUnitTest() {
+  explicit ZCashWalletServiceUnitTest(
+      base::test::TaskEnvironment::TimeSource time_source =
+          base::test::TaskEnvironment::TimeSource::SYSTEM_TIME)
+      : task_environment_(time_source) {
     // The non-ZCash sender case needs a real Bitcoin account.
     feature_list_.InitWithFeaturesAndParameters(
         {{features::kBraveWalletBitcoinFeature, {}},
@@ -1522,6 +1527,125 @@ TEST_F(ZCashWalletServiceUnitTest, GetTransactionType_Testnet) {
                                               mojom::ZCashTokenType::kOrchard,
                                               "", callback.Get());
   }
+}
+
+class ZCashPausedSyncTest : public ZCashWalletServiceUnitTest {
+ public:
+  ZCashPausedSyncTest()
+      : ZCashWalletServiceUnitTest(
+            base::test::TaskEnvironment::TimeSource::MOCK_TIME) {}
+};
+
+TEST_F(ZCashPausedSyncTest, ExplicitPauseSurvivesAutoSyncTimer) {
+  base::test::ScopedFeatureList feature_list;
+  feature_list.InitAndEnableFeatureWithParameters(
+      features::kBraveWalletZCashFeature,
+      {{"zcash_shielded_transactions_enabled", "true"},
+       {"zcash_ironwood_enabled", "false"}});
+  constexpr uint32_t kBirthday = kNu5BlockUpdate + 100u;
+  ASSERT_TRUE(keyring_service()->SetZCashAccountBirthday(
+      account_id(), mojom::ZCashAccountShieldBirthday::New(kBirthday, "hash")));
+
+  uint32_t tip = kBirthday;
+  ON_CALL(zcash_rpc(), GetLatestBlock(_, _))
+      .WillByDefault(
+          [&](const std::string&, ZCashRpc::GetLatestBlockCallback cb) {
+            std::move(cb).Run(
+                zcash::mojom::BlockID::New(tip, std::vector<uint8_t>()));
+          });
+  TestZCashWalletServiceObserver observer;
+  zcash_wallet_service_->AddObserver(observer.GetRemote());
+  MaybeInitAutoSyncManagers();
+  WaitForChainTipStatus(account_id());
+  ASSERT_TRUE(auto_sync_managers().contains(account_id()));
+  tip += 500u;
+
+  base::test::TestFuture<const std::optional<std::string>&> started, stopped;
+  zcash_wallet_service_->StartShieldSync(account_id(), 0,
+                                         started.GetCallback());
+  ASSERT_EQ(started.Take(), std::nullopt);
+  zcash_wallet_service_->StopShieldSync(account_id(), stopped.GetCallback());
+  ASSERT_EQ(stopped.Take(), std::nullopt);
+  ASSERT_TRUE(base::test::RunUntil([&] { return observer.starts() == 1; }));
+
+  // No more starts before or after the next two automatic checks.
+  task_environment_.FastForwardBy(kZCashAutoSyncRefreshInterval / 2);
+  ASSERT_EQ(observer.starts(), 1);
+  task_environment_.FastForwardBy(2 * kZCashAutoSyncRefreshInterval);
+  EXPECT_EQ(observer.starts(), 1);
+  EXPECT_FALSE(auto_sync_managers().at(account_id())->IsStarted());
+
+  base::test::TestFuture<const std::optional<std::string>&> resumed;
+  zcash_wallet_service_->StartShieldSync(account_id(), 0,
+                                         resumed.GetCallback());
+  EXPECT_EQ(resumed.Take(), std::nullopt);
+  EXPECT_TRUE(auto_sync_managers().at(account_id())->IsStarted());
+  NotifyWalletLocked();
+}
+
+TEST_F(ZCashPausedSyncTest, PausePendingIronwoodSyncOnlyForItsAccount) {
+  base::test::ScopedFeatureList feature_list;
+  feature_list.InitAndEnableFeatureWithParameters(
+      features::kBraveWalletZCashFeature,
+      {{"zcash_shielded_transactions_enabled", "true"},
+       {"zcash_ironwood_enabled", "true"}});
+  constexpr uint32_t kBirthday = kNu5BlockUpdate + 100u;
+  ASSERT_TRUE(keyring_service()->SetZCashAccountBirthday(
+      account_id(), mojom::ZCashAccountShieldBirthday::New(kBirthday, "hash")));
+  auto other =
+      GetAccountUtils().EnsureAccount(mojom::KeyringId::kZCashMainnet, 1);
+  ASSERT_TRUE(other);
+
+  uint32_t tip = kBirthday;
+  ON_CALL(zcash_rpc(), GetLatestBlock(_, _))
+      .WillByDefault(
+          [&](const std::string&, ZCashRpc::GetLatestBlockCallback cb) {
+            std::move(cb).Run(
+                zcash::mojom::BlockID::New(tip, std::vector<uint8_t>()));
+          });
+  TestZCashWalletServiceObserver observer;
+  zcash_wallet_service_->AddObserver(observer.GetRemote());
+  MaybeInitAutoSyncManagers();
+  WaitForChainTipStatus(account_id());
+  ASSERT_TRUE(auto_sync_managers().contains(account_id()));
+  tip += 500u;
+
+  auto is_syncing = [&](mojom::AccountIdPtr id) {
+    base::test::TestFuture<bool, const std::optional<std::string>&> result;
+    zcash_wallet_service_->IsSyncInProgress(
+        std::move(id),
+        result.GetCallback<bool, const std::optional<std::string>&>());
+    return result.Get<0>();
+  };
+
+  // The storage reply is still queued. Pausing a different account must
+  // leave this start intact.
+  base::test::TestFuture<const std::optional<std::string>&> started, stopped;
+  zcash_wallet_service_->StartShieldSync(account_id(), 0,
+                                         started.GetCallback());
+  ASSERT_FALSE(started.IsReady());
+  EXPECT_TRUE(is_syncing(account_id()));
+  EXPECT_FALSE(is_syncing(other->account_id.Clone()));
+  zcash_wallet_service_->StopShieldSync(other->account_id.Clone(),
+                                        stopped.GetCallback());
+  EXPECT_EQ(stopped.Take(), "Not syncing");
+  EXPECT_FALSE(started.IsReady());
+
+  zcash_wallet_service_->StopShieldSync(account_id(), stopped.GetCallback());
+  EXPECT_EQ(stopped.Take(), std::nullopt);
+  EXPECT_EQ(started.Take(), "Sync paused");
+  EXPECT_FALSE(is_syncing(account_id()));
+  task_environment_.FastForwardBy(2 * kZCashAutoSyncRefreshInterval);
+  EXPECT_EQ(observer.starts(), 0);
+  EXPECT_FALSE(keyring_service()->GetZCashIronwoodSyncStateReset(account_id()));
+  EXPECT_FALSE(auto_sync_managers().at(account_id())->IsStarted());
+
+  zcash_wallet_service_->StartShieldSync(account_id(), 0,
+                                         started.GetCallback());
+  EXPECT_EQ(started.Take(), std::nullopt);
+  EXPECT_TRUE(keyring_service()->GetZCashIronwoodSyncStateReset(account_id()));
+  EXPECT_TRUE(auto_sync_managers().at(account_id())->IsStarted());
+  NotifyWalletLocked();
 }
 
 TEST_F(ZCashWalletServiceUnitTest, AutoSync) {

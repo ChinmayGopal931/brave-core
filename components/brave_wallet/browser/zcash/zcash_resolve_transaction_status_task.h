@@ -38,6 +38,7 @@ class ZCashResolveTransactionStatusTask {
   ~ZCashResolveTransactionStatusTask();
 
   void Start(ZCashResolveTransactionStatusTaskCallback callback);
+  mojom::ZCashStatusLookup status_lookup() const { return status_lookup_; }
 
  private:
   void ScheduleWorkOnTask();
@@ -60,6 +61,7 @@ class ZCashResolveTransactionStatusTask {
   raw_ref<ZCashWalletService> zcash_wallet_service_;
   std::unique_ptr<ZCashTxMeta> tx_meta_;
   ZCashResolveTransactionStatusTaskCallback callback_;
+  mojom::ZCashStatusLookup status_lookup_ = mojom::ZCashStatusLookup::kUnknown;
 
   std::optional<std::string> error_;
   std::optional<zcash::mojom::BlockIDPtr> chain_tip_;

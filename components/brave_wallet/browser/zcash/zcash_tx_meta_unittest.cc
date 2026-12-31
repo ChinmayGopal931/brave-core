@@ -66,6 +66,8 @@ TEST(ZCashTxMeta, ToTransactionInfo_TransparentInputs) {
 
   const auto& tx_data = ti->tx_data_union->get_zec_tx_data();
 
+  EXPECT_EQ(tx_data->status_lookup, mojom::ZCashStatusLookup::kUnknown);
+  EXPECT_FALSE(meta.ToValue().contains("status_lookup"));
   EXPECT_EQ(tx_data->zcash_token_type, mojom::ZCashTokenType::kTransparent);
   EXPECT_EQ(tx_data->to, "to");
 

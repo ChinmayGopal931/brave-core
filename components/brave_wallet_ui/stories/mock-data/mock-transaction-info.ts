@@ -518,6 +518,7 @@ export const mockZecSendTransaction: SerializableTransactionInfo = {
   txHash: 'Zec-send-tx',
   txDataUnion: {
     zecTxData: {
+      statusLookup: BraveWallet.ZCashStatusLookup.kUnknown,
       amount: BigInt(10000000000000),
       fee: BigInt(10000000),
       inputs: [

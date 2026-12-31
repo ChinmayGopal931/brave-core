@@ -5,6 +5,7 @@
 
 import * as React from 'react'
 import { skipToken } from '@reduxjs/toolkit/query/react'
+import Button from '@brave/nala/react/button'
 
 // redux
 import { useAppDispatch } from '$wallet/common/hooks/use-redux'
@@ -48,8 +49,8 @@ import {
   useGetDefaultFiatCurrencyQuery,
   useGetRewardsInfoQuery,
   useGetUserTokensRegistryQuery,
-  useGetZCashAccountInfoQuery,
 } from '$wallet/common/slices/api.slice'
+import { useZcashReceiveInfoQuery } from '$wallet/common/slices/api.slice.extra'
 import {
   useAccountSyncStatus, //
 } from '$wallet/common/hooks/use_is_account_syncing'
@@ -139,11 +140,15 @@ export const AccountListItem = ({
   // queries
   const { data: defaultFiatCurrency = 'usd' } = useGetDefaultFiatCurrencyQuery()
   const { data: userTokensRegistry } = useGetUserTokensRegistryQuery()
-  const { data: zcashAccountInfo } = useGetZCashAccountInfoQuery(
-    isZCashShieldedTransactionsEnabled
-      && account.accountId.coin === BraveWallet.CoinType.ZEC
-      ? account.accountId
-      : skipToken,
+  const {
+    zcashAccountInfo,
+    isShieldedAccount,
+    canResolveAddress,
+    hasZcashInfoError,
+    retryZcashInfo,
+  } = useZcashReceiveInfoQuery(
+    account.accountId,
+    isZCashShieldedTransactionsEnabled,
   )
 
   const {
@@ -223,13 +228,9 @@ export const AccountListItem = ({
 
   const externalProvider = isRewardsAccount ? provider : undefined
 
-  const isShieldedAccount =
-    isZCashShieldedTransactionsEnabled
-    && !!zcashAccountInfo
-    && !!zcashAccountInfo.accountShieldBirthday
-
   // The address of a Polkadot account depends on the network.
-  const canCopyAddress = account.accountId.coin !== BraveWallet.CoinType.DOT
+  const canCopyAddress =
+    account.accountId.coin !== BraveWallet.CoinType.DOT && canResolveAddress
 
   const { data: chainTipStatus } = useGetChainTipStatusQuery(
     isShieldedAccount ? account.accountId : skipToken,
@@ -535,6 +536,27 @@ export const AccountListItem = ({
             </>
           )}
         </Row>
+        {hasZcashInfoError && (
+          <Row
+            gap='8px'
+            padding='0px 0px 8px 8px'
+          >
+            <Text
+              role='alert'
+              variant='small.regular'
+              textColor='warning'
+            >
+              {getLocale(S.BRAVE_WALLET_RECEIVE_ADDRESS_UNAVAILABLE)}
+            </Text>
+            <Button
+              kind='plain'
+              size='small'
+              onClick={() => retryZcashInfo()}
+            >
+              {getLocale(S.BRAVE_WALLET_BUTTON_RETRY)}
+            </Button>
+          </Row>
+        )}
         {isDisconnectedRewardsAccount && (
           <Row padding='0px 0px 8px 8px'>
             <RewardsLogin provider={provider} />

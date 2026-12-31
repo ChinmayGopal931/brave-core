@@ -39,6 +39,7 @@ import {
 } from '../common/common.style'
 import { Column, Row, Text, VerticalSpace } from '../../../shared/style'
 import {
+  getZCashLookupMessage,
   isBridgeTransaction,
   isSwapTransaction,
 } from '../../../../utils/tx-utils'
@@ -74,6 +75,7 @@ export const TransactionSubmittedOrSigned = (props: Props) => {
   const isERC20Approval =
     transaction.txType === BraveWallet.TransactionType.ERC20Approve
   const txCoinType = getCoinFromTxDataUnion(transaction.txDataUnion)
+  const zcashLookup = getZCashLookupMessage(transaction)
 
   // Memos
   const statusIconName = React.useMemo(() => {
@@ -125,7 +127,7 @@ export const TransactionSubmittedOrSigned = (props: Props) => {
           {txCoinType === BraveWallet.CoinType.ETH && showSpeedUpAlert ? (
             <SpeedUpAlert transaction={transaction} />
           ) : (
-            <VerticalSpace space='114px' />
+            <VerticalSpace space={zcashLookup ? '48px' : '114px'} />
           )}
           <LoadingRing>
             <StatusIcon name={statusIconName} />
@@ -141,6 +143,16 @@ export const TransactionSubmittedOrSigned = (props: Props) => {
             transaction={transaction}
             swapStatus={swapStatus}
           />
+          {zcashLookup && (
+            <Text
+              role='status'
+              textSize='12px'
+              textColor='secondary'
+              isBold={false}
+            >
+              {zcashLookup}
+            </Text>
+          )}
           {isSwapOrBridge && swapStatus?.internalStatus && (
             <InternalStatusText>{swapStatus.internalStatus}</InternalStatusText>
           )}
@@ -159,12 +171,14 @@ export const TransactionSubmittedOrSigned = (props: Props) => {
           {getLocale(S.BRAVE_WALLET_SAFELY_DISMISS_WINDOW)}
         </Text>
         <Row gap='8px'>
-          <LeoButton
-            kind='plain'
-            onClick={onShowCancelTransaction}
-          >
-            {getLocale(S.BRAVE_WALLET_TRANSACTION_CANCEL)}
-          </LeoButton>
+          {txCoinType !== BraveWallet.CoinType.ZEC && (
+            <LeoButton
+              kind='plain'
+              onClick={onShowCancelTransaction}
+            >
+              {getLocale(S.BRAVE_WALLET_TRANSACTION_CANCEL)}
+            </LeoButton>
+          )}
           <LeoButton
             onClick={hasMoreTransactions ? onClose : onClickViewInActivity}
           >

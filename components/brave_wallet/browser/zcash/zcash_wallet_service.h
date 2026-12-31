@@ -66,6 +66,7 @@ class ZCashWalletService : public mojom::ZCashWalletService,
   using CreateTransactionCallback =
       base::OnceCallback<void(base::expected<ZCashTransaction, std::string>)>;
   using GetTransactionStatusCallback = base::OnceCallback<void(
+      mojom::ZCashStatusLookup,
       base::expected<ResolveTransactionStatusResult, std::string>)>;
   using SignAndPostTransactionCallback =
       base::OnceCallback<void(std::string, ZCashTransaction, std::string)>;
@@ -310,8 +311,8 @@ class ZCashWalletService : public mojom::ZCashWalletService,
       mojom::AccountIdPtr account_id,
       bool persist_flag_on_success,
       ResetSyncStateToIronwoodActivationCallback callback);
+  bool IsPendingShieldSync(const mojom::AccountIdPtr& account_id) const;
   void OnIronwoodRewindBeforeShieldSync(
-      mojom::AccountIdPtr account_id,
       uint32_t to,
       const std::optional<std::string>& error);
 
@@ -467,8 +468,9 @@ class ZCashWalletService : public mojom::ZCashWalletService,
       create_ironwood_to_transparent_transaction_tasks_;
   std::map<mojom::AccountIdPtr, std::unique_ptr<ZCashShieldSyncService>>
       shield_sync_services_;
-  // StartShieldSync callback waiting on an in-flight Ironwood rewind.
-  StartShieldSyncCallback pending_sync_callback_;
+  // Only one sync can be waiting on an Ironwood rewind at a time.
+  struct PendingShieldSync;
+  std::unique_ptr<PendingShieldSync> pending_sync_;
   std::map<mojom::AccountIdPtr, std::unique_ptr<ZCashAutoSyncManager>>
       auto_sync_managers_;
   TaskContainer<ZCashGetZCashChainTipStatusTask>

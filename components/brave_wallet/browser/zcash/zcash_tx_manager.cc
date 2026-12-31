@@ -300,26 +300,31 @@ void ZCashTxManager::UpdatePendingTransactions(
 
 void ZCashTxManager::OnGetTransactionStatus(
     const std::string& tx_meta_id,
+    mojom::ZCashStatusLookup lookup,
     base::expected<ZCashWalletService::ResolveTransactionStatusResult,
                    std::string> confirm_status) {
-  if (!confirm_status.has_value()) {
-    return;
-  }
   std::unique_ptr<ZCashTxMeta> meta =
       GetZCashTxStateManager().GetZCashTx(tx_meta_id);
-  if (!meta) {
+  if (!meta || meta->status() != mojom::TransactionStatus::Submitted) {
     return;
   }
-  if (confirm_status.value() ==
-      ZCashWalletService::ResolveTransactionStatusResult::kCompleted) {
+  // A failed tip read tells us nothing about the lookup. A later private
+  // result can't undo an earlier request that included the transaction ID.
+  const auto previous_lookup = meta->status_lookup();
+  if (lookup != mojom::ZCashStatusLookup::kUnknown &&
+      previous_lookup != mojom::ZCashStatusLookup::kById) {
+    meta->set_status_lookup(lookup);
+  }
+  using enum ZCashWalletService::ResolveTransactionStatusResult;
+  if (confirm_status == kCompleted) {
     meta->set_status(mojom::TransactionStatus::Confirmed);
     meta->set_confirmed_time(base::Time::Now());
-    tx_state_manager().AddOrUpdateTx(*meta);
-  } else if (confirm_status.value() ==
-             ZCashWalletService::ResolveTransactionStatusResult::kExpired) {
+  } else if (confirm_status == kExpired) {
     meta->set_status(mojom::TransactionStatus::Rejected);
-    tx_state_manager().AddOrUpdateTx(*meta);
+  } else if (previous_lookup == meta->status_lookup()) {
+    return;
   }
+  tx_state_manager().AddOrUpdateTx(*meta);
 }
 
 }  // namespace brave_wallet

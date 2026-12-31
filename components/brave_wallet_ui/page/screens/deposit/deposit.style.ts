@@ -32,6 +32,7 @@ export const SegmentedControl = styled(LeoSegmentedControl).attrs({
 })<SegmentedControlProps>``
 
 export const AddressText = styled(Text)`
+  user-select: all;
   word-break: break-all;
   max-width: 500px;
 `

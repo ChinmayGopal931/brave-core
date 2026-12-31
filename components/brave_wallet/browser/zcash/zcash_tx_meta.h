@@ -41,9 +41,14 @@ class ZCashTxMeta : public TxMeta {
 
   ZCashTransaction* tx() const { return tx_.get(); }
   void set_tx(std::unique_ptr<ZCashTransaction> tx) { tx_ = std::move(tx); }
+  mojom::ZCashStatusLookup status_lookup() const { return status_lookup_; }
+  void set_status_lookup(mojom::ZCashStatusLookup lookup) {
+    status_lookup_ = lookup;
+  }
 
  private:
   std::unique_ptr<ZCashTransaction> tx_;
+  mojom::ZCashStatusLookup status_lookup_ = mojom::ZCashStatusLookup::kUnknown;
 };
 
 }  // namespace brave_wallet

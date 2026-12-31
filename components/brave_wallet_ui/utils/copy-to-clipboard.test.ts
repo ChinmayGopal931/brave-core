@@ -4,31 +4,41 @@
 // you can obtain one at https://mozilla.org/MPL/2.0/.
 import { copyToClipboard } from './copy-to-clipboard'
 
-Object.assign(navigator, {
-  clipboard: {
-    writeText: (text: string) => {},
-  },
-})
-
 describe('copyToClipboard', () => {
-  it('should call navigator.clipboard.writeText', async () => {
-    const mockData = 'someText'
-    jest.spyOn(navigator.clipboard, 'writeText')
-    await copyToClipboard(mockData)
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(mockData)
+  const previous = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+
+  afterEach(() => {
+    if (previous) {
+      Object.defineProperty(navigator, 'clipboard', previous)
+    } else {
+      Reflect.deleteProperty(navigator, 'clipboard')
+    }
   })
 
-  // Follow up issue to fix test via https://github.com/brave/brave-browser/issues/43583
+  it('reports a successful write', async () => {
+    const writeText = jest.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    })
+    expect(await copyToClipboard('some text')).toBe(true)
+    expect(writeText).toHaveBeenCalledWith('some text')
+  })
 
-  // it(
-  //   'should throw error if navigator.clipboard.writeText '
-  // + 'throws an error',
-  //   async () => {
-  //     jest.spyOn(navigator.clipboard, 'writeText').mockImplementation(() => {
-  //       throw new Error()
-  //     })
-  //     await copyToClipboard('data')
-  //     expect(navigator.clipboard.writeText).toThrowError()
-  //   }
-  // )
+  it('reports a failed write without a clipboard API', async () => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: undefined,
+    })
+    expect(await copyToClipboard('some text')).toBe(false)
+  })
+
+  it('reports a failed write when the browser denies access', async () => {
+    const writeText = jest.fn().mockRejectedValue(new Error('Denied'))
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    })
+    expect(await copyToClipboard('some text')).toBe(false)
+  })
 })

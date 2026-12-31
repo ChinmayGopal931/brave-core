@@ -14,52 +14,48 @@ import {
 const temporaryCopyTimeout = 5000 // 5s
 const copiedMessageTimeout = 1500 // 1.5s
 
+const useClipboardWriter = (isConfidential: boolean) => {
+  const [writeConfidentially] = useCopyToClipboardConfidentiallyMutation()
+
+  return React.useCallback(
+    async (text: string) => {
+      if (isConfidential) {
+        const result = await writeConfidentially({ text })
+        return 'data' in result && result.data
+      }
+      return copyToClipboard(text)
+    },
+    [isConfidential, writeConfidentially],
+  )
+}
+
 export const useTemporaryCopyToClipboard = (
   timeoutMs: number = temporaryCopyTimeout,
   isConfidential = false,
 ) => {
-  // mutations
-  const [copyToClipboardConfidentially] =
-    useCopyToClipboardConfidentiallyMutation()
-
-  // state
+  const write = useClipboardWriter(isConfidential)
   const [isCopied, setIsCopied] = React.useState(false)
 
-  // methods
   const temporaryCopyToClipboard = React.useCallback(
     async (value: string) => {
-      if (isConfidential) {
-        await copyToClipboardConfidentially({ text: value })
-      } else {
-        await copyToClipboard(value)
+      if (await write(value)) {
+        setIsCopied(true)
       }
-      setIsCopied(true)
     },
-    [isConfidential, copyToClipboardConfidentially],
+    [write],
   )
 
-  // effects
   React.useEffect(() => {
     if (!isCopied) {
-      // nothing to clear
-      return () => {}
+      return
     }
 
-    // clear the clipboard after a set time
     const timer = window.setTimeout(async () => {
-      if (isConfidential) {
-        await copyToClipboardConfidentially({ text: '' })
-      } else {
-        await copyToClipboard('')
-      }
+      await write('')
       setIsCopied(false)
     }, timeoutMs)
-
-    // clean-up on unmount if timer was set
-    return () => {
-      timer && clearTimeout(timer)
-    }
-  }, [isCopied, timeoutMs, isConfidential, copyToClipboardConfidentially])
+    return () => clearTimeout(timer)
+  }, [isCopied, timeoutMs, write])
 
   return {
     temporaryCopyToClipboard,
@@ -71,51 +67,41 @@ export const useCopyToClipboard = (
   timeoutMs = copiedMessageTimeout,
   isConfidential = false,
 ) => {
-  // mutations
-  const [copyToClipboardConfidentially] =
-    useCopyToClipboardConfidentiallyMutation()
-
-  // state
-  const [isCopied, setIsCopied] = React.useState(false)
-
-  // methods
-  const _copyToClipboard = React.useCallback(
-    async (value: string) => {
-      if (isConfidential) {
-        await copyToClipboardConfidentially({ text: value })
-      } else {
-        await copyToClipboard(value)
-      }
-      setIsCopied(true)
-    },
-    [isConfidential, copyToClipboardConfidentially],
-  )
+  const write = useClipboardWriter(isConfidential)
+  const [copyResult, setCopyResult] = React.useState<boolean>()
+  const request = React.useRef(0)
 
   const resetCopyState = React.useCallback(() => {
-    setIsCopied(false)
+    ++request.current
+    setCopyResult(undefined)
   }, [])
 
-  // effects
-  React.useEffect(() => {
-    if (!isCopied) {
-      // nothing to clear
-      return () => {}
-    }
-
-    // clear the message after a set time
-    const timer = window.setTimeout(async () => {
+  const copy = React.useCallback(
+    async (value: string) => {
       resetCopyState()
-    }, timeoutMs)
+      const current = request.current
+      const copied = await write(value)
+      if (current === request.current) {
+        setCopyResult(copied)
+      }
+      return copied
+    },
+    [resetCopyState, write],
+  )
 
-    // clean-up on unmount if timer was set
-    return () => {
-      timer && clearTimeout(timer)
+  React.useEffect(() => {
+    if (!copyResult) {
+      return
     }
-  }, [isCopied, resetCopyState, timeoutMs])
+
+    const timer = window.setTimeout(resetCopyState, timeoutMs)
+    return () => clearTimeout(timer)
+  }, [copyResult, resetCopyState, timeoutMs])
 
   return {
-    copyToClipboard: _copyToClipboard,
+    copyToClipboard: copy,
     resetCopyState,
-    isCopied,
+    isCopied: copyResult === true,
+    hasCopyFailed: copyResult === false,
   }
 }

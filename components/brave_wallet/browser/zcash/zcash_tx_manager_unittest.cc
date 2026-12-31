@@ -34,6 +34,8 @@
 #include "brave/components/brave_wallet/browser/test_utils.h"
 #include "brave/components/brave_wallet/browser/tx_service.h"
 #include "brave/components/brave_wallet/browser/zcash/zcash_rpc.h"
+#include "brave/components/brave_wallet/browser/zcash/zcash_tx_meta.h"
+#include "brave/components/brave_wallet/browser/zcash/zcash_tx_state_manager.h"
 #include "brave/components/brave_wallet/browser/zcash/zcash_wallet_service.h"
 #include "brave/components/brave_wallet/common/brave_wallet.mojom.h"
 #include "brave/components/brave_wallet/common/features.h"
@@ -312,6 +314,28 @@ class ZCashTxManagerUnitTest : public ZCashRecipientTestBase {
   }
 
  protected:
+  void SaveSubmittedPayment() {
+    auto tx = std::make_unique<ZCashTransaction>();
+    tx->init_v5_part();
+    tx->set_to(kTransparentAddress);
+    ZCashTxMeta meta(account_id_, std::move(tx));
+    meta.set_id("payment");
+    meta.set_chain_id(mojom::kZCashTestnet);
+    meta.set_status(mojom::TransactionStatus::Submitted);
+    ASSERT_TRUE(tx_service_->GetZCashTxManager()
+                    ->GetZCashTxStateManager()
+                    .AddOrUpdateTx(meta));
+  }
+
+  mojom::TransactionInfoPtr ApplyStatus(
+      mojom::ZCashStatusLookup lookup,
+      base::expected<ZCashWalletService::ResolveTransactionStatusResult,
+                     std::string> result) {
+    auto* manager = tx_service_->GetZCashTxManager();
+    manager->OnGetTransactionStatus("payment", lookup, std::move(result));
+    return manager->GetTransactionInfo("payment");
+  }
+
   void ExpectRecipientValidation(base::span<const uint8_t> sapling,
                                  bool expect_valid) {
     std::vector<uint8_t> orchard;
@@ -347,6 +371,29 @@ class ZCashTxManagerUnitTest : public ZCashRecipientTestBase {
         tx_manager->GetAllTransactionInfo(std::nullopt, std::nullopt).empty());
   }
 };
+
+TEST_F(ZCashTxManagerUnitTest, StatusLookupChangesWithoutResubmission) {
+  using enum mojom::ZCashStatusLookup;
+  using enum ZCashWalletService::ResolveTransactionStatusResult;
+  SaveSubmittedPayment();
+  auto info = ApplyStatus(kPrivateDelayed, base::unexpected("down"));
+  ASSERT_TRUE(info);
+  EXPECT_EQ(info->tx_status, mojom::TransactionStatus::Submitted);
+  EXPECT_EQ(info->tx_data_union->get_zec_tx_data()->status_lookup,
+            kPrivateDelayed);
+  info = ApplyStatus(kPrivate, kInProgress);
+  ASSERT_TRUE(info);
+  EXPECT_EQ(info->tx_status, mojom::TransactionStatus::Submitted);
+  EXPECT_EQ(info->tx_data_union->get_zec_tx_data()->status_lookup, kPrivate);
+  info = ApplyStatus(kById, kCompleted);
+  ASSERT_TRUE(info);
+  EXPECT_EQ(info->tx_status, mojom::TransactionStatus::Confirmed);
+  EXPECT_EQ(info->tx_data_union->get_zec_tx_data()->status_lookup, kById);
+  info = ApplyStatus(kPrivate, kExpired);
+  ASSERT_TRUE(info);
+  EXPECT_EQ(info->tx_status, mojom::TransactionStatus::Confirmed);
+  EXPECT_EQ(info->tx_data_union->get_zec_tx_data()->status_lookup, kById);
+}
 
 TEST_F(ZCashTxManagerUnitTest, SaplingReceiverValidation) {
   // https://github.com/zcash/zcash-test-vectors/blob/b9f09e30590647bc3d6f80d7aa5b810d6882edd8/test-vectors/json/unified_address.json#L6

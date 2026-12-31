@@ -116,6 +116,11 @@ export const CopyButton = styled(WalletButton)`
   }
 `
 
+export const ManualCopyAddress = styled(Text)`
+  user-select: all;
+  word-break: break-all;
+`
+
 export const CopyIcon = styled(Icon)<{ isCopied: boolean }>`
   --leo-icon-size: 18px;
   color: ${(p) =>

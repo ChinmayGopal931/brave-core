@@ -42,6 +42,8 @@ class ZCashTxManager : public TxManager, public ZCashBlockTracker::Observer {
       AddUnapprovedZCashTransactionCallback callback);
 
  private:
+  friend class ZCashTxManagerUnitTest;
+
   ZCashTxStateManager& GetZCashTxStateManager();
   ZCashBlockTracker& GetZCashBlockTracker();
 
@@ -76,6 +78,7 @@ class ZCashTxManager : public TxManager, public ZCashBlockTracker::Observer {
 
   void OnGetTransactionStatus(
       const std::string& tx_meta_id,
+      mojom::ZCashStatusLookup lookup,
       base::expected<ZCashWalletService::ResolveTransactionStatusResult,
                      std::string> confirm_status);
 

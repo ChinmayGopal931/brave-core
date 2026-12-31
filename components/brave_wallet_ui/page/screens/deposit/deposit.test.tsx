@@ -47,15 +47,33 @@ jest.mock('$wallet/utils/copy-to-clipboard')
 const renderDeposit = async (
   renewShieldedAddress: jest.Mock,
   isShielded = true,
+  transparentLookup?: Promise<{
+    address: string | null
+    errorMessage: string | null
+  }>,
+  beforeRender?: () => void,
 ) => {
+  // Index-based accounts have no fixed address in the native keyring.
+  const account = transparentLookup
+    ? {
+        ...mockZecAccount,
+        address: '',
+        accountId: { ...mockZecAccount.accountId, address: '' },
+      }
+    : mockZecAccount
   const store = createMockStore(
     { walletStateOverride: { isZCashShieldedTransactionsEnabled: true } },
     {
-      accountInfos: [mockAccount, mockSolanaAccount, mockZecAccount],
+      accountInfos: [mockAccount, mockSolanaAccount, account],
       networks: [mockZecMainnetNetwork],
       userAssets: [mockZecToken],
     },
   )
+  if (transparentLookup) {
+    getAPIProxy().braveWalletService.generateReceiveAddress = jest
+      .fn()
+      .mockReturnValue(transparentLookup)
+  }
   Object.assign(getAPIProxy().zcashWalletService, {
     getZCashAccountInfo: async () => ({
       accountInfo: {
@@ -65,6 +83,7 @@ const renderDeposit = async (
     }),
     renewShieldedAddress,
   })
+  beforeRender?.()
   await act(async () =>
     render(
       <MemoryRouter
@@ -85,7 +104,14 @@ const makeAnswer = (orchardAddress: string, unifiedAddress = '') => ({
   },
 })
 
+const copyDisplayedAddress = () =>
+  act(async () => screen.getByLabelText(S.BRAVE_WALLET_COPY_ADDRESS).click())
+
 describe('Deposit', () => {
+  beforeEach(() => {
+    jest.mocked(copyToClipboard).mockReset().mockResolvedValue(true)
+  })
+
   it('shows a new address of a shielded account each time', async () => {
     await renderDeposit(
       jest
@@ -97,6 +123,117 @@ describe('Deposit', () => {
 
     await clickButton(S.BRAVE_WALLET_NEW_SHIELDED_ADDRESS)
     expect(screen.getByText('u1-second')).toBeVisible()
+  })
+
+  it('shows a shielded address while transparent address discovery is pending', async () => {
+    const renewAddress = jest.fn().mockResolvedValue(makeAnswer('u1-new'))
+    await renderDeposit(renewAddress, true, new Promise(() => {}))
+    expect(renewAddress).toHaveBeenCalledTimes(1)
+    const discover = getAPIProxy().braveWalletService.generateReceiveAddress
+    expect(discover).not.toHaveBeenCalled()
+    expect(screen.getByText('u1-new')).toBeVisible()
+
+    await act(async () => screen.getByText(S.BRAVE_WALLET_TRANSPARENT).click())
+    expect(discover).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('u1-new')).toBeNull()
+    expect(screen.queryByLabelText(S.BRAVE_WALLET_COPY_ADDRESS)).toBeNull()
+    expect(screen.queryByAltText('u1-new')).toBeNull()
+
+    await act(async () => screen.getByText(S.BRAVE_WALLET_SHIELDED).click())
+    expect(screen.getByText('u1-new')).toBeVisible()
+    await copyDisplayedAddress()
+    expect(copyToClipboard).toHaveBeenCalledWith('u1-new')
+  })
+
+  it('uses the selected receiver for text, QR and copy', async () => {
+    await renderDeposit(
+      jest.fn().mockResolvedValue(makeAnswer('u1-new', 'u1-unified-new')),
+      true,
+      Promise.resolve({ address: 't1-transparent', errorMessage: null }),
+    )
+    for (const [option, address] of [
+      [S.BRAVE_WALLET_SHIELDED, 'u1-new'],
+      [S.BRAVE_WALLET_UNIFIED, 'u1-unified-new'],
+      [S.BRAVE_WALLET_TRANSPARENT, 't1-transparent'],
+    ]) {
+      await act(async () => screen.getByText(option).click())
+      expect(screen.getByText(address)).toBeVisible()
+      expect(await screen.findByAltText(address)).toHaveAttribute(
+        'src',
+        await generateQRCode(address),
+      )
+      expect(screen.queryByText(S.BRAVE_WALLET_COPIED_TO_CLIPBOARD)).toBeNull()
+      await copyDisplayedAddress()
+      expect(copyToClipboard).toHaveBeenLastCalledWith(address)
+      expect(screen.getByText(S.BRAVE_WALLET_COPIED_TO_CLIPBOARD)).toBeVisible()
+    }
+  })
+
+  it('never starts transparent discovery if account details fail', async () => {
+    const getInfo = jest
+      .fn()
+      .mockResolvedValueOnce({ accountInfo: null })
+      .mockResolvedValue({ accountInfo: mockShieldedZCashAccountInfo })
+    const renewAddress = jest.fn().mockResolvedValue(makeAnswer('u1-new'))
+    await renderDeposit(
+      renewAddress,
+      true,
+      Promise.resolve({
+        address: 't1-transparent',
+        errorMessage: null,
+      }),
+      () => {
+        getAPIProxy().zcashWalletService.getZCashAccountInfo = getInfo
+      },
+    )
+    expect(
+      screen.getByText(S.BRAVE_WALLET_RECEIVE_ADDRESS_UNAVAILABLE),
+    ).toBeVisible()
+    expect(screen.queryByLabelText(S.BRAVE_WALLET_COPY_ADDRESS)).toBeNull()
+    expect(renewAddress).not.toHaveBeenCalled()
+    await clickButton(S.BRAVE_WALLET_BUTTON_RETRY)
+    expect(screen.getByText('u1-new')).toBeVisible()
+    expect(
+      getAPIProxy().braveWalletService.generateReceiveAddress,
+    ).not.toHaveBeenCalled()
+  })
+
+  it('recovers from failed transparent discovery without replacing the shielded address', async () => {
+    await renderDeposit(
+      jest.fn().mockResolvedValue(makeAnswer('u1-new')),
+      true,
+      Promise.resolve({ address: null, errorMessage: 'offline' }),
+    )
+    await act(async () => screen.getByText(S.BRAVE_WALLET_TRANSPARENT).click())
+    expect(
+      screen.getByText(S.BRAVE_WALLET_RECEIVE_ADDRESS_UNAVAILABLE),
+    ).toBeVisible()
+    expect(screen.queryByLabelText(S.BRAVE_WALLET_COPY_ADDRESS)).toBeNull()
+    getAPIProxy().braveWalletService.generateReceiveAddress = jest
+      .fn()
+      .mockResolvedValue({
+        address: 't1-recovered',
+        errorMessage: null,
+      })
+    await clickButton(S.BRAVE_WALLET_BUTTON_RETRY)
+    expect(screen.getByText('t1-recovered')).toBeVisible()
+    await act(async () => screen.getByText(S.BRAVE_WALLET_SHIELDED).click())
+    expect(screen.getByText('u1-new')).toBeVisible()
+    expect(
+      screen.queryByText(S.BRAVE_WALLET_RECEIVE_ADDRESS_UNAVAILABLE),
+    ).toBeNull()
+  })
+
+  it('leaves the address available for manual copy after a denied write', async () => {
+    jest.mocked(copyToClipboard).mockResolvedValueOnce(false)
+    await renderDeposit(jest.fn().mockResolvedValue(makeAnswer('u1-new')))
+    await copyDisplayedAddress()
+    expect(screen.getByText('u1-new')).toBeVisible()
+    expect(screen.getByText(S.BRAVE_WALLET_COPY_ADDRESS_FAILED)).toBeVisible()
+    expect(screen.queryByText(S.BRAVE_WALLET_COPIED_TO_CLIPBOARD)).toBeNull()
+    await copyDisplayedAddress()
+    expect(screen.queryByText(S.BRAVE_WALLET_COPY_ADDRESS_FAILED)).toBeNull()
+    expect(screen.getByText(S.BRAVE_WALLET_COPIED_TO_CLIPBOARD)).toBeVisible()
   })
 
   it('shows a new unified address too', async () => {
@@ -122,6 +259,42 @@ describe('Deposit', () => {
     expect(
       screen.getByText(mockShieldedZCashAccountInfo.orchardAddress!),
     ).toBeVisible()
+  })
+
+  it('does not describe a previous address as fresh after a renewal error', async () => {
+    jest.spyOn(console, 'log').mockImplementation()
+    jest.spyOn(console, 'error').mockImplementation()
+    const renewAddress = jest.fn().mockResolvedValue({ accountInfo: null })
+    await renderDeposit(
+      renewAddress,
+      true,
+      Promise.resolve({
+        address: 't1-transparent',
+        errorMessage: null,
+      }),
+    )
+    expect(renewAddress).toHaveBeenCalledTimes(1)
+    expect(
+      screen.queryByText(S.BRAVE_WALLET_NEW_SHIELDED_ADDRESS_DESCRIPTION),
+    ).toBeNull()
+    expect(
+      screen.getByText(S.BRAVE_WALLET_PREVIOUS_SHIELDED_ADDRESS),
+    ).toBeVisible()
+    await act(async () => screen.getByText(S.BRAVE_WALLET_UNIFIED).click())
+    expect(
+      screen.getByText(S.BRAVE_WALLET_PREVIOUS_SHIELDED_ADDRESS),
+    ).toBeVisible()
+    expect(
+      screen.getByText(mockShieldedZCashAccountInfo.unifiedAddress!),
+    ).toBeVisible()
+    renewAddress.mockResolvedValueOnce(
+      makeAnswer('u1-new', 'u1-renewed-unified'),
+    )
+    await clickButton(S.BRAVE_WALLET_BUTTON_RETRY)
+    expect(
+      screen.queryByText(S.BRAVE_WALLET_PREVIOUS_SHIELDED_ADDRESS),
+    ).toBeNull()
+    expect(screen.getByText('u1-renewed-unified')).toBeVisible()
   })
 
   it("doesn't renew the address of an account without shielding", async () => {

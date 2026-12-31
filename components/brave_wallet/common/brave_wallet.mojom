@@ -2583,6 +2583,14 @@ struct ZecTxOutput {
   ZCashTokenType pool = kNone;
 };
 
+// Saved with the transaction. Keep the numeric values stable.
+enum ZCashStatusLookup {
+  kUnknown = 0,
+  kPrivate = 1,
+  kPrivateDelayed = 2,
+  kById = 3,
+};
+
 struct ZecTxData {
   ZCashTokenType zcash_token_type = kNone;
   string to;
@@ -2593,6 +2601,7 @@ struct ZecTxData {
   uint64 fee;
   array<ZecTxInput> inputs;
   array<ZecTxOutput> outputs;
+  ZCashStatusLookup status_lookup = kUnknown;
 };
 
 struct CardanoTxTokenValue {
