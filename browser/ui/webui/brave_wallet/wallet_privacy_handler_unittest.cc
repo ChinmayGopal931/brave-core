@@ -14,6 +14,7 @@
 #include "brave/components/brave_wallet/browser/pref_names.h"
 #include "brave/components/brave_wallet/common/wallet_privacy.mojom.h"
 #include "brave/components/tor/mock_tor_launcher_factory.h"
+#include "brave/components/tor/tor_control_event.h"
 #include "brave/components/tor/tor_launcher_factory.h"
 #include "brave/components/tor/tor_launcher_observer.h"
 #include "chrome/browser/profiles/profile.h"
@@ -139,6 +140,26 @@ TEST_F(WalletPrivacyHandlerUnitTest, TellsWhenTorStatusChanges) {
   handler().SetUseTor(false);
   EXPECT_FALSE(UsesTor());
   EXPECT_EQ(observer().TakeTorStatus(), mojom::WalletTorStatus::kOff);
+}
+
+TEST_F(WalletPrivacyHandlerUnitTest, TracksCircuitLossAndRecovery) {
+  // Read the actual state updated by the Tor control event before observers
+  // are notified, instead of setting the mock's answer independently.
+  auto& launcher = MockTorLauncherFactory::GetInstance();
+  EXPECT_CALL(launcher, IsTorConnected).WillRepeatedly([&launcher] {
+    return launcher.TorLauncherFactory::IsTorConnected();
+  });
+  handler().SetUseTor(true);
+  EXPECT_EQ(observer().TakeTorStatus(), mojom::WalletTorStatus::kConnecting);
+  for (int i = 0; i < 2; ++i) {
+    launcher.OnTorEvent(tor::TorControlEvent::STATUS_CLIENT,
+                        "NOTICE CIRCUIT_ESTABLISHED", {});
+    EXPECT_EQ(observer().TakeTorStatus(), mojom::WalletTorStatus::kConnected);
+    launcher.OnTorEvent(tor::TorControlEvent::STATUS_CLIENT,
+                        "NOTICE CIRCUIT_NOT_ESTABLISHED", {});
+    ASSERT_EQ(GetTorStatus(), mojom::WalletTorStatus::kConnecting);
+    EXPECT_EQ(observer().TakeTorStatus(), mojom::WalletTorStatus::kConnecting);
+  }
 }
 
 TEST_F(WalletPrivacyHandlerUnitTest, StartsTorIfWalletUsesIt) {

@@ -513,6 +513,7 @@ void TorLauncherFactory::OnTorEvent(
       }
     } else if (initial.find(kStatusClientCircuitNotEstablished) !=
                std::string::npos) {
+      is_connected_ = false;
       for (auto& observer : observers_) {
         last_init_message_.reset();
         observer.OnTorCircuitEstablished(false);
