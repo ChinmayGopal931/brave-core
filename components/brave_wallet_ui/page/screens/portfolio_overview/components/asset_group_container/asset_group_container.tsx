@@ -5,22 +5,19 @@
 
 import * as React from 'react'
 import { skipToken } from '@reduxjs/toolkit/query/react'
-import Button from '@brave/nala/react/button'
 
 // Selectors
-import {
-  useSafeUISelector,
-  useSafeWalletSelector,
-} from '$wallet/common/hooks/use-safe-selector'
-import { UISelectors, WalletSelectors } from '$wallet/common/selectors'
+import { useSafeWalletSelector } from '$wallet/common/hooks/use-safe-selector'
+import { WalletSelectors } from '$wallet/common/selectors'
 
 // Hooks
 import {
   useGetChainTipStatusQuery,
   useGetZCashAccountInfoQuery,
-  useStartShieldSyncMutation,
-  useStopShieldSyncMutation,
 } from '$wallet/common/slices/api.slice'
+import {
+  useIsAccountSyncing, //
+} from '$wallet/common/hooks/use_is_account_syncing'
 
 // Constants
 import {
@@ -32,15 +29,15 @@ import { getNetworkId } from '$wallet/common/slices/entities/network.entity'
 
 // Utils
 import { reduceAddress } from '$wallet/utils/reduce-address'
+import { isOutOfSync } from '$wallet/utils/zcash_sync_utils'
 import { getLocale } from '$web-common/locale'
 import {
   useLocalStorage,
   useSyncedLocalStorage,
 } from '$wallet/common/hooks/use_local_storage'
-import { makeAccountRoute, openTab } from '$wallet/utils/routes-utils'
 
 // Types
-import { AccountPageTabs, BraveWallet } from '$wallet/constants/types'
+import { BraveWallet } from '$wallet/constants/types'
 import {
   ExternalWalletProvider, //
 } from '../../../../../../brave_rewards/resources/shared/lib/external_wallet'
@@ -52,8 +49,8 @@ import {
   CreateAccountIcon, //
 } from '$wallet/components/shared/create-account-icon/create-account-icon'
 import {
-  ZCashSyncModal, //
-} from '$wallet/components/desktop/popup-modals/zcash_sync_modal/zcash_sync_modal'
+  ShieldSyncStatus, //
+} from '$wallet/components/shared/shield_sync_status/shield_sync_status'
 import {
   AddressActionsMenu, //
 } from '$wallet/page/components/wallet_menus/address_actions_menu'
@@ -66,9 +63,6 @@ import {
   AccountDescriptionWrapper,
   RewardsProviderContainer,
   RewardsText,
-  InfoBar,
-  InfoText,
-  WarningIcon,
   BalanceClickArea,
   AccountIconClickArea,
   AccountNameClickArea,
@@ -119,19 +113,10 @@ export const AssetGroupContainer = (props: Props) => {
     string[]
   >(LOCAL_STORAGE_KEYS.COLLAPSED_PORTFOLIO_NETWORK_KEYS, [])
 
-  // State
-  const [showSyncAccountModal, setShowSyncAccountModal] =
-    React.useState<boolean>(false)
-
   // Selectors
   const isZCashShieldedTransactionsEnabled = useSafeWalletSelector(
     WalletSelectors.isZCashShieldedTransactionsEnabled,
   )
-  const isPanel = useSafeUISelector(UISelectors.isPanel)
-
-  // mutations
-  const [startShieldSync] = useStartShieldSyncMutation()
-  const [stopShieldSync] = useStopShieldSyncMutation()
 
   // Queries & Computed
   const { data: zcashAccountInfo } = useGetZCashAccountInfoQuery(
@@ -151,12 +136,12 @@ export const AssetGroupContainer = (props: Props) => {
     account && isShieldedAccount ? account.accountId : skipToken,
   )
 
-  const blocksBehind = chainTipStatus
-    ? chainTipStatus.chainTip - chainTipStatus.latestScannedBlock
-    : 0
+  const isSyncing = useIsAccountSyncing(
+    isShieldedAccount ? account?.accountId : undefined,
+  )
 
-  const showSyncWarning =
-    isShieldedAccount && (blocksBehind > 1000 || chainTipStatus === null)
+  const showSyncStatus =
+    account && isShieldedAccount && (isSyncing || isOutOfSync(chainTipStatus))
 
   // Memos & Computed
   const externalRewardsDescription = network
@@ -206,27 +191,6 @@ export const AssetGroupContainer = (props: Props) => {
     collapsedNetworks,
     setCollapsedPortfolioNetworkKeys,
   ])
-
-  const onStartShieldSync = React.useCallback(async () => {
-    if (isPanel && account) {
-      openTab(
-        'brave://wallet'
-          + makeAccountRoute(account, AccountPageTabs.AccountAssetsSub),
-      )
-      return
-    }
-    if (account) {
-      await startShieldSync(account.accountId)
-      setShowSyncAccountModal(true)
-    }
-  }, [startShieldSync, account, isPanel])
-
-  const onStopAndCloseShieldSync = React.useCallback(async () => {
-    if (account) {
-      await stopShieldSync(account.accountId)
-      setShowSyncAccountModal(false)
-    }
-  }, [stopShieldSync, account])
 
   return (
     <StyledWrapper
@@ -400,45 +364,15 @@ export const AssetGroupContainer = (props: Props) => {
       {!isCollapsed && !isDisabled && (
         <Column fullWidth={true}>
           {children}
-          {showSyncWarning && (
+          {showSyncStatus && (
             <Row padding='8px'>
-              <InfoBar justifyContent='space-between'>
-                <Row
-                  width='unset'
-                  gap='16px'
-                >
-                  <WarningIcon />
-                  <InfoText
-                    textSize='14px'
-                    isBold={false}
-                    textAlign='left'
-                  >
-                    {!chainTipStatus
-                      ? getLocale(S.BRAVE_WALLET_OUT_OF_SYNC_TITLE)
-                      : getLocale(
-                          S.BRAVE_WALLET_OUT_OF_SYNC_BLOCKS_BEHIND_TITLE,
-                        ).replace('$1', blocksBehind.toLocaleString())}
-                  </InfoText>
-                </Row>
-                <div>
-                  <Button
-                    kind='plain'
-                    size='tiny'
-                    onClick={onStartShieldSync}
-                  >
-                    {getLocale(S.BRAVE_WALLET_SYNC_ACCOUNT_BUTTON)}
-                  </Button>
-                </div>
-              </InfoBar>
+              <ShieldSyncStatus
+                account={account}
+                chainTipStatus={chainTipStatus}
+              />
             </Row>
           )}
         </Column>
-      )}
-      {showSyncAccountModal && account && (
-        <ZCashSyncModal
-          account={account}
-          onClose={onStopAndCloseShieldSync}
-        />
       )}
     </StyledWrapper>
   )

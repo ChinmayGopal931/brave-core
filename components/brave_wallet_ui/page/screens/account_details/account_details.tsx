@@ -4,8 +4,6 @@
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import * as React from 'react'
-import Button from '@brave/nala/react/button'
-import Icon from '@brave/nala/react/icon'
 import { Redirect, useParams, useHistory } from 'react-router'
 import { skipToken } from '@reduxjs/toolkit/query/react'
 
@@ -33,7 +31,7 @@ import {
 } from '../../../constants/types'
 
 // utils
-import { getLocale } from '../../../../common/locale'
+import { formatLocale, getLocale } from '$web-common/locale'
 import { sortTransactionByDate } from '../../../utils/tx-utils'
 import {
   getBalance,
@@ -44,7 +42,6 @@ import {
   makeAccountRoute,
   makeBuyRoute,
   makePortfolioAssetRoute,
-  openTab,
 } from '../../../utils/routes-utils'
 import { makeNetworkAsset } from '../../../options/asset-options'
 
@@ -66,16 +63,10 @@ import {
   NFTsWrapper,
   TransactionsWrapper,
   EmptyStateWrapper,
-  SyncAlert,
-  SyncAlertWrapper,
+  SyncStatusWrapper,
   ZCashMigrationBannerWrapper,
 } from './account_details.style'
-import {
-  Column,
-  Row,
-  VerticalSpace,
-  Text,
-} from '../../../components/shared/style'
+import { Column, VerticalSpace, Text } from '$wallet/components/shared/style'
 import { EmptyTransactionsIcon } from '../page-screen.styles'
 import { NftGrid } from '../nfts/nfts.styles'
 
@@ -109,8 +100,8 @@ import {
   ViewOnBlockExplorerModal, //
 } from '../../../components/desktop/popup-modals/view_on_block_explorer_modal/view_on_block_explorer_modal'
 import {
-  ZCashSyncModal, //
-} from '../../../components/desktop/popup-modals/zcash_sync_modal/zcash_sync_modal'
+  ShieldSyncStatus, //
+} from '$wallet/components/shared/shield_sync_status/shield_sync_status'
 import {
   ShieldAccountAlert, //
 } from './components/shield_account_alert/shield_account_alert'
@@ -138,10 +129,8 @@ import {
   useGetVisibleNetworksQuery,
   useGetUserTokensRegistryQuery,
   useGetTransactionsQuery,
-  useStartShieldSyncMutation,
   useGetChainTipStatusQuery,
   useGetZCashAccountInfoQuery,
-  useStopShieldSyncMutation,
   useGetZCashBalanceQuery,
   useClearChainTipStatusCacheMutation,
   useGetIsShieldingAvailableQuery,
@@ -156,9 +145,6 @@ import {
   useBalancesFetcher, //
 } from '../../../common/hooks/use-balances-fetcher'
 import { useExplorer } from '../../../common/hooks/explorer'
-import {
-  useIsAccountSyncing, //
-} from '../../../common/hooks/use_is_account_syncing'
 import {
   useFindBuySupportedToken, //
 } from '../../../common/hooks/use-multi-chain-buy-assets'
@@ -195,12 +181,9 @@ export const AccountDetails = () => {
   const isZCashShieldedTransactionsEnabled = useSafeWalletSelector(
     WalletSelectors.isZCashShieldedTransactionsEnabled,
   )
-  const isPanel = useSafeUISelector(UISelectors.isPanel)
   const isSidePanel = useSafeUISelector(UISelectors.isSidePanel)
 
   // mutations
-  const [startShieldSync] = useStartShieldSyncMutation()
-  const [stopShieldSync] = useStopShieldSyncMutation()
   const [addHiddenAccount] = useAddHiddenAccountMutation()
 
   // routing
@@ -288,27 +271,12 @@ export const AccountDetails = () => {
   const [showAddNftModal, setShowAddNftModal] = React.useState<boolean>(false)
   const [showViewOnBlockExplorerModal, setShowViewOnBlockExplorerModal] =
     React.useState<boolean>(false)
-  const [showSyncAccountModal, setShowSyncAccountModal] =
-    React.useState<boolean>(false)
-  const [syncWarningDismissed, setSyncWarningDismissed] =
-    React.useState<boolean>(false)
   const [selectedTransaction, setSelectedTransaction] =
     React.useState<SerializableTransactionInfo>()
   const [showShieldAccountModal, setShowShieldAccountModal] =
     React.useState<boolean>(false)
 
   // Computed
-  const blocksBehind = chainTipStatus
-    ? chainTipStatus.chainTip - chainTipStatus.latestScannedBlock
-    : 0
-
-  const isAccountSyncing = useIsAccountSyncing(selectedAccount?.accountId)
-
-  const showSyncWarning = isShieldedAccount && !syncWarningDismissed
-
-  const enableSyncButton =
-    !isAccountSyncing && showSyncWarning && blocksBehind > 0
-
   const canShieldAccount =
     isZCashShieldedTransactionsEnabled
     && selectedAccount?.accountId.coin === BraveWallet.CoinType.ZEC
@@ -368,6 +336,20 @@ export const AccountDetails = () => {
       ) ?? []
     return list
   }, [userVisibleTokensInfo, selectedAccount, networkList])
+
+  const pendingZCashBalance = zcashBalance
+    ? zcashBalance.orchardPendingBalance + zcashBalance.ironwoodPendingBalance
+    : 0
+  const pendingBalance =
+    pendingZCashBalance > 0 && accountsTokensList.length
+      ? formatLocale(S.BRAVE_WALLET_ZCASH_PENDING_BALANCE_TITLE, {
+          $1: formatTokenBalanceWithSymbol(
+            pendingZCashBalance.toString(),
+            accountsTokensList[0].decimals,
+            accountsTokensList[0].symbol,
+          ),
+        })
+      : undefined
 
   const { data: tokenBalancesRegistry, isLoading: isLoadingBalances } =
     useBalancesFetcher(
@@ -588,27 +570,6 @@ export const AccountDetails = () => {
     [history],
   )
 
-  const onStartShieldSync = React.useCallback(async () => {
-    if (isPanel && selectedAccount) {
-      openTab(
-        'brave://wallet'
-          + makeAccountRoute(selectedAccount, AccountPageTabs.AccountAssetsSub),
-      )
-      return
-    }
-    if (selectedAccount) {
-      await startShieldSync(selectedAccount.accountId)
-      setShowSyncAccountModal(true)
-    }
-  }, [startShieldSync, selectedAccount, isPanel])
-
-  const onStopAndCloseShieldSync = React.useCallback(async () => {
-    if (selectedAccount) {
-      await stopShieldSync(selectedAccount.accountId)
-      setShowSyncAccountModal(false)
-    }
-  }, [stopShieldSync, selectedAccount])
-
   const showAssetDiscoverySkeleton =
     selectedAccount
     && coinSupportsAssets(selectedAccount.accountId.coin)
@@ -668,79 +629,14 @@ export const AccountDetails = () => {
           <ZCashMigrationBanner />
         </ZCashMigrationBannerWrapper>
       )}
-      {showSyncWarning && (
-        <SyncAlertWrapper
-          margin='0px 0px 32px 0px'
-          padding='0px 32px'
-        >
-          <SyncAlert
-            type={
-              blocksBehind > 7000
-                ? 'error'
-                : blocksBehind > 3000
-                  ? 'warning'
-                  : blocksBehind > 1000
-                    ? 'info'
-                    : 'notice'
-            }
-          >
-            <div slot='title'>
-              {!chainTipStatus
-                ? getLocale(S.BRAVE_WALLET_OUT_OF_SYNC_TITLE)
-                : getLocale(
-                    blocksBehind < 1000
-                      ? S.BRAVE_WALLET_BLOCKS_BEHIND
-                      : S.BRAVE_WALLET_OUT_OF_SYNC_BLOCKS_BEHIND_TITLE,
-                  ).replace('$1', blocksBehind.toLocaleString())}
-            </div>
-            <div>
-              {accountsTokensList
-                && zcashBalance
-                && (zcashBalance.orchardPendingBalance > 0
-                  || zcashBalance.ironwoodPendingBalance > 0)
-                && getLocale(
-                  S.BRAVE_WALLET_ZCASH_PENDING_BALANCE_TITLE,
-                ).replace(
-                  '$1',
-                  formatTokenBalanceWithSymbol(
-                    (
-                      zcashBalance.orchardPendingBalance
-                      + zcashBalance.ironwoodPendingBalance
-                    ).toString(),
-                    accountsTokensList[0].decimals,
-                    accountsTokensList[0].symbol,
-                  ),
-                )}
-            </div>
-            {getLocale(S.BRAVE_WALLET_OUT_OF_SYNC_DESCRIPTION)}
-            <Row
-              slot='actions'
-              width='unset'
-              gap='8px'
-            >
-              <Button
-                size='small'
-                isDisabled={!enableSyncButton}
-                onClick={onStartShieldSync}
-              >
-                <Icon
-                  name='refresh'
-                  slot='icon-before'
-                />
-                {isAccountSyncing
-                  ? getLocale(S.BRAVE_WALLET_SYNC_ACCOUNT_BUTTON_IN_PROGRESS)
-                  : getLocale(S.BRAVE_WALLET_SYNC_ACCOUNT_BUTTON)}
-              </Button>
-              <Button
-                size='small'
-                kind='plain-faint'
-                onClick={() => setSyncWarningDismissed(true)}
-              >
-                {getLocale(S.BRAVE_WALLET_DISMISS_BUTTON)}
-              </Button>
-            </Row>
-          </SyncAlert>
-        </SyncAlertWrapper>
+      {isShieldedAccount && (
+        <SyncStatusWrapper>
+          <ShieldSyncStatus
+            account={selectedAccount}
+            chainTipStatus={chainTipStatus}
+            pendingBalance={pendingBalance}
+          />
+        </SyncStatusWrapper>
       )}
       {canShieldAccount && <ShieldAccountAlert account={selectedAccount} />}
       <ControlsWrapper
@@ -870,13 +766,6 @@ export const AccountDetails = () => {
         <AddOrEditNftModal
           onClose={() => setShowAddNftModal(false)}
           onHideForm={() => setShowAddNftModal(false)}
-        />
-      )}
-
-      {showSyncAccountModal && (
-        <ZCashSyncModal
-          account={selectedAccount}
-          onClose={onStopAndCloseShieldSync}
         />
       )}
 

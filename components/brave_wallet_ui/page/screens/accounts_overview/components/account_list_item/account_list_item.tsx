@@ -28,6 +28,7 @@ import {
 } from '$wallet/utils/rewards_utils'
 import { getLocale } from '$web-common/locale'
 import { getEntitiesListFromEntityState } from '$wallet/utils/entities.utils'
+import { isOutOfSync } from '$wallet/utils/zcash_sync_utils'
 
 // Selectors
 import { UISelectors, WalletSelectors } from '$wallet/common/selectors'
@@ -49,6 +50,9 @@ import {
   useGetUserTokensRegistryQuery,
   useGetZCashAccountInfoQuery,
 } from '$wallet/common/slices/api.slice'
+import {
+  useAccountSyncStatus, //
+} from '$wallet/common/hooks/use_is_account_syncing'
 
 // types
 import {
@@ -76,6 +80,9 @@ import {
   ShieldZCashAccountModal, //
 } from '$wallet/components/desktop/popup-modals/shield_zcash_account/shield_zcash_account'
 import { ShieldedLabel } from '$wallet/components/shared/shielded_label/shielded_label'
+import {
+  SyncingLabel, //
+} from '$wallet/components/shared/shield_sync_status/shield_sync_status'
 
 // style
 import {
@@ -223,10 +230,6 @@ export const AccountListItem = ({
   const { data: chainTipStatus } = useGetChainTipStatusQuery(
     isShieldedAccount ? account.accountId : skipToken,
   )
-
-  const blocksBehind = chainTipStatus
-    ? chainTipStatus.chainTip - chainTipStatus.latestScannedBlock
-    : 0
 
   const accountsFungibleTokens = React.useMemo(() => {
     if (isRewardsAccount && rewardsToken) {
@@ -383,8 +386,12 @@ export const AccountListItem = ({
     zcashAccountInfo,
   ])
 
+  const { isSyncing, syncStatus } = useAccountSyncStatus(
+    isShieldedAccount ? account.accountId : undefined,
+  )
+
   const showSyncWarning =
-    isShieldedAccount && (blocksBehind > 1000 || chainTipStatus === null)
+    isShieldedAccount && !isSyncing && isOutOfSync(chainTipStatus)
 
   // render
   return (
@@ -447,6 +454,7 @@ export const AccountListItem = ({
                     ? getRewardsTokenDescription(externalProvider ?? null)
                     : getAccountTypeDescription(account.accountId)}
                 </Text>
+                {isSyncing && <SyncingLabel syncStatus={syncStatus} />}
                 {showSyncWarning && (
                   <Row
                     justifyContent='flex-start'

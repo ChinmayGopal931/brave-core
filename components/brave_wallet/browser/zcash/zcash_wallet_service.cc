@@ -504,7 +504,14 @@ void ZCashWalletService::SignAndPostTransaction(
 
 void ZCashWalletService::AddObserver(
     mojo::PendingRemote<mojom::ZCashWalletServiceObserver> observer) {
-  observers_.Add(std::move(observer));
+  const auto observer_id = observers_.Add(std::move(observer));
+  // Otherwise a new observer learns about a running sync at its next update.
+  for (const auto& [account_id, sync_service] : shield_sync_services_) {
+    if (auto status = sync_service->GetSyncStatus()) {
+      observers_.Get(observer_id)
+          ->OnSyncStatusUpdate(account_id.Clone(), std::move(status));
+    }
+  }
 }
 
 bool ZCashWalletService::IsOwnInternalShieldAddress(

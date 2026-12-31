@@ -51,7 +51,8 @@ void ZCashAutoSyncManager::OnGetChainTipStatus(
     return;
   }
 
-  if (status->chain_tip < status->latest_scanned_block) {
+  // A sync without new blocks fails.
+  if (status->chain_tip <= status->latest_scanned_block) {
     return;
   }
 
