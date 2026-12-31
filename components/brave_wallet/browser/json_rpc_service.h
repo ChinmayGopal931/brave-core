@@ -46,6 +46,11 @@ class PrefService;
 
 namespace brave_wallet {
 
+// How long an RPC that reported eth_simulateV1 as unsupported is not asked
+// again. Short enough to recover from a temporary misconfiguration.
+inline constexpr base::TimeDelta kEthSimulateV1UnsupportedRetryDelay =
+    base::Hours(1);
+
 class EnsResolverTask;
 class NetworkManager;
 struct PendingAddChainRequest;
@@ -103,6 +108,10 @@ class JsonRpcService : public mojom::JsonRpcService {
   using EthGetLogsCallback =
       base::OnceCallback<void(const std::vector<Log>& logs,
                               base::Value rawlogs,
+                              mojom::ProviderError error,
+                              const std::string& error_message)>;
+  using EthSimulateV1Callback =
+      base::OnceCallback<void(std::vector<EthSimulateV1CallResult> calls,
                               mojom::ProviderError error,
                               const std::string& error_message)>;
   void GetBlockNumber(const std::string& chain_id,
@@ -358,6 +367,14 @@ class JsonRpcService : public mojom::JsonRpcService {
   void OnEthGetLogs(EthGetLogsCallback callback,
                     APIRequestResult api_request_result);
 
+  // Simulates `block_state_call`, an eth_simulateV1 block of calls and state
+  // overrides, on top of the latest block. Returns kMethodNotFound, without
+  // asking again for a while, once the network's RPC reports eth_simulateV1 as
+  // unsupported.
+  void EthSimulateV1(const std::string& chain_id,
+                     base::DictValue block_state_call,
+                     EthSimulateV1Callback callback);
+
   // Resets things back to the original state of BraveWalletService.
   // To be used when the Wallet is reset / erased
   void Reset();
@@ -606,6 +623,9 @@ class JsonRpcService : public mojom::JsonRpcService {
                               APIRequestResult api_request_result);
   void OnGetERC20TokenAllowance(GetERC20TokenAllowanceCallback callback,
                                 APIRequestResult api_request_result);
+  void OnEthSimulateV1(const GURL& network_url,
+                       EthSimulateV1Callback callback,
+                       APIRequestResult api_request_result);
   void ProcessNextERC20Batch(
       std::vector<std::string> token_addresses,
       const std::string& user_address,
@@ -839,6 +859,10 @@ class JsonRpcService : public mojom::JsonRpcService {
 
   bool skip_eth_chain_id_validation_for_testing_ = false;
   std::optional<std::string> gas_price_for_testing_;
+
+  // When each RPC URL last reported eth_simulateV1 as unsupported. Kept per
+  // URL so switching a network's RPC probes again.
+  base::flat_map<GURL, base::TimeTicks> eth_simulate_v1_unsupported_times_;
 
   mojo::ReceiverSet<mojom::JsonRpcService> receivers_;
   raw_ptr<NetworkManager> network_manager_ = nullptr;

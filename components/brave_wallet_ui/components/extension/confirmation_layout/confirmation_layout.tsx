@@ -38,6 +38,9 @@ import { OriginInfoCard } from '../origin_info_card/origin_info_card'
 import {
   PendingTransactionDetails, //
 } from '../pending_transaction_details/pending_transaction_details'
+import {
+  TransactionPreview, //
+} from '../transaction_preview/transaction_preview'
 
 // Styled Components
 import {
@@ -161,6 +164,7 @@ export const ConfirmationLayout = ({
                     {children}
                   </InfoBox>
                 )}
+                <TransactionPreview transaction={selectedPendingTransaction} />
                 <InfoBox width='100%'>
                   <Column
                     padding='16px'

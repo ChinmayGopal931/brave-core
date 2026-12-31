@@ -32,7 +32,7 @@ import {
 } from '$wallet/utils/tx-utils'
 import { getEarnAction } from '$wallet/utils/earn_transaction_utils'
 import { isStaking } from '$wallet/utils/earn_utils'
-import { getShieldDeposit } from '$wallet/utils/shield_utils'
+import { getShieldDeposit, getShieldExit } from '$wallet/utils/shield_utils'
 import {
   accountInfoEntityAdaptorInitialState, //
 } from '$wallet/common/slices/entities/account-info.entity'
@@ -141,6 +141,9 @@ const getActionLocale = (transaction: Props['transaction']) => {
   }
   if (getShieldDeposit(transaction)) {
     return S.BRAVE_WALLET_SHIELDED
+  }
+  if (getShieldExit(transaction)) {
+    return S.BRAVE_WALLET_PRIVATE_BALANCE_TOOK_BACK
   }
   const earnAction = getEarnAction(transaction)
   switch (earnAction?.type) {
@@ -304,9 +307,11 @@ export const PortfolioTransactionItem = React.forwardRef<HTMLDivElement, Props>(
     const isDelegationRemoval =
       transaction.txType === BraveWallet.TransactionType.EthRemoveDelegation
     const earnAction = getEarnAction(transaction)
-    const isWithdrawal = earnAction?.type === 'withdraw'
+    const isShieldExit = !!getShieldExit(transaction)
+    const isWithdrawal = earnAction?.type === 'withdraw' || isShieldExit
     const sendToken =
-      transaction.txType === BraveWallet.TransactionType.ETHSend
+      (transaction.txType === BraveWallet.TransactionType.ETHSend
+        && !isShieldExit)
       || transaction.fromAccountId.coin === BraveWallet.CoinType.FIL
       || transaction.fromAccountId.coin === BraveWallet.CoinType.BTC
       || transaction.txType === BraveWallet.TransactionType.SolanaSystemTransfer

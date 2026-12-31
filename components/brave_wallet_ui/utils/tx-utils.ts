@@ -50,7 +50,7 @@ import {
 import { Uint128ToBigInt } from './polkadot-utils'
 import { getEarnAction } from './earn_transaction_utils'
 import { describeEarnAction } from './earn_utils'
-import { formatUsdc, getShieldDeposit } from './shield_utils'
+import { formatUsdc, getShieldDeposit, getShieldExit } from './shield_utils'
 
 type TxDataUnionAllUndefined = {
   ethTxData: undefined
@@ -541,8 +541,7 @@ export const findTransactionToken = <
   }
 
   // Shield
-  const shieldDeposit = getShieldDeposit(tx)
-  if (shieldDeposit) {
+  if (getShieldDeposit(tx) || getShieldExit(tx)) {
     return findTokenByChainAndContractAddress(
       MAINNET_USDC_CONTRACT_ADDRESS,
       tx.chainId,
@@ -868,13 +867,13 @@ export function getTransactionTransferredValue(
   // Shield
   // ERC20 Approvals
   // ERC20 Transfers
-  const shieldDeposit = getShieldDeposit(tx)
+  const shieldAmount = getShieldDeposit(tx) ?? getShieldExit(tx)
   if (
-    shieldDeposit
+    shieldAmount
     || tx.txType === BraveWallet.TransactionType.ERC20Approve
     || tx.txType === BraveWallet.TransactionType.ERC20Transfer
   ) {
-    const amount = shieldDeposit ?? tx.txArgs[1]
+    const amount = shieldAmount ?? tx.txArgs[1]
     const wei = new Amount(amount)
     return {
       wei,
@@ -1524,6 +1523,7 @@ export function getTransactionTransferredToken({
 
   if (
     getShieldDeposit(tx)
+    || getShieldExit(tx)
     || getEarnAction(tx)?.option.assetAddress
     || tx.txType === BraveWallet.TransactionType.ERC20Approve
     || tx.txType === BraveWallet.TransactionType.ERC20Transfer
@@ -1602,6 +1602,9 @@ export const getTransactionIntent = ({
     return formatLocale(S.BRAVE_WALLET_TRANSACTION_INTENT_SHIELD, {
       $1: formatUsdc(shieldDeposit),
     })
+  }
+  if (getShieldExit(tx)) {
+    return getLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_TOOK_BACK)
   }
 
   // Earn

@@ -97,6 +97,7 @@ class TxManager : public TxStateManager::Observer,
 
  private:
   friend class AssetDiscoveryManagerUnitTest;
+  friend class SimulationServiceUnitTest;
   FRIEND_TEST_ALL_PREFIXES(EthTxManagerUnitTest, Reset);
 
   virtual mojom::CoinType GetCoinType() const = 0;

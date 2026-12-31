@@ -33,6 +33,7 @@ import { coinMarketEndpoints } from './endpoints/market.endpoints'
 import { tokenBalancesEndpoints } from './endpoints/token_balances.endpoints'
 import { fiatCurrencyEndpoints } from './endpoints/fiat_currency.endpoints'
 import { sitePermissionEndpoints } from './endpoints/site_permissions.endpoints'
+import { simulationEndpoints } from './endpoints/simulation.endpoints'
 import { transactionEndpoints } from './endpoints/transaction.endpoints'
 import { approvalsEndpoints } from './endpoints/approvals.endpoints'
 import { earnEndpoints } from './endpoints/earn.endpoints'
@@ -132,6 +133,7 @@ export function createWalletApi() {
       // Blockchain Token (User assets) management endpoints
       .injectEndpoints({ endpoints: tokenEndpoints })
       // Transaction endpoints
+      .injectEndpoints({ endpoints: simulationEndpoints })
       .injectEndpoints({ endpoints: transactionEndpoints })
       // Token approvals endpoints
       .injectEndpoints({ endpoints: approvalsEndpoints })
@@ -199,6 +201,7 @@ export const {
   useGetChainTipStatusQuery,
   useGetCoinMarketQuery,
   useGetDefaultEthereumWalletQuery,
+  useGetEvmSimulationQuery,
   useGetDefaultFiatCurrencyQuery,
   useGetDefaultSolanaWalletQuery,
   useGetEarnBalancesQuery,

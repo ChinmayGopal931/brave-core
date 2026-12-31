@@ -32,7 +32,8 @@ import {
   mockUniswapOriginInfo, //
 } from '$wallet/stories/mock-data/mock-origin-info'
 import {
-  mockShieldDepositTransaction, //
+  mockShieldDepositTransaction,
+  mockShieldExitTransaction,
 } from '$wallet/stories/mock-data/mock-shielded-balance'
 
 // Components
@@ -46,6 +47,9 @@ jest.mock('../confirm_earn_panel/confirm_earn_panel', () => ({
 }))
 jest.mock('../confirm_revoke_panel/confirm_revoke_panel', () => ({
   ConfirmRevokePanel: () => 'revoke',
+}))
+jest.mock('../confirm_shield_exit_panel/confirm_shield_exit_panel', () => ({
+  ConfirmShieldExitPanel: () => 'take back',
 }))
 jest.mock('../confirm_shield_panel/confirm_shield_panel', () => ({
   ConfirmShieldPanel: () => 'shield',
@@ -88,6 +92,7 @@ describe('PendingTransactionPanel', () => {
 
   it.each([
     ['shield', mockShieldDepositTransaction],
+    ['take back', mockShieldExitTransaction],
     [
       'earn',
       createMockContractCall(

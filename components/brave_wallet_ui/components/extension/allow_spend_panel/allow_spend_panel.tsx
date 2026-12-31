@@ -42,6 +42,9 @@ import {
 } from '../advanced_transaction_settings/advanced_transaction_settings'
 import { LoadingPanel } from '../loading_panel/loading_panel'
 import {
+  TransactionPreview, //
+} from '../transaction_preview/transaction_preview'
+import {
   ConfirmRejectButtons, //
 } from '../confirm_reject_buttons/confirm_reject_buttons'
 import {
@@ -208,6 +211,8 @@ export const AllowSpendPanel = () => {
                   }
                   allowance={selectedPendingTransaction.txArgs[1]}
                 />
+
+                <TransactionPreview transaction={selectedPendingTransaction} />
 
                 {/* Network info box */}
                 <InfoBox width='100%'>
