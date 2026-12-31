@@ -53,6 +53,10 @@ You have USDC but no ETH, so you can't pay a network fee and the money is stuck.
 
 - You sign one message. A relayer sends the transaction and takes its cost out
   of the USDC. You need no ETH and no approval.
+- This option is for USDC swaps on Ethereum mainnet. If I close the popup,
+  Swap can pick up the status check using the route ID and, when available,
+  the transaction hash. If the reply gets lost before the hash arrives,
+  recovery depends on the relayer finding the order by route ID.
 - The signature covers the whole order: amounts, both fees, receiver and
   deadline. [`gasless_swap.cc`](components/brave_wallet/browser/gasless_swap.cc)
   compares each value with what you asked for and saw, and computes the hash
@@ -68,8 +72,8 @@ You have USDC but no ETH, so you can't pay a network fee and the money is stuck.
 
 <img src="https://raw.githubusercontent.com/ChinmayGopal931/brave-core/add0e19dbcffa0aea8e13bc4ec9edd99822d5167/preview.png" width="45%" alt="The confirmation says: minus 0.1 ETH, plus 163.746 USDC, difference in value minus 95 cents">
 
-Before you sign, the wallet runs the transaction on the newest block and shows
-the result.
+Before you sign, the wallet picks a recent block and uses it for the nonce
+check and both passes of the transaction preview.
 
 - The wallet sends the simulation request to its usual Ethereum node with
   `eth_simulateV1`. The node sees the transaction before you sign it.
@@ -104,9 +108,12 @@ amount or the time gives it away.
   Ethereum events and check them against the pool contract. Until it can verify
   approval, private payments are paused. The original account can take back
   the remaining USDC in public. It needs ETH for gas and the pool keeps its fee.
-- For both Private USDC and Earn deposits, Confirm stays disabled while
-  the wallet checks token approval. A matching submitted approval can count
-  before it is mined if it is the only transaction in line before the deposit.
+- An incomplete page of pool events stops the refresh. The wallet keeps
+  the last good balance and retries from there on the next refresh.
+- For Private USDC and Earn deposits, the wallet checks the allowance again
+  after an earlier spend confirms. It can count an unconfirmed approval only
+  when both nonces are known and the approval is the only pending transaction
+  ahead of the deposit, with the immediately preceding nonce.
 - Locking the wallet makes it forget the key, the balance and a payment that
   isn't sent yet.
 - The secrets come from the recovery phrase, in the same way as in Kohaku, the
@@ -187,6 +194,9 @@ even years later.
 - "Revoke" and "Revoke all" use the wallet's normal confirmation. Before that,
   the wallet asks the contract if the approval is still there. Without an answer
   there's nothing to sign.
+- On Solana the wallet checks the delegate again before preparing the revoke.
+  The transaction removes whoever holds the delegation when it runs, so a
+  change after that check can still affect the result.
 - The page names every network that it couldn't search completely. Then it calls
   the amount at risk a minimum, and there's no green check.
 - NFTs aren't covered yet. Approvals that you gave in another wallet or with a
@@ -222,14 +232,16 @@ wallet asks anyway.
   notice, and no code that can block a single person.
 - Every place also says who pays you, how you get your money back and what can
   go wrong.
-- The rates come from the contracts and the Solana network, not from a website.
+- The Ethereum rates come from the contracts. For SOL, the wallet shows the
+  validator's commission. Voting activity alone doesn't tell us the yield.
 - A deposit asks for permission for the exact amount, never for more.
-- Solana's validators are picked by chance from those that keep 5% at most, pay
-  about as much as the average and aren't among the largest.
+- Solana validators need at least five completed epochs, commission of 5% or
+  less and at most a million SOL in active stake. The wallet picks at random
+  among those with at least 95% of the median vote credits in the last epoch.
 - Brave takes nothing. Deposits go straight to the contracts. DAI goes to Sky
   through a contract of Spark that changes it to USDS.
-- The confirmation shows what you get and what it earns, read from the
-  transaction itself.
+- Opening a position keeps the deposit or withdrawal tied to that account,
+  even if balances change while the form is open.
 
 ## Stocks
 
@@ -242,18 +254,18 @@ wallet asks anyway.
 
 <img src="https://raw.githubusercontent.com/ChinmayGopal931/brave-core/add0e19dbcffa0aea8e13bc4ec9edd99822d5167/zcash-sync.gif" width="60%" alt="A bar shows the progress while a Zcash account syncs">
 
-- A bar shows how far the sync is, with a button to pause it. Before, there was
-  a dialog that told you to wait.
+- A bar shows sync progress. Pause applies to that account until I start
+  sync again or lock the wallet. Closing the popup keeps it paused.
 - Blocks come in groups of 100 instead of 10. A sync of 7,300 blocks took 30
   seconds instead of 77 (average of three runs each).
-- After a payment, a wallet normally asks a server about it again and again. The
-  server learns which payment is yours. Here the question is encrypted so that
-  the server can answer without knowing which payment it is about (PIR), and Tor
-  hides who asks. [`zcash-pir`](extras/zcash-pir) uses the library and the
-  server of Valar Group. It covers the last 28 hours, and it only runs in builds
-  that get the library from a folder.
-- "Deposit" and the copy button give out a new shielded address each time. The
-  old ones keep working.
+- With [private status checks](extras/zcash-pir) enabled, the wallet checks
+  recent mainnet payments without sending their IDs to the lookup server.
+  A failed check retries privately while the payment is in the 4,000-block
+  window. Outside that window, or without the library, the wallet checks by
+  transaction ID. Activity shows delayed checks and use of the ID.
+- For shielded accounts, Deposit and Copy wait for a shielded address. If
+  creating a new one fails, Deposit labels the previous address and offers
+  another try. Older addresses still work.
 
 ## The dropdown stays
 
