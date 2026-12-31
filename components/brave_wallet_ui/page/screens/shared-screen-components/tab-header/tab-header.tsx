@@ -13,11 +13,13 @@ import {
   SettingsIcon,
 } from './tab-header.style'
 import { Row } from '../../send/shared.styles'
+import { Row as ActionsRow } from '$wallet/components/shared/style'
 
 // Components
 import {
   WalletSettingsMenu, //
 } from '$wallet/page/components/wallet_menus/wallet_settings_menu'
+import { TorStatus } from '$wallet/page/components/tor_status/tor_status'
 
 export interface Props {
   hideHeaderMenu?: boolean
@@ -35,13 +37,19 @@ export const TabHeader = (props: Props) => {
       >
         <BraveLogo />
       </Row>
-      {!hideHeaderMenu && (
-        <WalletSettingsMenu>
-          <SettingsButton slot='anchor-content'>
-            <SettingsIcon name='more-vertical' />
-          </SettingsButton>
-        </WalletSettingsMenu>
-      )}
+      <ActionsRow
+        gap='12px'
+        width='unset'
+      >
+        <TorStatus />
+        {!hideHeaderMenu && (
+          <WalletSettingsMenu>
+            <SettingsButton slot='anchor-content'>
+              <SettingsIcon name='more-vertical' />
+            </SettingsButton>
+          </WalletSettingsMenu>
+        )}
+      </ActionsRow>
     </HeaderWrapper>
   )
 }

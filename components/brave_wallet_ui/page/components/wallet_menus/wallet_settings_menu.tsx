@@ -25,7 +25,11 @@ import {
 } from '$wallet/common/constants/local-storage-keys'
 
 // Options
-import { CreateAccountOptions } from '$wallet/options/nav-options'
+import {
+  CreateAccountOptions,
+  NavOptions,
+  PanelNavOptions,
+} from '$wallet/options/nav-options'
 
 // Utils
 import { getLocale } from '$web-common/locale'
@@ -47,11 +51,17 @@ export interface Props {
 const HELP_CENTER_URL =
   'https://support.brave.app/hc/categories/360001062531-Wallet'
 
+// The navigation bar of the panel has no room for these pages.
+const PanelMenuOptions = NavOptions.filter(
+  ({ id }) => !PanelNavOptions.some((option) => option.id === id),
+)
+
 export const WalletSettingsMenu = (props: Props) => {
   const { children } = props
 
   // Selectors
   const isPanel = useSafeUISelector(UISelectors.isPanel)
+  const isSidePanel = useSafeUISelector(UISelectors.isSidePanel)
   const isMobile = useSafeUISelector(UISelectors.isMobile)
   const isMobileOrPanel = isMobile || isPanel
 
@@ -213,6 +223,18 @@ export const WalletSettingsMenu = (props: Props) => {
         <Icon name='safe' />
         {getLocale(S.BRAVE_WALLET_WALLET_POPUP_BACKUP)}
       </leo-menu-item>
+
+      {isPanel
+        && !isSidePanel
+        && PanelMenuOptions.map((option) => (
+          <leo-menu-item
+            key={option.id}
+            onClick={() => onClickRoute(option.route)}
+          >
+            <Icon name={option.icon} />
+            {getLocale(option.name)}
+          </leo-menu-item>
+        ))}
 
       {showConnectedSitesItem && (
         <leo-menu-item onClick={onClickConnectedSites}>

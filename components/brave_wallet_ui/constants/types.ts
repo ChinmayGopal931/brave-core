@@ -496,6 +496,9 @@ export enum WalletRoutes {
   // explore
   Explore = '/crypto/explore',
 
+  // privacy
+  Privacy = '/crypto/privacy',
+
   // market
   Market = '/crypto/explore/market',
   MarketSub = '/crypto/explore/market/:coingeckoId?',
@@ -878,6 +881,7 @@ export type NavIDTypes =
   | 'bridge'
   | 'explore'
   | 'connections'
+  | 'privacy'
 
 export type AccountPageTabs =
   (typeof AccountPageTabs)[keyof typeof AccountPageTabs]
