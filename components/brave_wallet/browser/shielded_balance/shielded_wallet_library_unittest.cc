@@ -60,6 +60,8 @@ class ShieldedWalletLibraryUnitTest : public testing::Test {
   void AddProverFiles() {
     AddFile("withdraw.zkey", "proving key");
     AddFile("withdraw.wasm", "witness program");
+    AddFile("commitment.zkey", "proving key");
+    AddFile("commitment.wasm", "witness program");
   }
 
   void LoadWallet() {
@@ -84,6 +86,7 @@ class ShieldedWalletLibraryUnitTest : public testing::Test {
         Call(&ShieldedWallet::ContinueSync, ShieldedWallet::Answers{"{}"}));
     EXPECT_FALSE(Call(&ShieldedWallet::GetBalance));
     EXPECT_THAT(Call(&ShieldedWallet::CreateDeposit, "100"), IsEmpty());
+    EXPECT_FALSE(Call(&ShieldedWallet::CreateExit, 1u));
     EXPECT_FALSE(Call(&ShieldedWallet::CreateQuoteRequest, kReceiver, "100"));
     EXPECT_FALSE(Call(&ShieldedWallet::CreatePayment, kReceiver, "100", "1"));
   }
@@ -145,6 +148,10 @@ TEST_F(ShieldedWalletLibraryUnitTest, PassesArguments) {
   ASSERT_EQ(transactions.size(), 1u);
   EXPECT_EQ(transactions[0]->to, "100");
 
+  const auto exit = Call(&ShieldedWallet::CreateExit, 7u);
+  ASSERT_TRUE(exit);
+  EXPECT_EQ(exit->to, "7");
+
   const auto quote_request =
       Call(&ShieldedWallet::CreateQuoteRequest, kReceiver, "100");
   ASSERT_TRUE(quote_request);
@@ -179,6 +186,18 @@ TEST_F(ShieldedWalletLibraryUnitTest, PaymentNeedsProver) {
   // The files are only read once.
   AddFile("withdraw.wasm", "another program");
   EXPECT_TRUE(can_pay());
+}
+
+TEST_F(ShieldedWalletLibraryUnitTest, ExitNeedsItsOwnProver) {
+  AddLibrary();
+  AddFile("withdraw.zkey", "proving key");
+  AddFile("withdraw.wasm", "witness program");
+  LoadWallet();
+  EXPECT_TRUE(Call(&ShieldedWallet::CreatePayment, kReceiver, "100", "1"));
+  EXPECT_FALSE(Call(&ShieldedWallet::CreateExit, 1u));
+
+  AddProverFiles();
+  EXPECT_TRUE(Call(&ShieldedWallet::CreateExit, 1u));
 }
 
 TEST_F(ShieldedWalletLibraryUnitTest, FailsWithoutValidAnswer) {

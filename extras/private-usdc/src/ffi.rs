@@ -159,6 +159,7 @@ pub unsafe extern "C" fn shield_quote(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn shield_load_prover(
     wallet: *mut Wallet,
+    circuit: *const c_char,
     zkey: *const u8,
     zkey_len: usize,
     wasm: *const u8,
@@ -166,8 +167,9 @@ pub unsafe extern "C" fn shield_load_prover(
 ) -> *mut c_char {
     answer(|| {
         let wallet = unsafe { wallet.as_mut() }.ok_or(Error::MissingArgument)?;
+        let circuit = unsafe { parse(circuit) }?;
         let (zkey, wasm) = unsafe { (bytes(zkey, zkey_len)?, bytes(wasm, wasm_len)?) };
-        wallet.load_prover(Prover::new(zkey, wasm)?);
+        wallet.load_prover(circuit, Prover::new(circuit, zkey, wasm)?);
         Ok(json!({}))
     })
 }
@@ -183,6 +185,14 @@ pub unsafe extern "C" fn shield_withdraw(
         let wallet = unsafe { wallet.as_ref() }.ok_or(Error::MissingArgument)?;
         let (to, amount, quote) = unsafe { (parse(to)?, parse(amount)?, text(quote)?) };
         wallet.withdraw(to, amount, quote)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn shield_exit(wallet: *const Wallet, deposit: u64) -> *mut c_char {
+    answer(|| {
+        let wallet = unsafe { wallet.as_ref() }.ok_or(Error::MissingArgument)?;
+        wallet.exit(deposit)
     })
 }
 
@@ -251,8 +261,13 @@ mod tests {
             assert_eq!(read(shield_balance(wallet)), missing);
             assert_eq!(read(shield_deposit(wallet, one)), missing);
             assert_eq!(read(shield_quote(wallet, to, one)), missing);
-            assert_eq!(read(shield_load_prover(wallet, data, length, data, length)), missing);
+            let load = |wallet, circuit, zkey, wasm| {
+                read(shield_load_prover(wallet, circuit, zkey, length, wasm, length))
+            };
+            let circuit = c"withdraw".as_ptr();
+            assert_eq!(load(wallet, circuit, data, data), missing);
             assert_eq!(read(shield_withdraw(wallet, to, one, null)), missing);
+            assert_eq!(read(shield_exit(wallet, 0)), missing);
             shield_delete(wallet);
             shield_free(ptr::null_mut());
 
@@ -260,8 +275,13 @@ mod tests {
             assert_eq!(read(shield_deposit(wallet, null)), missing);
             assert_eq!(read(shield_quote(wallet, null, one)), missing);
             assert_eq!(read(shield_quote(wallet, to, null)), missing);
-            assert_eq!(read(shield_load_prover(wallet, ptr::null(), 0, data, length)), missing);
-            assert_eq!(read(shield_load_prover(wallet, data, length, ptr::null(), 0)), missing);
+            assert_eq!(load(wallet, null, data, data), missing);
+            assert_eq!(load(wallet, circuit, ptr::null(), data), missing);
+            assert_eq!(load(wallet, circuit, data, ptr::null()), missing);
+            assert_eq!(
+                load(wallet, c"other".as_ptr(), data, data),
+                json!({ "error": "the circuit is not known" })
+            );
             assert_eq!(read(shield_withdraw(wallet, null, one, null)), missing);
             assert_eq!(read(shield_withdraw(wallet, to, null, null)), missing);
             shield_delete(wallet);

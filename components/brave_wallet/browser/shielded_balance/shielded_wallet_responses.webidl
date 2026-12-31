@@ -24,6 +24,8 @@ dictionary SyncResponse {
 dictionary Note {
   required DOMString value;
   required boolean approved;
+  required long deposit;
+  required DOMString depositor;
 };
 
 dictionary BalanceResponse {

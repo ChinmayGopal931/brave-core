@@ -7,9 +7,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
+
+#include "base/strings/string_number_conversions.h"
 
 // Libraries of the browser hide their functions by default.
 #pragma GCC visibility push(default)
@@ -19,7 +22,8 @@
 struct ShieldWallet {
   std::string key;
   std::string config;
-  bool has_prover = false;
+  // The names of the circuits.
+  std::set<std::string> provers;
   mutable std::string answer;
 };
 
@@ -95,21 +99,34 @@ char* shield_quote(const ShieldWallet* wallet,
 }
 
 char* shield_load_prover(ShieldWallet* wallet,
+                         const char* circuit,
                          const uint8_t* zkey,
                          size_t zkey_len,
                          const uint8_t* wasm,
                          size_t wasm_len) {
-  wallet->has_prover = ToStringView(zkey, zkey_len) == "proving key" &&
-                       ToStringView(wasm, wasm_len) == "witness program";
-  return Answer(wallet, wallet->has_prover ? "{}" : R"({"error": ""})");
+  if (ToStringView(zkey, zkey_len) != "proving key" ||
+      ToStringView(wasm, wasm_len) != "witness program") {
+    return Answer(wallet, R"({"error": ""})");
+  }
+  wallet->provers.insert(circuit);
+  return Answer(wallet, "{}");
 }
 
 char* shield_withdraw(const ShieldWallet* wallet,
                       const char* to,
                       const char* amount,
                       const char* quote) {
-  return Answer(wallet, R"({"receives": ")" +
-                            std::string(wallet->has_prover ? amount : "0") +
-                            R"(", "fee": ")" + quote + R"(", "request": )" +
-                            MakeRequest(to) + "}");
+  return Answer(
+      wallet,
+      R"({"receives": ")" +
+          std::string(wallet->provers.contains("withdraw") ? amount : "0") +
+          R"(", "fee": ")" + quote + R"(", "request": )" + MakeRequest(to) +
+          "}");
+}
+
+char* shield_exit(const ShieldWallet* wallet, uint64_t deposit) {
+  return Answer(wallet, wallet->provers.contains("commitment")
+                            ? R"({"to": ")" + base::NumberToString(deposit) +
+                                  R"(", "data": "0x"})"
+                            : R"({"error": ""})");
 }

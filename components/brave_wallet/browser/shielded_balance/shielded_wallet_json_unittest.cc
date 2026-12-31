@@ -38,8 +38,10 @@ constexpr std::string_view kBalance = R"({
   "ready": "99500000",
   "waiting": "49750000",
   "notes": [
-    {"value": "99500000", "approved": true, "block": 1},
-    {"value": "49750000", "approved": false, "block": 2}
+    {"value": "99500000", "approved": true, "block": 1,
+     "deposit": 0, "depositor": "0x01"},
+    {"value": "49750000", "approved": false, "block": 2,
+     "deposit": 1, "depositor": "0x02"}
   ],
   "block": 9,
   "listsMatchChain": true,
@@ -170,8 +172,10 @@ TEST(ShieldedWalletJsonUnitTest, ParseShieldedBalance) {
   EXPECT_EQ(balance->ready, "99500000");
   EXPECT_EQ(balance->waiting, "49750000");
   ASSERT_EQ(balance->notes.size(), 2u);
-  EXPECT_EQ(balance->notes[0], mojom::ShieldedNote::New("99500000", true));
-  EXPECT_EQ(balance->notes[1], mojom::ShieldedNote::New("49750000", false));
+  EXPECT_EQ(balance->notes[0],
+            mojom::ShieldedNote::New("99500000", true, 0, "0x01"));
+  EXPECT_EQ(balance->notes[1],
+            mojom::ShieldedNote::New("49750000", false, 1, "0x02"));
   EXPECT_EQ(balance->minimum_deposit, "25000000");
   EXPECT_EQ(balance->deposit_fee_bps, 50u);
 }
@@ -197,6 +201,10 @@ TEST(ShieldedWalletJsonUnitTest, ParseShieldedBalanceRefusesInvalidBalance) {
   dict = ParseJsonDict(kBalance);
   dict.FindList("notes")->Append(base::DictValue().Set("value", "1"));
   EXPECT_FALSE(ParseShieldedBalance(dict));
+
+  dict = ParseJsonDict(kBalance);
+  dict.FindList("notes")->front().GetDict().Set("deposit", -1);
+  EXPECT_FALSE(ParseShieldedBalance(dict));
 }
 
 TEST(ShieldedWalletJsonUnitTest, ParseShieldedDeposit) {
@@ -220,6 +228,15 @@ TEST(ShieldedWalletJsonUnitTest, ParseShieldedDepositRefusesInvalidDeposit) {
     dict.FindList("transactions")->Append(ParseJsonDict(transaction));
     EXPECT_THAT(ParseShieldedDeposit(dict), IsEmpty());
   }
+}
+
+TEST(ShieldedWalletJsonUnitTest, ParseShieldTransaction) {
+  EXPECT_EQ(ParseShieldTransaction(ParseJsonDict(
+                R"({"to": "0x01", "data": "0x0a", "value": "0x0"})")),
+            mojom::ShieldTransaction::New("0x01", std::vector<uint8_t>{0x0a}));
+  EXPECT_FALSE(ParseShieldTransaction({}));
+  EXPECT_FALSE(
+      ParseShieldTransaction(ParseJsonDict(R"({"to": "0x01", "data": "zz"})")));
 }
 
 TEST(ShieldedWalletJsonUnitTest, ParseShieldedPayment) {

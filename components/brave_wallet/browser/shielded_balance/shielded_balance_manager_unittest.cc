@@ -135,6 +135,11 @@ class FakeShieldedWallet : public ShieldedWallet {
     return transactions;
   }
 
+  mojom::ShieldTransactionPtr CreateExit(uint32_t deposit) override {
+    return mojom::ShieldTransaction::New(base::NumberToString(deposit),
+                                         std::vector<uint8_t>());
+  }
+
   std::optional<ShieldedRequest> CreateQuoteRequest(
       const std::string& to,
       const std::string& amount) override {
@@ -314,13 +319,25 @@ TEST_F(ShieldedBalanceManagerUnitTest, OpenCallsShareSync) {
   EXPECT_EQ(wallet_state_.started_sync_count, 1);
 }
 
-TEST_F(ShieldedBalanceManagerUnitTest, DepositAndPaymentNeedCompleteSync) {
+TEST_F(ShieldedBalanceManagerUnitTest, CreatesExitAfterSync) {
+  TestFuture<mojom::ShieldTransactionPtr> exit;
+  manager_->CreateExit(3, exit.GetCallback());
+  ASSERT_TRUE(exit.Get());
+  EXPECT_EQ(exit.Get()->to, "3");
+  EXPECT_EQ(wallet_state_.started_sync_count, 1);
+}
+
+TEST_F(ShieldedBalanceManagerUnitTest, TransactionsNeedCompleteSync) {
   wallet_state_.rounds = {MakeSyncRequests(0, 1)};
   url_loader_factory_.AddResponse(SyncUrl(0), "", net::HTTP_NOT_FOUND);
 
   TestFuture<std::vector<mojom::ShieldTransactionPtr>> deposit;
   manager_->CreateDeposit("100", deposit.GetCallback());
   EXPECT_THAT(deposit.Get(), IsEmpty());
+
+  TestFuture<mojom::ShieldTransactionPtr> exit;
+  manager_->CreateExit(0, exit.GetCallback());
+  EXPECT_FALSE(exit.Get());
 
   TestFuture<mojom::ShieldedPaymentPtr> payment;
   manager_->PreparePayment(kReceiver, "100", payment.GetCallback());

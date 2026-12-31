@@ -28,6 +28,8 @@ std::optional<ShieldedWallet::Requests> ParseShieldedSyncRequests(
 mojom::ShieldedBalancePtr ParseShieldedBalance(const base::DictValue& response);
 std::vector<mojom::ShieldTransactionPtr> ParseShieldedDeposit(
     const base::DictValue& response);
+mojom::ShieldTransactionPtr ParseShieldTransaction(
+    const base::DictValue& response);
 std::optional<PreparedShieldedPayment> ParseShieldedPayment(
     const base::DictValue& response);
 

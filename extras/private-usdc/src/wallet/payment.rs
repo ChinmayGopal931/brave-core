@@ -79,11 +79,6 @@ impl Wallet {
         Request::post(format!("{}/quote", self.config.relayer), &body)
     }
 
-    /// Needed once before [`Self::withdraw`].
-    pub fn load_prover(&mut self, prover: Prover) {
-        self.prover = Some(prover);
-    }
-
     /// Makes the proof that takes `amount` out to `to`, which takes seconds of
     /// computing. `quote` is the relayer's answer to [`Self::quote`]. Without
     /// it there is no fee.
@@ -102,7 +97,7 @@ impl Wallet {
         if fee.bps > pool.terms.max_relay_fee {
             return Err(Error::FeeTooHigh);
         }
-        let prover = self.prover.as_ref().ok_or(Error::ProverNotLoaded)?;
+        let prover = self.withdrawal_prover.as_ref().ok_or(Error::ProverNotLoaded)?;
 
         let entrypoint = self.config.entrypoint;
         let scope = self.config.scope();
@@ -206,19 +201,10 @@ impl Wallet {
 
 /// Calls `relay` of the Entrypoint.
 fn relay_call(withdrawal: &Withdrawal, proof: &Proof, scope: Fr) -> Words {
-    let Proof { a, b, c, public } = proof;
-    let mut call = Words::call(
+    let call = Words::call(
         "relay((address,bytes),(uint256[2],uint256[2][2],uint256[2],uint256[8]),uint256)",
     )
     // Where the withdrawal starts: after this word, the proof and the scope.
     .uint(U256::from(18 * 32));
-    // The contract has the halves of the coordinates of `b` the other way
-    // round.
-    for coordinate in [a.x, a.y, b.x.c1, b.x.c0, b.y.c1, b.y.c0, c.x, c.y] {
-        call = call.uint(coordinate);
-    }
-    for signal in public {
-        call = call.uint(*signal);
-    }
-    call.uint(scope).withdrawal(withdrawal)
+    proof.append_to(call).uint(scope).withdrawal(withdrawal)
 }

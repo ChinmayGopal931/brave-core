@@ -49,6 +49,11 @@ pub enum Error {
     #[error("the relayer asks for more than the contract allows")]
     FeeTooHigh,
 
+    #[error("there is nothing to take back from this deposit")]
+    NothingToTakeBack,
+
+    #[error("the circuit is not known")]
+    UnknownCircuit,
     #[error("load the proving files first")]
     ProverNotLoaded,
     #[error("the {0} is not the published file")]

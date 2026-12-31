@@ -20,7 +20,16 @@ import { useShieldedBalance } from '$wallet/common/hooks/use_shielded_balance'
 
 // utils
 import { formatLocale, getLocale } from '$web-common/locale'
-import { formatUsdc, getShieldDeposit } from '$wallet/utils/shield_utils'
+import {
+  formatUsdc,
+  getShieldDeposit,
+  getWaitingNotes,
+  getShieldExit,
+} from '$wallet/utils/shield_utils'
+import {
+  isEarnEnabled,
+  isGaslessSwapEnabled,
+} from '$wallet/utils/feature_utils'
 import { isTransactionInProgress } from '$wallet/utils/tx-utils'
 
 // components
@@ -30,8 +39,12 @@ import {
 import {
   WalletPageWrapper, //
 } from '$wallet/page/components/wallet_page_wrapper/wallet_page_wrapper'
+import { PrivateEarn } from './components/private_earn/private_earn'
 import { SendForm } from './components/send_form/send_form'
 import { ShieldForm } from './components/shield_form/shield_form'
+import {
+  WaitingDeposits, //
+} from './components/waiting_deposits/waiting_deposits'
 
 // styles
 import { Column, Row, Text } from '$wallet/components/shared/style'
@@ -40,7 +53,7 @@ import {
 } from '../shared-screen-components/balance_card/balance_card.style'
 import { ShieldIcon, WaitingRow } from './private_balance.style'
 
-type View = 'shield' | 'send'
+type View = 'shield' | 'send' | 'earn'
 
 /** Moves USDC into a private balance and pays from it. */
 export const PrivateBalance = () => {
@@ -61,12 +74,22 @@ export const PrivateBalance = () => {
   )
   const isShielding =
     needsConfirmation || deposits.some(isTransactionInProgress)
+  const isTakingBack = !!transactions?.some(
+    (transaction) =>
+      getShieldExit(transaction)
+      && (transaction.txStatus === BraveWallet.TransactionStatus.Unapproved
+        || isTransactionInProgress(transaction)),
+  )
 
   // hooks
   const { balance, isUnavailable, refresh } = useShieldedBalance(isShielding)
 
   // computed
+  // Without gasless swaps, the ETH for the network would come from an account
+  // that others know.
+  const canEarn = isEarnEnabled() && isGaslessSwapEnabled()
   const isWaiting = !!balance && balance.waiting !== '0'
+  const waitingNotes = balance ? getWaitingNotes(balance) : []
 
   // render
   return (
@@ -125,6 +148,13 @@ export const PrivateBalance = () => {
         )}
       </BalanceCard>
 
+      {waitingNotes.length > 0 && (
+        <WaitingDeposits
+          notes={waitingNotes}
+          isTakingBack={isTakingBack}
+        />
+      )}
+
       <Column
         alignItems='stretch'
         gap='16px'
@@ -145,7 +175,7 @@ export const PrivateBalance = () => {
           <SegmentedControl
             value={view}
             onChange={({ value }) =>
-              setView(value === 'send' ? 'send' : 'shield')
+              setView(value === 'send' || value === 'earn' ? value : 'shield')
             }
           >
             <SegmentedControlItem value='shield'>
@@ -154,11 +184,21 @@ export const PrivateBalance = () => {
             <SegmentedControlItem value='send'>
               {getLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_SEND_TAB)}
             </SegmentedControlItem>
+            {canEarn && (
+              <SegmentedControlItem value='earn'>
+                {getLocale(S.BRAVE_WALLET_PRIVATE_EARN_TAB)}
+              </SegmentedControlItem>
+            )}
           </SegmentedControl>
           {view === 'shield' ? (
             <ShieldForm
               balance={balance}
               isShielding={isShielding}
+            />
+          ) : view === 'earn' ? (
+            <PrivateEarn
+              balance={balance}
+              onSent={refresh}
             />
           ) : (
             <SendForm

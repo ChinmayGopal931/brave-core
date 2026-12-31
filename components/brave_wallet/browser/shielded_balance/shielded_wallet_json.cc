@@ -56,6 +56,15 @@ std::optional<ShieldedRequest> ToShieldedRequest(
   return request;
 }
 
+// Returns null if the data isn't valid.
+mojom::ShieldTransactionPtr ToShieldTransaction(
+    shielded_wallet_responses::Transaction response) {
+  auto data = PrefixedHexStringToBytes(response.data);
+  return data ? mojom::ShieldTransaction::New(std::move(response.to),
+                                              *std::move(data))
+              : nullptr;
+}
+
 }  // namespace
 
 std::string ToShieldedAnswersJson(const ShieldedWallet::Answers& answers) {
@@ -110,8 +119,12 @@ mojom::ShieldedBalancePtr ParseShieldedBalance(
   balance->minimum_deposit = std::move(parsed->minimum_deposit);
   balance->deposit_fee_bps = parsed->deposit_fee_bps;
   for (auto& note : parsed->notes) {
+    if (!base::IsValueInRangeForNumericType<uint32_t>(note.deposit)) {
+      return nullptr;
+    }
     balance->notes.push_back(
-        mojom::ShieldedNote::New(std::move(note.value), note.approved));
+        mojom::ShieldedNote::New(std::move(note.value), note.approved,
+                                 note.deposit, std::move(note.depositor)));
   }
   return balance;
 }
@@ -125,15 +138,21 @@ std::vector<mojom::ShieldTransactionPtr> ParseShieldedDeposit(
   }
 
   std::vector<mojom::ShieldTransactionPtr> transactions;
-  for (auto& transaction : deposit->transactions) {
-    auto data = PrefixedHexStringToBytes(transaction.data);
-    if (!data) {
+  for (auto& item : deposit->transactions) {
+    auto transaction = ToShieldTransaction(std::move(item));
+    if (!transaction) {
       return {};
     }
-    transactions.push_back(mojom::ShieldTransaction::New(
-        std::move(transaction.to), *std::move(data)));
+    transactions.push_back(std::move(transaction));
   }
   return transactions;
+}
+
+mojom::ShieldTransactionPtr ParseShieldTransaction(
+    const base::DictValue& response) {
+  auto transaction =
+      shielded_wallet_responses::Transaction::FromValue(response);
+  return transaction ? ToShieldTransaction(*std::move(transaction)) : nullptr;
 }
 
 std::optional<PreparedShieldedPayment> ParseShieldedPayment(

@@ -17,7 +17,7 @@
 //
 // Use a wallet from one thread at a time, and not from the UI thread:
 // shield_sync() and shield_load_prover() compute for about 0.2 seconds and
-// shield_withdraw() for 1 to 4 seconds.
+// shield_withdraw() for 1 to 4 seconds. shield_exit() is quicker.
 
 #include <stddef.h>
 #include <stdint.h>
@@ -61,7 +61,8 @@ void shield_free(char* text);
 char* shield_sync(ShieldWallet* wallet, const char* answers);
 
 // {"ready":"99500000","waiting":"0",
-//  "notes":[{"value":"99500000","approved":true,"block":1}],"block":9,
+//  "notes":[{"deposit":0,"depositor":"0x...","value":"99500000",
+//            "approved":true,"block":1}],"block":9,
 //  "listsMatchChain":true,"minimumDeposit":"25000000","depositFeeBps":50}
 // "waiting" isn't approved yet, or not known to be if "listsMatchChain" is
 // false. "block" and the last two are null until a sync was complete.
@@ -78,9 +79,11 @@ char* shield_quote(const ShieldWallet* wallet,
                    const char* to,
                    const char* amount);
 
-// Takes the contents of withdraw.zkey and withdraw.wasm. Needed once, before
-// the first shield_withdraw(). Returns {}.
+// Takes the contents of the .zkey and the .wasm file of a circuit. "withdraw"
+// is needed once before the first shield_withdraw(), "commitment" once before
+// the first shield_exit(). Returns {}.
 char* shield_load_prover(ShieldWallet* wallet,
+                         const char* circuit,
                          const uint8_t* zkey,
                          size_t zkey_len,
                          const uint8_t* wasm,
@@ -95,6 +98,12 @@ char* shield_withdraw(const ShieldWallet* wallet,
                       const char* to,
                       const char* amount,
                       const char* quote);
+
+// Takes a deposit back in public, with the number that shield_balance() gives
+// it. The pool doesn't have to approve the deposit, and it keeps its fee.
+//   {"to":"0x...","data":"0x...","value":"0x0"}
+// The contract only takes the transaction from the depositor.
+char* shield_exit(const ShieldWallet* wallet, uint64_t deposit);
 
 #ifdef __cplusplus
 }

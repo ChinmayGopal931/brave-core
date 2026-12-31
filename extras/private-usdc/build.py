@@ -29,7 +29,7 @@ LIBRARY_NAMES = {
     'win32': 'shield.dll',
 }
 
-# Published by 0xbow for its deployed verifier.
+# Published by 0xbow for its deployed verifiers.
 CIRCUITS_URL = (
     'https://raw.githubusercontent.com/0xbow-io/privacy-pools-core/'
     '6f82c0b7ca0e8cfdbcb693cc15af35a457ab978a/packages/circuits/'
@@ -42,6 +42,12 @@ PROVING_FILES = {
     ),
     'build/withdraw/withdraw_js/withdraw.wasm': (
         '36cda22791def3d520a55c0fc808369cd5849532a75fab65686e666ed3d55c10'
+    ),
+    'trusted-setup/final-keys/commitment.zkey': (
+        '494ae92d64098fda2a5649690ddc5821fcd7449ca5fe8ef99ee7447544d7e1f3'
+    ),
+    'build/commitment/commitment_js/commitment.wasm': (
+        '254d2130607182fd6fd1aee67971526b13cfe178c88e360da96dce92663828d8'
     ),
 }
 

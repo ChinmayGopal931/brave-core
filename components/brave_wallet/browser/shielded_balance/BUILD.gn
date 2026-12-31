@@ -91,6 +91,9 @@ if (is_mac || is_linux) {
   shared_library("test_shield_library") {
     testonly = true
     sources = [ "test_shield_library.cc" ]
-    deps = [ "//brave/extras/private-usdc" ]
+    deps = [
+      "//base",
+      "//brave/extras/private-usdc",
+    ]
   }
 }

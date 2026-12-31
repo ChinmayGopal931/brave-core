@@ -13,7 +13,7 @@ use ruint::aliases::U256;
 use serde::Deserialize;
 
 use crate::{
-    abi::{parse_words, to_field, topic},
+    abi::{parse_words, to_field, topic, Address},
     keys::Keys,
     request::Quantity,
     Amount, Error,
@@ -31,6 +31,8 @@ pub(crate) struct Note {
     pub commitment: Fr,
     /// The block of the deposit.
     pub block: u64,
+    /// The public account that made the deposit.
+    pub depositor: Address,
 }
 
 /// An event as the node returns it.
@@ -43,6 +45,15 @@ pub(crate) struct Log {
 }
 
 impl Log {
+    /// The first value that is a topic.
+    fn address(&self) -> Result<Address, Error> {
+        self.topics
+            .get(1)
+            .and_then(|topic| parse_words(topic)?.first().copied())
+            .and_then(|word| word.try_into().ok())
+            .ok_or(Error::InvalidNodeAnswer("event"))
+    }
+
     /// The first values that aren't topics.
     fn words<const N: usize>(&self) -> Result<[U256; N], Error> {
         parse_words(&self.data)
@@ -67,6 +78,7 @@ pub(crate) enum EventKind {
         label: Fr,
         value: Amount,
         precommitment: Fr,
+        depositor: Address,
     },
     Withdrawal {
         value: Amount,
@@ -101,6 +113,7 @@ impl Event {
                 label: to_field(label),
                 value: value.try_into()?,
                 precommitment: to_field(precommitment),
+                depositor: log.address()?,
             }
         } else if is("Withdrawn(address,uint256,uint256,uint256)") {
             let [value, nullifier_hash, commitment] = log.words()?;
@@ -127,9 +140,16 @@ pub(crate) fn find_notes(keys: &Keys, events: &[Event]) -> Vec<Note> {
     for event in events {
         match event.kind {
             EventKind::Leaf { .. } => {}
-            EventKind::Deposit { commitment, label, value, precommitment } => {
-                let note =
-                    Note { deposit: 0, spends: 0, label, value, commitment, block: event.block };
+            EventKind::Deposit { commitment, label, value, precommitment, depositor } => {
+                let note = Note {
+                    deposit: 0,
+                    spends: 0,
+                    label,
+                    value,
+                    commitment,
+                    block: event.block,
+                    depositor,
+                };
                 deposits.insert(precommitment, note);
             }
             EventKind::Withdrawal { value, nullifier_hash, commitment } => {

@@ -17,9 +17,11 @@ import {
 } from '$wallet/common/hooks/use_shielded_balance'
 
 // utils
+import { getAPIProxy } from '../../../common/async/bridge'
 import {
   deserializeTransaction, //
 } from '$wallet/utils/model-serialization-utils'
+import { USDC_POOL_ADDRESS } from '$wallet/utils/shield_utils'
 import { clickButton, getButton, typeText } from '$wallet/utils/nala_test_utils'
 import {
   createMockStore,
@@ -76,6 +78,11 @@ const renderPage = async (props: {
             ],
     },
   )
+  const { txService } = getAPIProxy()
+  const sendTransaction = jest
+    .fn()
+    .mockResolvedValue({ success: true, txMetaId: 'id', errorMessage: '' })
+  txService.addUnapprovedEvmTransaction = sendTransaction
   const { container } = await act(async () =>
     render(
       <MemoryRouter>
@@ -84,7 +91,7 @@ const renderPage = async (props: {
       renderComponentOptionsWithMockStore(store),
     ),
   )
-  return { container, refresh }
+  return { container, refresh, sendTransaction }
 }
 
 describe('PrivateBalance', () => {
@@ -199,5 +206,65 @@ describe('PrivateBalance', () => {
 
     await clickButton(`${S.BRAVE_WALLET_PRIVATE_BALANCE_SEND_AMOUNT} 25 USDC`)
     expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  describe('with a deposit that the pool has not approved', () => {
+    const note = {
+      value: '24875000',
+      isApproved: false,
+      deposit: 7,
+      depositor: mockAccount.address,
+    }
+    const TAKE_BACK = S.BRAVE_WALLET_PRIVATE_BALANCE_TAKE_BACK
+    const ERROR = S.BRAVE_WALLET_PRIVATE_BALANCE_TAKE_BACK_ERROR
+
+    const mockExit = (transaction: BraveWallet.ShieldTransaction | null) => {
+      const createExit = jest.fn().mockResolvedValue({ transaction })
+      jest.mocked(getWalletShieldHandler).mockReturnValue({
+        createExit,
+      } as unknown as BraveWallet.WalletShieldHandlerRemote)
+      return createExit
+    }
+
+    const renderNote = (depositor = note.depositor) =>
+      renderPage({
+        balance: { ...mockShieldedBalance, notes: [{ ...note, depositor }] },
+      })
+
+    it('takes it back to the account that made it', async () => {
+      const createExit = mockExit({ to: USDC_POOL_ADDRESS, data: [1] })
+      const { container, sendTransaction } = await renderNote()
+      await clickButton(TAKE_BACK)
+      expect(createExit).toHaveBeenCalledWith(7)
+      expect(sendTransaction).toHaveBeenCalledTimes(1)
+      expect(sendTransaction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          chainId: mockEthMainnet.chainId,
+          from: mockAccount.accountId,
+          to: USDC_POOL_ADDRESS,
+          value: '0x0',
+          data: [1],
+        }),
+      )
+      expect(container).not.toHaveTextContent(ERROR)
+    })
+
+    it('tells if that is not possible right now', async () => {
+      mockExit(null)
+      const { container, sendTransaction } = await renderNote()
+      await clickButton(TAKE_BACK)
+      expect(sendTransaction).not.toHaveBeenCalled()
+      expect(container).toHaveTextContent(ERROR)
+    })
+
+    it('needs the account that made it', async () => {
+      await renderNote(RECEIVER)
+      expect(getButton(TAKE_BACK)).toBeDisabled()
+    })
+
+    it('does not offer it for an approved deposit', async () => {
+      const { container } = await renderPage({ balance: mockShieldedBalance })
+      expect(container).not.toHaveTextContent(TAKE_BACK)
+    })
   })
 })

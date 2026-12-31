@@ -6,6 +6,7 @@
 #ifndef BRAVE_COMPONENTS_BRAVE_WALLET_BROWSER_SHIELDED_BALANCE_SHIELDED_WALLET_H_
 #define BRAVE_COMPONENTS_BRAVE_WALLET_BROWSER_SHIELDED_BALANCE_SHIELDED_WALLET_H_
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -68,6 +69,9 @@ class ShieldedWallet {
   // Empty if the deposit can't be made.
   virtual std::vector<mojom::ShieldTransactionPtr> CreateDeposit(
       const std::string& amount) = 0;
+
+  // Makes the proof that takes a deposit back. Null if that failed.
+  virtual mojom::ShieldTransactionPtr CreateExit(uint32_t deposit) = 0;
 
   // Returns the request that asks the relayer for its fee.
   virtual std::optional<ShieldedRequest> CreateQuoteRequest(

@@ -11,6 +11,8 @@ public link to the accounts that filled it.
 - **Pay:** the library makes a zero-knowledge proof that the money comes from an
   approved deposit, without saying which one. A relayer sends the transaction
   and takes its fee in USDC, so the receiver needs no ETH.
+- **Take back:** the account that made a deposit can always get it back in
+  public, also if 0xbow never approves it.
 - **Recover:** the secrets come from the recovery phrase, in the same way as in
   Kohaku, the wallet toolkit of the Ethereum Foundation
   (`@kohaku-eth/privacy-pools`).
@@ -65,8 +67,8 @@ second one makes real proofs with the files of `build.py`.
   [said](https://blog.ethereum.org/2026/12/06/bn254-security-warning) that it
   "should now be treated as insecure". Whoever breaks it can make false proofs
   and take money that others put into the pool.
-- 0xbow decides which deposits are approved. The contract lets the depositor
-  take back one that isn't, in public, but the page can't do that yet.
+- 0xbow decides which deposits are approved. The depositor can take back one
+  that isn't, but in public and without the pool's fee.
 - One payment can be at most as large as what is left of the largest approved
   deposit.
 - The amounts and times of deposits and payments are public. Unusual ones can be

@@ -13,7 +13,10 @@ import {
   getMaxShieldedPayment,
   getShieldDeposit,
   getShieldedPaymentWarning,
+  getWaitingNotes,
+  getShieldExit,
   splitShieldAmount,
+  USDC_POOL_ADDRESS,
 } from './shield_utils'
 
 // mocks
@@ -38,9 +41,11 @@ const usdcDeposit = makeDepositData(MAINNET_USDC_CONTRACT_ADDRESS)
 
 const balance = {
   notes: [
-    { value: '49750000', isApproved: true },
-    { value: '99500000', isApproved: true },
-    { value: '149250000', isApproved: false },
+    { value: '49750000', isApproved: true, deposit: 0, depositor: '' },
+    { value: '99500000', isApproved: true, deposit: 1, depositor: '' },
+    { value: '149250000', isApproved: false, deposit: 2, depositor: '' },
+    // Spent, or taken back.
+    { value: '0', isApproved: false, deposit: 3, depositor: '' },
   ],
 }
 
@@ -109,6 +114,26 @@ describe('shield utils', () => {
       fee: '125000',
       rest: '24875001',
     })
+  })
+
+  it('recognizes a deposit that is taken back', () => {
+    const exit =
+      '0x71235b34'
+      + '1'.repeat(64).repeat(10)
+      + (99_500_000).toString(16).padStart(64, '0')
+      + '1'.repeat(64)
+    expect(getShieldExit(makeTransaction(USDC_POOL_ADDRESS, exit))).toBe(
+      '99500000',
+    )
+    expect(getShieldExit(makeTransaction(privacyPools, exit))).toBeUndefined()
+    expect(
+      getShieldExit(makeTransaction(USDC_POOL_ADDRESS, usdcDeposit)),
+    ).toBeUndefined()
+    expect(getShieldExit(mockSolanaTransactionInfo)).toBeUndefined()
+  })
+
+  it('finds the deposits that can be taken back', () => {
+    expect(getWaitingNotes(balance)).toEqual([balance.notes[2]])
   })
 
   it('finds the largest payment', () => {

@@ -3,6 +3,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this file,
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
+mod exit;
 mod payment;
 mod sync;
 
@@ -14,7 +15,7 @@ use crate::{
     keys::Keys,
     note::Note,
     pool::Pool,
-    prove::Prover,
+    prove::{Circuit, Prover},
     Amount, Bps, Config, Error,
 };
 
@@ -26,7 +27,8 @@ pub use payment::Payment;
 pub struct Wallet {
     config: Config,
     keys: Keys,
-    prover: Option<Prover>,
+    withdrawal_prover: Option<Prover>,
+    commitment_prover: Option<Prover>,
     /// The sync that waits for answers.
     round: Option<Round>,
     /// Not there until a sync was complete.
@@ -52,6 +54,10 @@ pub struct Balance {
 /// What is left of one deposit.
 #[derive(Debug, PartialEq, Serialize)]
 pub struct BalanceNote {
+    /// The number of the deposit, from 0.
+    pub deposit: u64,
+    /// Only this public account can take it back, see [`Wallet::exit`].
+    pub depositor: Address,
     pub value: Amount,
     pub approved: bool,
     /// The block of the deposit.
@@ -86,11 +92,21 @@ impl Wallet {
         Ok(Self {
             keys: Keys::new(key, config.chain_id, config.entrypoint)?,
             config,
-            prover: None,
+            withdrawal_prover: None,
+            commitment_prover: None,
             round: None,
             pool: None,
             notes: vec![],
         })
+    }
+
+    /// Needed once per circuit: [`Circuit::Withdrawal`] before
+    /// [`Self::withdraw`] and [`Circuit::Commitment`] before [`Self::exit`].
+    pub fn load_prover(&mut self, circuit: Circuit, prover: Prover) {
+        match circuit {
+            Circuit::Withdrawal => self.withdrawal_prover = Some(prover),
+            Circuit::Commitment => self.commitment_prover = Some(prover),
+        }
     }
 
     pub fn balance(&self) -> Balance {
@@ -98,6 +114,8 @@ impl Wallet {
             .notes
             .iter()
             .map(|note| BalanceNote {
+                deposit: note.deposit,
+                depositor: note.depositor,
                 value: note.value,
                 approved: self.is_approved(note.label),
                 block: note.block,

@@ -19,10 +19,22 @@ import { isPrivateBalanceEnabled } from './feature_utils'
 export const PRIVACY_POOLS_ADDRESS =
   '0x6818809eefce719e480a7526d76bd3e561526b46'
 
+/** The pool that holds the USDC of all deposits. */
+export const USDC_POOL_ADDRESS = '0xb419c2867ab3cbc78921660cb95150d95a94ce86'
+
 export const USDC_DECIMALS = 6
 
 // deposit(address asset, uint256 value, uint256 precommitment)
 const DEPOSIT_SELECTOR = '0efe6a8b'
+// ragequit((uint256[2],uint256[2][2],uint256[2],uint256[4]))
+const EXIT_SELECTOR = '71235b34'
+// The amount is the third public signal, after the 8 numbers of the proof.
+const EXIT_AMOUNT_INDEX = 10
+
+type Transaction = Pick<
+  SerializableTransactionInfo | BraveWallet.TransactionInfo,
+  'dappOriginInfo' | 'txDataUnion'
+>
 
 /** Formats millionths of a USDC. */
 export const formatUsdc = (value: string) =>
@@ -60,22 +72,40 @@ export const parseShieldDeposit = ({
 }
 
 /**
- * Returns how much USDC a transaction puts into the private balance. A deposit
- * that a site has made doesn't count, because it can belong to somebody else.
+ * Returns the call of a contract that a page of the wallet has made. One of a
+ * site doesn't count, because it can belong to somebody else.
  */
-export const getShieldDeposit = ({
+const getOwnCall = ({
   dappOriginInfo,
   txDataUnion: { ethTxData1559, ethTxData },
-}: Pick<
-  SerializableTransactionInfo | BraveWallet.TransactionInfo,
-  'dappOriginInfo' | 'txDataUnion'
->) => {
-  if (dappOriginInfo || !isPrivateBalanceEnabled()) {
+}: Transaction) =>
+  dappOriginInfo || !isPrivateBalanceEnabled()
+    ? undefined
+    : (ethTxData1559?.baseData ?? ethTxData)
+
+/** Returns how much USDC a transaction puts into the private balance. */
+export const getShieldDeposit = (transaction: Transaction) => {
+  const call = getOwnCall(transaction)
+  return call && parseShieldDeposit(call)
+}
+
+/** Returns how much USDC a transaction takes back from the pool in public. */
+export const getShieldExit = (transaction: Transaction) => {
+  const call = getOwnCall(transaction)
+  if (call?.to.toLowerCase() !== USDC_POOL_ADDRESS) {
     return undefined
   }
-  const baseData = ethTxData1559?.baseData ?? ethTxData
-  return baseData && parseShieldDeposit(baseData)
+  const { args, selector } = decodeCall(call.data)
+  return selector === EXIT_SELECTOR
+    ? args[EXIT_AMOUNT_INDEX]?.toString()
+    : undefined
 }
+
+/** The deposits that the pool hasn't approved. */
+export const getWaitingNotes = ({
+  notes,
+}: Pick<BraveWallet.ShieldedBalance, 'notes'>) =>
+  notes.filter(({ value, isApproved }) => !isApproved && value !== '0')
 
 /** One payment can only use one deposit. */
 export const getMaxShieldedPayment = ({

@@ -8,7 +8,7 @@
 use ark_bn254::Fr;
 use serde_json::{json, Value};
 use shield::{
-    abi::{topic, Words},
+    abi::{topic, Address, Words},
     hash::poseidon,
     keys::Keys,
     tree::Tree,
@@ -16,6 +16,9 @@ use shield::{
 };
 
 const KEY: [u8; 32] = [7; 32];
+
+/// The public account that makes all deposits.
+pub const DEPOSITOR: Address = Address([0xdd; 20]);
 
 /// The first block with an event in the USDC pool.
 pub const FIRST_BLOCK: u64 = 22_153_713;
@@ -110,7 +113,7 @@ impl FakePool {
     fn add_event(&mut self, signature: &str, data: &[Fr]) {
         let data = data.iter().fold(Words::default(), |words, value| words.uint(*value));
         let event = json!({
-            "topics": [topic(signature)],
+            "topics": [topic(signature), Words::default().address(DEPOSITOR).hex()],
             "data": data.hex(),
             "blockNumber": format!("{:#x}", self.head),
         });

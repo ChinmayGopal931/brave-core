@@ -8,12 +8,12 @@ mod fake_pool;
 use std::{env, fs, path::Path};
 
 use ark_bn254::Fr;
-use fake_pool::{number, FakePool, FIRST_BLOCK, MAX_RELAY_FEE_BPS, MINIMUM_DEPOSIT};
+use fake_pool::{number, FakePool, DEPOSITOR, FIRST_BLOCK, MAX_RELAY_FEE_BPS, MINIMUM_DEPOSIT};
 use ruint::aliases::U256;
 use serde_json::{json, Value};
 use shield::{
     abi::{Address, Words},
-    Amount, Error, Prover, Wallet,
+    Amount, Circuit, Config, Error, Prover, Wallet,
 };
 
 const RECEIVER: &str = "0x1111111111111111111111111111111111111111";
@@ -45,6 +45,7 @@ fn nothing_is_known_before_a_sync() {
     );
     assert!(matches!(wallet.deposit(Amount(100)), Err(Error::NotSynced)));
     assert!(matches!(wallet.withdraw(address(RECEIVER), Amount(100), None), Err(Error::NotSynced)));
+    assert!(matches!(wallet.exit(0), Err(Error::NotSynced)));
 }
 
 #[test]
@@ -64,8 +65,20 @@ fn deposits_wait_for_approval() {
             "ready": "100000000",
             "waiting": "50000000",
             "notes": [
-                { "value": "100000000", "approved": true, "block": FIRST_BLOCK },
-                { "value": "50000000", "approved": false, "block": FIRST_BLOCK + 1 },
+                {
+                    "deposit": 0,
+                    "depositor": DEPOSITOR,
+                    "value": "100000000",
+                    "approved": true,
+                    "block": FIRST_BLOCK,
+                },
+                {
+                    "deposit": 1,
+                    "depositor": DEPOSITOR,
+                    "value": "50000000",
+                    "approved": false,
+                    "block": FIRST_BLOCK + 1,
+                },
             ],
             "block": FIRST_BLOCK + 1,
             "listsMatchChain": true,
@@ -388,7 +401,34 @@ fn payments_that_cannot_work_are_refused() {
 
 #[test]
 fn other_proving_files_are_refused() {
-    assert!(matches!(Prover::new(b"not a key", b""), Err(Error::WrongProvingFile(_))));
+    for circuit in [Circuit::Withdrawal, Circuit::Commitment] {
+        let prover = Prover::new(circuit, b"not a key", b"");
+        assert!(matches!(prover, Err(Error::WrongProvingFile(_))));
+    }
+}
+
+#[test]
+fn only_what_is_left_can_be_taken_back() {
+    let mut pool = FakePool::new();
+    let first = pool.deposit(0, 100);
+    pool.deposit(1, 50);
+    pool.approved = vec![first];
+    pool.exit(first);
+    let mut wallet = FakePool::wallet();
+    pool.sync(&mut wallet).unwrap();
+
+    for deposit in [0, 2] {
+        assert!(matches!(wallet.exit(deposit), Err(Error::NothingToTakeBack)));
+    }
+    // Only the proof is missing.
+    assert!(matches!(wallet.exit(1), Err(Error::ProverNotLoaded)));
+}
+
+/// Reads the files of `circuit`, which come from build.py.
+fn prover(circuit: Circuit, name: &str) -> Prover {
+    let dir = env::var("SHIELD_LIBRARY_DIR").expect("the folder of build.py");
+    let read = |ending| fs::read(Path::new(&dir).join(format!("{name}.{ending}"))).unwrap();
+    Prover::new(circuit, &read("zkey"), &read("wasm")).unwrap()
 }
 
 /// Ties a proof to its receiver and its fee, here to those of
@@ -433,17 +473,13 @@ fn pay(wallet: &Wallet, amount: u128) -> Vec<String> {
 #[test]
 #[ignore = "needs the proving files"]
 fn payments_have_valid_proofs() {
-    let dir = env::var("SHIELD_LIBRARY_DIR").expect("the folder of build.py");
-    let read = |name| fs::read(Path::new(&dir).join(name)).unwrap();
-    let prover = Prover::new(&read("withdraw.zkey"), &read("withdraw.wasm")).unwrap();
-
     let mut pool = FakePool::new();
     pool.deposit_of_stranger(1_000_000);
     let label = pool.deposit(0, 100_000_000);
     let larger = pool.deposit(1, 500_000_000);
     pool.approved = vec![Fr::from(1), larger, label];
     let mut wallet = FakePool::wallet();
-    wallet.load_prover(prover);
+    wallet.load_prover(Circuit::Withdrawal, prover(Circuit::Withdrawal, "withdraw"));
     pool.sync(&mut wallet).unwrap();
 
     let signals = pay(&wallet, 40_000_000);
@@ -457,4 +493,33 @@ fn payments_have_valid_proofs() {
     let nullifier_hash = pool.keys.note(0, 1).nullifier_hash.to_string();
     let left = pool.withdraw(0, 1, label, 60_000_000, 0).to_string();
     assert_eq!(signals[..3], [left, nullifier_hash, "60000000".into()]);
+}
+
+#[test]
+#[ignore = "needs the proving files"]
+fn exits_have_valid_proofs() {
+    let mut pool = FakePool::new();
+    let label = pool.deposit(0, 100_000_000);
+    pool.deposit(1, 50_000_000);
+    pool.approved = vec![label];
+    let left = pool.withdraw(0, 0, label, 40_000_000, 60_000_000);
+    let mut wallet = FakePool::wallet();
+    wallet.load_prover(Circuit::Commitment, prover(Circuit::Commitment, "commitment"));
+    pool.sync(&mut wallet).unwrap();
+
+    // One that isn't approved, and what a payment has left of the other one.
+    let second = Fr::from(1_001);
+    for (deposit, spends, commitment, value, label) in
+        [(1, 0, pool.leaves[1], 50_000_000, second), (0, 1, left, 60_000_000, label)]
+    {
+        let transaction = wallet.exit(deposit).unwrap();
+        assert_eq!(transaction.to, Config::default().pool);
+        let nullifier_hash = pool.keys.note(deposit, spends).nullifier_hash;
+        let signals = [commitment, nullifier_hash, value.into(), label]
+            .into_iter()
+            .fold(Words::default(), |words, signal| words.uint(signal));
+        // After the selector and the eight numbers of the proof.
+        let start = "0x".len() + 2 * (4 + 8 * 32);
+        assert_eq!(transaction.data[start..], signals.hex()[2..]);
+    }
 }

@@ -13,6 +13,7 @@
 
 #include "base/check_op.h"
 #include "base/compiler_specific.h"
+#include "base/containers/flat_set.h"
 #include "base/containers/to_vector.h"
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
@@ -37,8 +38,11 @@ constexpr size_t kKeySize = 32;
 
 // Files in the directory of the library.
 constexpr char kConfigFile[] = "config.json";
-constexpr char kProvingKeyFile[] = "withdraw.zkey";
-constexpr char kWitnessProgramFile[] = "withdraw.wasm";
+
+// The proofs that the library makes. Each one has a proving key and a witness
+// program with this name.
+constexpr char kPaymentCircuit[] = "withdraw";
+constexpr char kExitCircuit[] = "commitment";
 
 struct Functions {
   decltype(&shield_new) create = nullptr;
@@ -50,6 +54,7 @@ struct Functions {
   decltype(&shield_quote) quote = nullptr;
   decltype(&shield_load_prover) load_prover = nullptr;
   decltype(&shield_withdraw) withdraw = nullptr;
+  decltype(&shield_exit) exit = nullptr;
 };
 
 template <typename Function>
@@ -71,7 +76,8 @@ bool FindFunctions(const base::ScopedNativeLibrary& library,
          FindFunction(library, "shield_deposit", functions.deposit) &&
          FindFunction(library, "shield_quote", functions.quote) &&
          FindFunction(library, "shield_load_prover", functions.load_prover) &&
-         FindFunction(library, "shield_withdraw", functions.withdraw);
+         FindFunction(library, "shield_withdraw", functions.withdraw) &&
+         FindFunction(library, "shield_exit", functions.exit);
 }
 
 class ShieldedWalletLibrary : public ShieldedWallet {
@@ -127,6 +133,14 @@ class ShieldedWalletLibrary : public ShieldedWallet {
                     : std::vector<mojom::ShieldTransactionPtr>();
   }
 
+  mojom::ShieldTransactionPtr CreateExit(uint32_t deposit) override {
+    if (!LoadProver(kExitCircuit)) {
+      return nullptr;
+    }
+    const auto response = Call(functions_.exit, deposit);
+    return response ? ParseShieldTransaction(*response) : nullptr;
+  }
+
   std::optional<ShieldedRequest> CreateQuoteRequest(
       const std::string& to,
       const std::string& amount) override {
@@ -138,7 +152,7 @@ class ShieldedWalletLibrary : public ShieldedWallet {
       const std::string& to,
       const std::string& amount,
       const std::string& quote) override {
-    if (!LoadProver()) {
+    if (!LoadProver(kPaymentCircuit)) {
       return std::nullopt;
     }
     return Call(functions_.withdraw, to.c_str(), amount.c_str(), quote.c_str())
@@ -166,24 +180,26 @@ class ShieldedWalletLibrary : public ShieldedWallet {
     return response;
   }
 
-  // Only a payment needs the files, and they are large.
-  bool LoadProver() {
-    if (is_prover_loaded_) {
+  // Only the proofs need the files, and they are large.
+  bool LoadProver(const std::string& circuit) {
+    if (loaded_circuits_.contains(circuit)) {
       return true;
     }
     const auto proving_key =
-        base::ReadFileToBytes(dir_.AppendASCII(kProvingKeyFile));
+        base::ReadFileToBytes(dir_.AppendASCII(circuit + ".zkey"));
     const auto witness_program =
-        base::ReadFileToBytes(dir_.AppendASCII(kWitnessProgramFile));
+        base::ReadFileToBytes(dir_.AppendASCII(circuit + ".wasm"));
     if (!proving_key || !witness_program) {
       DVLOG(1) << "The files for the proofs are missing";
       return false;
     }
-    is_prover_loaded_ =
-        Call(functions_.load_prover, proving_key->data(), proving_key->size(),
-             witness_program->data(), witness_program->size())
-            .has_value();
-    return is_prover_loaded_;
+    if (!Call(functions_.load_prover, circuit.c_str(), proving_key->data(),
+              proving_key->size(), witness_program->data(),
+              witness_program->size())) {
+      return false;
+    }
+    loaded_circuits_.insert(circuit);
+    return true;
   }
 
   const base::FilePath dir_;
@@ -191,7 +207,7 @@ class ShieldedWalletLibrary : public ShieldedWallet {
   Functions functions_;
   // Null if the library can't be used.
   raw_ptr<ShieldWallet> wallet_ = nullptr;
-  bool is_prover_loaded_ = false;
+  base::flat_set<std::string> loaded_circuits_;
 };
 
 }  // namespace

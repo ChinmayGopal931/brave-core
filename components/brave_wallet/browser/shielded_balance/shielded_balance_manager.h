@@ -55,6 +55,7 @@ class ShieldedBalanceManager : public mojom::WalletShieldHandler,
   void GetBalance(GetBalanceCallback callback) override;
   void CreateDeposit(const std::string& amount,
                      CreateDepositCallback callback) override;
+  void CreateExit(uint32_t deposit, CreateExitCallback callback) override;
   void PreparePayment(const std::string& to,
                       const std::string& amount,
                       PreparePaymentCallback callback) override;
@@ -90,6 +91,10 @@ class ShieldedBalanceManager : public mojom::WalletShieldHandler,
   void OnSyncedForDeposit(const std::string& amount,
                           CreateDepositCallback callback,
                           bool success);
+
+  void OnSyncedForExit(uint32_t deposit,
+                       CreateExitCallback callback,
+                       bool success);
 
   void OnSyncedForPayment(bool success);
   void OnQuoteRequest(std::optional<ShieldedRequest> request);

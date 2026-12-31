@@ -70,6 +70,19 @@ void ShieldedBalanceManager::CreateDeposit(const std::string& amount,
           std::move(callback), std::vector<mojom::ShieldTransactionPtr>())));
 }
 
+void ShieldedBalanceManager::CreateExit(uint32_t deposit,
+                                        CreateExitCallback callback) {
+  if (!EnsureWallet()) {
+    std::move(callback).Run(nullptr);
+    return;
+  }
+  // The proof is for what is left of the deposit now.
+  Sync(base::BindOnce(&ShieldedBalanceManager::OnSyncedForExit,
+                      weak_ptr_factory_.GetWeakPtr(), deposit,
+                      mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+                          std::move(callback), nullptr)));
+}
+
 void ShieldedBalanceManager::PreparePayment(const std::string& to,
                                             const std::string& amount,
                                             PreparePaymentCallback callback) {
@@ -165,6 +178,18 @@ void ShieldedBalanceManager::OnSyncedForDeposit(const std::string& amount,
   }
   wallet_.AsyncCall(&ShieldedWallet::CreateDeposit)
       .WithArgs(amount)
+      .Then(std::move(callback));
+}
+
+void ShieldedBalanceManager::OnSyncedForExit(uint32_t deposit,
+                                             CreateExitCallback callback,
+                                             bool success) {
+  if (!success) {
+    std::move(callback).Run(nullptr);
+    return;
+  }
+  wallet_.AsyncCall(&ShieldedWallet::CreateExit)
+      .WithArgs(deposit)
       .Then(std::move(callback));
 }
 

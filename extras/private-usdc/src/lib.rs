@@ -32,6 +32,6 @@ mod wallet;
 pub use amount::{Amount, Bps};
 pub use config::Config;
 pub use error::Error;
-pub use prove::Prover;
+pub use prove::{Circuit, Prover};
 pub use request::Request;
 pub use wallet::{Balance, BalanceNote, Deposit, Payment, Transaction, Wallet};
