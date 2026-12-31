@@ -512,6 +512,9 @@ export enum WalletRoutes {
   // earn
   Earn = '/crypto/explore/earn',
 
+  // stocks
+  Stocks = '/crypto/explore/stocks',
+
   // accounts
   Accounts = '/crypto/accounts',
   Account = '/crypto/accounts/:accountId/:selectedTab?',
@@ -894,6 +897,7 @@ export type NavIDTypes =
   | 'approvals'
   | 'private-balance'
   | 'earn'
+  | 'stocks'
 
 export type AccountPageTabs =
   (typeof AccountPageTabs)[keyof typeof AccountPageTabs]

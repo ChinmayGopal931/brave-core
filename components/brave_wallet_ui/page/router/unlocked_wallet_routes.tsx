@@ -26,6 +26,7 @@ import {
   isEarnEnabled,
   isPrivacyPageAvailable,
   isPrivateBalanceEnabled,
+  isStocksEnabled,
 } from '$wallet/utils/feature_utils'
 
 // Styles
@@ -71,6 +72,7 @@ import {
   PrivateBalance, //
 } from '../screens/private_balance/private_balance'
 import { SendScreen } from '../screens/send/send_screen/send_screen'
+import { Stocks } from '../screens/stocks/stocks'
 
 export const UnlockedWalletRoutes = () => {
   // Selectors
@@ -232,6 +234,12 @@ export const UnlockedWalletRoutes = () => {
         {isEarnEnabled() && (
           <Route path={WalletRoutes.Earn}>
             <Earn />
+          </Route>
+        )}
+
+        {isStocksEnabled() && (
+          <Route path={WalletRoutes.Stocks}>
+            <Stocks />
           </Route>
         )}
 

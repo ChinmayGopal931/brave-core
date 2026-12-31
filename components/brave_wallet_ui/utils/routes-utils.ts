@@ -21,6 +21,7 @@ import {
   isEarnEnabled,
   isPrivacyPageAvailable,
   isPrivateBalanceEnabled,
+  isStocksEnabled,
 } from './feature_utils'
 
 // Proxy
@@ -153,6 +154,7 @@ export function isPersistableSessionRoute(
      * These pages only exist while their feature is available.
      */
     || (isEarnEnabled() && routePath === WalletRoutes.Earn)
+    || (isStocksEnabled() && routePath === WalletRoutes.Stocks)
     || (isPrivateBalanceEnabled() && routePath === WalletRoutes.PrivateBalance)
     || (isPrivacyPageAvailable() && routePath === WalletRoutes.Privacy)
   )
@@ -378,6 +380,9 @@ export const makeTransactionDetailsRoute = (transactionId: string) => {
 
 export const makeEarnRoute = (optionId: EarnOptionId) =>
   `${WalletRoutes.Earn}?option=${optionId}`
+
+export const makeStockRoute = (ticker: string) =>
+  `${WalletRoutes.Stocks}?stock=${encodeURIComponent(ticker)}`
 
 export const makePortfolioAssetRoute = (isNft: boolean, assetId: string) => {
   return (

@@ -8,6 +8,7 @@ import {
   isEarnEnabled,
   isPrivacyPageAvailable,
   isPrivateBalanceEnabled,
+  isStocksEnabled,
 } from '../utils/feature_utils'
 import { isPersistanceOfPanelProhibited } from '../utils/local-storage-utils'
 
@@ -150,6 +151,13 @@ const EarnNavOption: NavOption = {
   route: WalletRoutes.Earn,
 }
 
+const StocksNavOption: NavOption = {
+  id: 'stocks',
+  name: S.BRAVE_WALLET_TOP_NAV_STOCKS,
+  icon: 'graph',
+  route: WalletRoutes.Stocks,
+}
+
 export const PanelNavOptions: NavOption[] = [
   {
     id: 'portfolio',
@@ -225,6 +233,7 @@ export const ExploreNavOptions: NavOption[] = [
     route: WalletRoutes.Market,
   },
   ...(isEarnEnabled() ? [EarnNavOption] : []),
+  ...(isStocksEnabled() ? [StocksNavOption] : []),
 ]
 
 export const PortfolioAssetOptions: NavOption[] = [

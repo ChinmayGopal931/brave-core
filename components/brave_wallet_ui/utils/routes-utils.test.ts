@@ -3,6 +3,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this file,
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import { loadTimeData } from '$web-common/loadTimeData'
 import { AccountPageTabs, WalletRoutes } from '../constants/types'
 import {
   mockBitcoinAccount,
@@ -17,6 +18,7 @@ import {
   makeEarnRoute,
   makePortfolioNftCollectionRoute,
   makeSendRoute,
+  makeStockRoute,
 } from './routes-utils'
 
 describe('makeAccountRoute', () => {
@@ -86,6 +88,10 @@ describe('makePortfolioNftCollectionRoute', () => {
 })
 
 describe('isPersistableSessionRoute', () => {
+  afterEach(() => {
+    jest.restoreAllMocks()
+  })
+
   it('persists Connections only when opened from a popup panel', () => {
     expect(
       isPersistableSessionRoute(WalletRoutes.Connections, true, false),
@@ -107,6 +113,33 @@ describe('isPersistableSessionRoute', () => {
       expect(isPersistableSessionRoute(route, true, false)).toBe(true)
       expect(isPersistableSessionRoute(route, true, true)).toBe(true)
       expect(isPersistableSessionRoute(route, false, false)).toBe(true)
+    }
+  })
+
+  it('persists the pages of features that are on', () => {
+    jest
+      .spyOn(loadTimeData, 'getBoolean')
+      .mockImplementation((key) => key !== 'isIOS')
+    for (const route of [
+      makeEarnRoute('usdc'),
+      makeStockRoute('NVDA'),
+      WalletRoutes.PrivateBalance,
+      WalletRoutes.Approvals,
+      WalletRoutes.Privacy,
+    ]) {
+      expect(isPersistableSessionRoute(route, true, false)).toBe(true)
+      expect(isPersistableSessionRoute(route, false, false)).toBe(true)
+    }
+  })
+
+  it('persists no pages of features that are off', () => {
+    jest.spyOn(loadTimeData, 'getBoolean').mockReturnValue(false)
+    for (const route of [
+      WalletRoutes.Earn,
+      WalletRoutes.Stocks,
+      WalletRoutes.PrivateBalance,
+    ]) {
+      expect(isPersistableSessionRoute(route)).toBe(false)
     }
   })
 
@@ -158,6 +191,12 @@ describe('makeSendRoute', () => {
 describe('makeEarnRoute', () => {
   it('leads to the page of an option', () => {
     expect(makeEarnRoute('usdc')).toBe('/crypto/explore/earn?option=usdc')
+  })
+})
+
+describe('makeStockRoute', () => {
+  it('leads to the page of a share', () => {
+    expect(makeStockRoute('B&C')).toBe('/crypto/explore/stocks?stock=B%26C')
   })
 })
 
