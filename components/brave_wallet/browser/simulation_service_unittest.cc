@@ -125,16 +125,32 @@ class SimulationServiceUnitTest : public testing::Test {
   // Answers eth_simulateV1 request N with `responses[N]`, and records the
   // requests.
   void SetSequentialInterceptor(const std::vector<std::string>* responses,
-                                std::vector<base::Value>* requests) {
+                                std::vector<base::Value>* requests,
+                                const std::string& nonce = "0x8") {
     url_loader_factory_.SetInterceptor(base::BindLambdaForTesting(
-        [this, responses, requests](const network::ResourceRequest& request) {
-          if (request.headers.GetHeader("X-Eth-Method") != "eth_simulateV1") {
+        [this, responses, requests,
+         nonce](const network::ResourceRequest& request) {
+          const auto method = request.headers.GetHeader("X-Eth-Method");
+          if (method == "eth_getTransactionCount") {
+            url_loader_factory_.ClearResponses();
+            url_loader_factory_.AddResponse(
+                request.url.spec(),
+                absl::StrFormat(R"({"jsonrpc":"2.0","id":1,"result":"%s"})",
+                                nonce));
+            return;
+          }
+          if (method != "eth_simulateV1") {
             return;
           }
           requests->push_back(ParseJson(GetRpcRequestBody(request)));
           url_loader_factory_.ClearResponses();
+          if (requests->size() > responses->size()) {
+            ADD_FAILURE() << "Unexpected eth_simulateV1 call";
+            url_loader_factory_.AddResponse(request.url.spec(), "{}");
+            return;
+          }
           url_loader_factory_.AddResponse(request.url.spec(),
-                                          responses->at(requests->size() - 1));
+                                          (*responses)[requests->size() - 1]);
         }));
   }
 
@@ -148,9 +164,13 @@ class SimulationServiceUnitTest : public testing::Test {
     return meta.ToTransactionInfo();
   }
 
-  void AddEthTx(mojom::TransactionStatus status, const std::string& value) {
+  void AddEthTx(mojom::TransactionStatus status,
+                const std::string& value,
+                const std::string& nonce = "0x8") {
+    // Transaction storage opens asynchronously.
+    task_environment_.RunUntilIdle();
     auto tx = EthTransaction::FromTxData(mojom::TxData::New(
-        mojom::kMainnetChainId, "0x08", "0x4a817c800", "0x5208",
+        mojom::kMainnetChainId, nonce, "0x4a817c800", "0x5208",
         "0x7a250d5630b4cf539739df2c5dacb4c659f2488d", value,
         std::vector<uint8_t>()));
     EthTxMeta meta(EthAccountId(0), std::make_unique<EthTransaction>(*tx));
@@ -162,13 +182,14 @@ class SimulationServiceUnitTest : public testing::Test {
     ASSERT_TRUE(tx_manager.tx_state_manager().AddOrUpdateTx(meta));
   }
 
-  // Simulates the transaction from MakeEthTxInfo().
   std::tuple<mojom::EvmSimulationResultPtr, mojom::ProviderError, std::string>
-  SimulateEvmTransaction() {
+  SimulateEvmTransaction(const std::string& nonce = "") {
+    auto tx_info = MakeEthTxInfo();
+    tx_info->tx_data_union->get_eth_tx_data_1559()->base_data->nonce = nonce;
     base::test::TestFuture<mojom::EvmSimulationResultPtr, mojom::ProviderError,
                            const std::string&>
         future;
-    simulation_service_->SimulateEvmTransactionInternal(MakeEthTxInfo(),
+    simulation_service_->SimulateEvmTransactionInternal(std::move(tx_info),
                                                         future.GetCallback());
     return future.Take();
   }
@@ -1031,33 +1052,28 @@ TEST_F(SimulationServiceUnitTest, SimulateEvmTransactionProbesBalances) {
   EXPECT_EQ(requests.size(), 2u);
 }
 
-TEST_F(SimulationServiceUnitTest, SimulateEvmTransactionAfterEarlierOnes) {
-  constexpr char kFailed[] =
-      R"({"jsonrpc":"2.0","id":1,"result":[{"calls":[
-          {"status":"0x0","error":{"code":3,"message":"no allowance"}}]}]})";
-  constexpr char kBothRun[] =
-      R"({"jsonrpc":"2.0","id":1,"result":[{"calls":[
-          {"status":"0x1","logs":[]},{"status":"0x1","logs":[]}]}]})";
+TEST_F(SimulationServiceUnitTest, SimulatesOnlySubmittedPredecessorsInOrder) {
+  using enum mojom::TransactionStatus;
+  AddEthTx(Rejected, "0x2");
+  AddEthTx(Signed, "0x3");
+  AddEthTx(Approved, "0x4");
+  AddEthTx(Submitted, "0x8", "0x8");
+  AddEthTx(Submitted, "0x7", "0x7");
+  AddEthTx(Submitted, "0x5", "0x5");  // Already mined.
+  AddEthTx(Submitted, "0xa", "0xa");  // After the target.
+  AddEthTx(Submitted, "0x9", "0x9");  // Competes with the target.
+
   std::vector<base::Value> requests;
-
-  // Nothing is on the way.
-  std::vector<std::string> responses = {kFailed};
-  SetSequentialInterceptor(&responses, &requests);
-  auto [result, error, error_message] = SimulateEvmTransaction();
-  ASSERT_TRUE(result);
-  EXPECT_FALSE(result->success);
-  EXPECT_EQ(requests.size(), 1u);
-
-  // A rejected transaction never runs, and a submitted one runs first.
-  AddEthTx(mojom::TransactionStatus::Rejected, "0x2");
-  AddEthTx(mojom::TransactionStatus::Submitted, "0x3");
-  requests.clear();
-  responses = {kFailed, kBothRun};
-  std::tie(result, error, error_message) = SimulateEvmTransaction();
+  const std::vector<std::string> responses = {
+      R"({"jsonrpc":"2.0","id":1,"result":[{"calls":[
+          {"status":"0x1","logs":[]},{"status":"0x1","logs":[]},
+          {"status":"0x1","logs":[]}]}]})"};
+  SetSequentialInterceptor(&responses, &requests, "0x7");
+  auto [result, error, error_message] = SimulateEvmTransaction("0x9");
   ASSERT_TRUE(result);
   EXPECT_TRUE(result->success);
-  ASSERT_EQ(requests.size(), 2u);
-  const auto* calls = requests[1]
+  ASSERT_EQ(requests.size(), 1u);
+  const auto* calls = requests.front()
                           .GetDict()
                           .FindList("params")
                           ->front()
@@ -1067,19 +1083,63 @@ TEST_F(SimulationServiceUnitTest, SimulateEvmTransactionAfterEarlierOnes) {
                           .GetDict()
                           .FindList("calls");
   ASSERT_TRUE(calls);
-  ASSERT_EQ(calls->size(), 2u);
-  EXPECT_EQ((*calls)[0].GetDict().FindStr("value"), "0x3");
-  EXPECT_EQ((*calls)[1].GetDict().FindStr("value"), "0x1");
+  ASSERT_EQ(calls->size(), 3u);
+  EXPECT_EQ((*calls)[0].GetDict().FindStr("value"), "0x7");
+  EXPECT_EQ((*calls)[1].GetDict().FindStr("value"), "0x8");
+  EXPECT_EQ((*calls)[2].GetDict().FindStr("value"), "0x1");
+}
 
-  // It still fails after the earlier one.
+TEST_F(SimulationServiceUnitTest, PendingSpendCanChangeSuccessfulPreview) {
+  std::vector<base::Value> requests;
+  std::vector<std::string> responses = {
+      R"({"jsonrpc":"2.0","id":1,"result":[{"calls":[
+          {"status":"0x1","logs":[]}]}]})"};
+  SetSequentialInterceptor(&responses, &requests);
+  auto [result, error, error_message] = SimulateEvmTransaction();
+  ASSERT_TRUE(result);
+  EXPECT_TRUE(result->success);
+
+  AddEthTx(mojom::TransactionStatus::Submitted, "0x3");
   requests.clear();
   responses = {
-      kFailed,
       R"({"jsonrpc":"2.0","id":1,"result":[{"calls":[{"status":"0x1","logs":[]},
           {"status":"0x0","error":{"code":3,"message":"too much"}}]}]})"};
   std::tie(result, error, error_message) = SimulateEvmTransaction();
   ASSERT_TRUE(result);
   EXPECT_FALSE(result->success);
+  EXPECT_EQ(requests.size(), 1u);
+}
+
+TEST_F(SimulationServiceUnitTest,
+       ChecksAnExplicitNonceWithoutPendingTransactions) {
+  std::vector<base::Value> requests;
+  const std::vector<std::string> responses = {
+      R"({"jsonrpc":"2.0","id":1,"result":[{"calls":[{"status":"0x1","logs":[]}]}]})"};
+  SetSequentialInterceptor(&responses, &requests, "0x8");
+  EXPECT_FALSE(std::get<0>(SimulateEvmTransaction("0x7")));
+  EXPECT_FALSE(std::get<0>(SimulateEvmTransaction("0x9")));
+  EXPECT_TRUE(requests.empty());
+  EXPECT_TRUE(std::get<0>(SimulateEvmTransaction("0x8")));
+  EXPECT_EQ(requests.size(), 1u);
+}
+
+TEST_F(SimulationServiceUnitTest, NoPreviewForAmbiguousPredecessors) {
+  std::vector<base::Value> requests;
+  const std::vector<std::string> responses = {
+      R"({"jsonrpc":"2.0","id":1,"result":[{"calls":[]}]})"};
+  AddEthTx(mojom::TransactionStatus::Submitted, "0x2");
+  // A gap before the submitted transaction.
+  SetSequentialInterceptor(&responses, &requests, "0x7");
+  EXPECT_FALSE(std::get<0>(SimulateEvmTransaction()));
+  // The node could not supply a nonce.
+  SetSequentialInterceptor(&responses, &requests, "bad");
+  EXPECT_FALSE(std::get<0>(SimulateEvmTransaction()));
+  // A cancellation and the original transaction both have nonce 8.
+  AddEthTx(mojom::TransactionStatus::Submitted, "0x0");
+  SetSequentialInterceptor(&responses, &requests);
+  EXPECT_FALSE(std::get<0>(SimulateEvmTransaction("0x9")));
+  EXPECT_FALSE(std::get<0>(SimulateEvmTransaction()));
+  EXPECT_TRUE(requests.empty());
 }
 
 TEST_F(SimulationServiceUnitTest, SimulateEvmTransactionErrors) {

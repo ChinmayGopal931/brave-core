@@ -27,6 +27,15 @@ std::optional<std::string> EncodeScanTransactionParams(
 std::optional<base::DictValue> EncodeSimulateV1Call(
     const mojom::TransactionInfo& tx_info);
 
+bool HasAssignedNonce(const mojom::TransactionInfo& tx_info);
+
+// Returns the unique sequence between the mined nonce and this transaction.
+// An unassigned nonce follows the contiguous submitted transactions.
+std::optional<base::ListValue> EncodeSimulateV1Predecessors(
+    const mojom::TransactionInfo& transaction,
+    base::span<const mojom::TransactionInfoPtr> submitted,
+    uint256_t network_nonce);
+
 // Encodes an eth_simulateV1 block state call that reads `account_address`'s
 // balance of each asset around `tx_call`. Its calls are:
 //   reads of assets[0 .. n-1], then tx_call, then reads of assets[0 .. n-1]

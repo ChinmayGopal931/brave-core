@@ -606,6 +606,22 @@ TEST(SimulationRequestHelperUnitTest, EncodeSimulateV1Call) {
       *GetCannedScanSolanaTransactionParams(std::nullopt)));
 }
 
+TEST(SimulationRequestHelperUnitTest, RequiresCompletePredecessors) {
+  auto target =
+      GetCannedScanEVMTransactionParams(false, false, false, std::nullopt);
+  std::vector<mojom::TransactionInfoPtr> submitted;
+  submitted.push_back(target->Clone());
+  auto& nonce = submitted.front()
+                    ->tx_data_union->get_eth_tx_data_1559()
+                    ->base_data->nonce;
+  nonce.clear();
+  EXPECT_FALSE(evm::EncodeSimulateV1Predecessors(*target, submitted, 8));
+  nonce = "0x8";
+  EXPECT_TRUE(evm::EncodeSimulateV1Predecessors(*target, submitted, 8));
+  submitted.front()->tx_type = mojom::TransactionType::EthRemoveDelegation;
+  EXPECT_FALSE(evm::EncodeSimulateV1Predecessors(*target, submitted, 8));
+}
+
 TEST(SimulationRequestHelperUnitTest, EncodeSimulateV1ProbedBlock) {
   constexpr char kAccount[] = "0xd8da6bf26964af9d7eed9e03e53415d37aa96045";
   constexpr char kAccountWord[] =

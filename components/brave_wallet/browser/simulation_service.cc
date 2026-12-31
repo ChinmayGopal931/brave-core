@@ -198,64 +198,64 @@ void SimulationService::SimulateEvmTransactionInternal(
     return;
   }
 
-  const auto chain_id = tx_info->chain_id;
-  const auto account_address = tx_info->from_account_id->address;
-  SimulateEvmCall(
-      chain_id, account_address, base::ListValue(), call->Clone(),
-      base::BindOnce(&SimulationService::MaybeSimulateAfterEarlierTransactions,
-                     weak_ptr_factory_.GetWeakPtr(), std::move(tx_info),
-                     std::move(*call), std::move(callback)));
-}
-
-void SimulationService::MaybeSimulateAfterEarlierTransactions(
-    mojom::TransactionInfoPtr tx_info,
-    base::DictValue tx_call,
-    SimulateEvmTransactionCallback callback,
-    mojom::EvmSimulationResultPtr result,
-    mojom::ProviderError error,
-    const std::string& error_message) {
-  if (!result || result->success) {
-    std::move(callback).Run(std::move(result), error, error_message);
-    return;
-  }
-
+  // A pending spend can make a call that succeeds on its own fail.
   const auto chain_id = tx_info->chain_id;
   auto from = tx_info->from_account_id->Clone();
   brave_wallet_service_->tx_service()->GetAllTransactionInfo(
       mojom::CoinType::ETH, chain_id, std::move(from),
       base::BindOnce(&SimulationService::OnGetEarlierTransactions,
                      weak_ptr_factory_.GetWeakPtr(), std::move(tx_info),
-                     std::move(tx_call), std::move(callback),
-                     std::move(result)));
+                     std::move(*call), std::move(callback)));
 }
 
 void SimulationService::OnGetEarlierTransactions(
     mojom::TransactionInfoPtr tx_info,
     base::DictValue tx_call,
     SimulateEvmTransactionCallback callback,
-    mojom::EvmSimulationResultPtr result,
     std::vector<mojom::TransactionInfoPtr> transactions) {
+  // The wallet can sign transactions without broadcasting them.
   std::erase_if(transactions, [&](const auto& transaction) {
     return transaction->id == tx_info->id ||
-           (transaction->tx_status != mojom::TransactionStatus::Approved &&
-            transaction->tx_status != mojom::TransactionStatus::Signed &&
-            transaction->tx_status != mojom::TransactionStatus::Submitted);
+           transaction->tx_status != mojom::TransactionStatus::Submitted;
   });
-  std::ranges::sort(transactions, {}, &mojom::TransactionInfo::created_time);
-
-  base::ListValue earlier_calls;
-  for (const auto& transaction : transactions) {
-    if (auto call = evm::EncodeSimulateV1Call(*transaction)) {
-      earlier_calls.Append(std::move(*call));
-    }
+  if (transactions.empty() && !evm::HasAssignedNonce(*tx_info)) {
+    SimulateEvmCall(tx_info->chain_id, tx_info->from_account_id->address,
+                    base::ListValue(), std::move(tx_call), std::move(callback));
+    return;
   }
-  if (earlier_calls.empty()) {
-    std::move(callback).Run(std::move(result), mojom::ProviderError::kSuccess,
-                            "");
+
+  const auto chain_id = tx_info->chain_id;
+  const auto address = tx_info->from_account_id->address;
+  brave_wallet_service_->json_rpc_service()->GetEthTransactionCount(
+      chain_id, address,
+      base::BindOnce(&SimulationService::OnGetSimulationNonce,
+                     weak_ptr_factory_.GetWeakPtr(), std::move(tx_info),
+                     std::move(tx_call), std::move(callback),
+                     std::move(transactions)));
+}
+
+void SimulationService::OnGetSimulationNonce(
+    mojom::TransactionInfoPtr tx_info,
+    base::DictValue tx_call,
+    SimulateEvmTransactionCallback callback,
+    std::vector<mojom::TransactionInfoPtr> submitted,
+    uint256_t network_nonce,
+    mojom::ProviderError error,
+    const std::string& error_message) {
+  if (error != mojom::ProviderError::kSuccess) {
+    std::move(callback).Run(nullptr, error, error_message);
+    return;
+  }
+  auto earlier_calls =
+      evm::EncodeSimulateV1Predecessors(*tx_info, submitted, network_nonce);
+  if (!earlier_calls) {
+    std::move(callback).Run(
+        nullptr, mojom::ProviderError::kInternalError,
+        l10n_util::GetStringUTF8(IDS_WALLET_INTERNAL_ERROR));
     return;
   }
   SimulateEvmCall(tx_info->chain_id, tx_info->from_account_id->address,
-                  std::move(earlier_calls), std::move(tx_call),
+                  std::move(*earlier_calls), std::move(tx_call),
                   std::move(callback));
 }
 

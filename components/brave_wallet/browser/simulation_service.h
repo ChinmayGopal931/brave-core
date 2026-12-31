@@ -95,21 +95,18 @@ class SimulationService : public mojom::SimulationService {
                        base::ListValue earlier_calls,
                        base::DictValue tx_call,
                        SimulateEvmTransactionCallback callback);
-  // A transaction can need an earlier one that isn't mined yet, for example an
-  // approval.
-  void MaybeSimulateAfterEarlierTransactions(
-      mojom::TransactionInfoPtr tx_info,
-      base::DictValue tx_call,
-      SimulateEvmTransactionCallback callback,
-      mojom::EvmSimulationResultPtr result,
-      mojom::ProviderError error,
-      const std::string& error_message);
   void OnGetEarlierTransactions(
       mojom::TransactionInfoPtr tx_info,
       base::DictValue tx_call,
       SimulateEvmTransactionCallback callback,
-      mojom::EvmSimulationResultPtr result,
       std::vector<mojom::TransactionInfoPtr> transactions);
+  void OnGetSimulationNonce(mojom::TransactionInfoPtr tx_info,
+                            base::DictValue tx_call,
+                            SimulateEvmTransactionCallback callback,
+                            std::vector<mojom::TransactionInfoPtr> submitted,
+                            uint256_t network_nonce,
+                            mojom::ProviderError error,
+                            const std::string& error_message);
   void OnEthSimulateV1Transaction(SimulateEvmTransactionCallback callback,
                                   const std::string& chain_id,
                                   const std::string& account_address,

@@ -13,6 +13,7 @@
 #include "base/base64.h"
 #include "base/check.h"
 #include "base/containers/extend.h"
+#include "base/containers/flat_map.h"
 #include "base/values.h"
 #include "brave/components/brave_wallet/browser/eth_data_builder.h"
 #include "brave/components/brave_wallet/browser/json_rpc_requests_helper.h"
@@ -169,7 +170,10 @@ std::optional<std::string> EncodeScanTransactionParams(
 std::optional<base::DictValue> EncodeSimulateV1Call(
     const mojom::TransactionInfo& tx_info) {
   const auto* tx_data = GetEthTxData(tx_info);
-  if (!tx_data) {
+  // eth_simulateV1 calls here carry no EIP-7702 authorization. Replaying
+  // only the outer call would miss the delegation change and a second nonce.
+  if (!tx_data ||
+      tx_info.tx_type == mojom::TransactionType::EthRemoveDelegation) {
     return std::nullopt;
   }
 
@@ -188,6 +192,60 @@ std::optional<base::DictValue> EncodeSimulateV1Call(
     call.Set("gas", tx_data->gas_limit);
   }
   return call;
+}
+
+bool HasAssignedNonce(const mojom::TransactionInfo& tx_info) {
+  const auto* data = GetEthTxData(tx_info);
+  return data && !data->nonce.empty();
+}
+
+std::optional<base::ListValue> EncodeSimulateV1Predecessors(
+    const mojom::TransactionInfo& transaction,
+    base::span<const mojom::TransactionInfoPtr> submitted,
+    uint256_t network_nonce) {
+  const auto* target = GetEthTxData(transaction);
+  if (!target) {
+    return std::nullopt;
+  }
+  std::optional<uint256_t> target_nonce;
+  if (!target->nonce.empty()) {
+    target_nonce = HexValueToUint256(target->nonce);
+    if (!target_nonce || *target_nonce < network_nonce) {
+      return std::nullopt;
+    }
+  }
+
+  base::flat_map<uint256_t, base::DictValue> calls;
+  for (const auto& tx : submitted) {
+    const auto* data = GetEthTxData(*tx);
+    const auto nonce = data ? HexValueToUint256(data->nonce) : std::nullopt;
+    if (!nonce) {
+      return std::nullopt;
+    }
+    // A mined transaction is already in the simulated state. A replacement
+    // of the target itself cannot execute before it.
+    if (*nonce < network_nonce || (target_nonce && *nonce >= *target_nonce)) {
+      continue;
+    }
+    auto call = EncodeSimulateV1Call(*tx);
+    // We cannot predict which of two competing transactions will be mined.
+    if (!call || !calls.emplace(*nonce, std::move(*call)).second) {
+      return std::nullopt;
+    }
+  }
+
+  base::ListValue earlier;
+  for (auto& [nonce, call] : calls) {
+    if (nonce != network_nonce) {
+      return std::nullopt;
+    }
+    earlier.Append(std::move(call));
+    ++network_nonce;
+  }
+  if (target_nonce && *target_nonce != network_nonce) {
+    return std::nullopt;
+  }
+  return earlier;
 }
 
 std::optional<base::DictValue> EncodeSimulateV1ProbedBlock(
