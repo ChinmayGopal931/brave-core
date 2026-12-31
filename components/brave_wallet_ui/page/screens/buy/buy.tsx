@@ -264,7 +264,7 @@ export const Buy = () => {
                             src={
                               isStorybook
                                 ? (logoUrl ?? '')
-                                : `chrome://image?url=${encodeURIComponent(
+                                : `chrome://wallet-image?url=${encodeURIComponent(
                                     logoUrl ?? '',
                                   )}&staticEncode=true`
                             }

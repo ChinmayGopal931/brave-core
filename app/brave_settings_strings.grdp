@@ -1569,6 +1569,12 @@
   <message name="IDS_SETTINGS_ENABLE_BRAVE_WALLET_IN_PRIVATE_WINDOWS_DESC" desc="The description for enabling private window support">
     Warning: Reusing a wallet address in a private window session can enable a site to link a private window session to a non-private window session
   </message>
+  <message name="IDS_SETTINGS_BRAVE_WALLET_USE_TOR_LABEL" desc="The label for the setting that sends the requests of Brave Wallet through Tor">
+    Use Tor for Brave Wallet
+  </message>
+  <message name="IDS_SETTINGS_BRAVE_WALLET_USE_TOR_DESC" desc="The description for the setting that sends the requests of Brave Wallet through Tor. Trezor is a brand of hardware wallets.">
+    Hides your IP address from the servers that Brave Wallet connects to, except from Trezor's when you use a Trezor device. Tor makes the wallet slower.
+  </message>
   <message name="IDS_SETTINGS_AUTO_LOCK_MINUTES" desc="The title for the amount of minutes it takes for the Brave Wallet to automatically lock">
     Automatically lock Brave Wallet
   </message>

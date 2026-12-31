@@ -129,12 +129,13 @@ export function withPlaceholderIcon<
     const remoteImage = React.useMemo(() => {
       // If the token is a non-fungible token and the wrapped component is
       // NftIcon, return the token image URL.
-      // chrome-untrusted://image?url=... will be applied in nft_script.ts.
+      // chrome-untrusted://wallet-image?url=... will be applied in
+      // nft_script.ts.
       if (isNonFungibleToken && WrappedComponent.name === 'NftIcon') {
         return tokenImageURL
       }
       if (isRemoteURL) {
-        return `chrome://image?url=${encodeURIComponent(
+        return `chrome://wallet-image?url=${encodeURIComponent(
           tokenImageURL,
         )}&staticEncode=true`
       }

@@ -8,7 +8,7 @@ import { getLocale } from '../../common/locale'
 import { loadTimeData } from '../../common/loadTimeData'
 
 export const stripChromeImageURL = (url?: string) =>
-  url?.replace('chrome://image?', '')
+  url?.replace('chrome://wallet-image?', '')
 
 export const stripERC20TokenImageURL = <T extends string | undefined>(
   url?: T,
@@ -48,7 +48,7 @@ export const isRemoteImageURL = (url?: string) =>
 
 export const sanitizeImageURL = (url: string): string =>
   isRemoteImageURL(url)
-    ? `chrome://image?url=${encodeURIComponent(url)}&staticEncode=true`
+    ? `chrome://wallet-image?url=${encodeURIComponent(url)}&staticEncode=true`
     : url
 
 export const isValidIconExtension = (url?: string) =>

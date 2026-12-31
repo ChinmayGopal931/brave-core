@@ -1,0 +1,48 @@
+// Copyright (c) 2026 The Brave Authors. All rights reserved.
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
+module brave_wallet.mojom;
+
+import "mojo/public/mojom/base/time.mojom";
+
+enum WalletTorStatus {
+  // This build has no Tor, or Tor is disabled in the browser.
+  kUnavailable,
+  // Like `kUnavailable`, but the wallet should use Tor, so its requests fail.
+  kBlocked,
+  kOff,
+  kConnecting,
+  kConnected,
+};
+
+// What a server has learned since the browser started or the wallet was reset.
+struct WalletServerLog {
+  string host;
+  bool used_tor;
+  uint32 request_count;
+  mojo_base.mojom.JSTime last_request_time;
+  // Unique keys of the accounts whose address was in a request.
+  array<string> accounts;
+};
+
+interface WalletPrivacyObserver {
+  OnTorStatusChanged(WalletTorStatus status);
+};
+
+// Tells the wallet's pages what servers can learn about the user.
+interface WalletPrivacyHandler {
+  AddObserver(pending_remote<WalletPrivacyObserver> observer);
+
+  GetTorStatus() => (WalletTorStatus status);
+
+  SetUseTor(bool use_tor);
+
+  GetServerLogs() => (array<WalletServerLog> logs);
+
+  // The IP address that servers see in requests about the account, or in all
+  // other requests if there is no account. With Tor, the latter can be a
+  // different one for every server. Null if there was no answer.
+  GetIpAddress(string? account_unique_key) => (string? ip_address);
+};

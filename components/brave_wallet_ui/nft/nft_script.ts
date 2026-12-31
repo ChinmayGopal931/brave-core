@@ -42,11 +42,11 @@ function render() {
   let imageSrc: string
   if (displayMode === 'details' && nftMetadata) {
     imageSrc =
-      `chrome-untrusted://image?url=`
+      `chrome-untrusted://wallet-image?url=`
       + `${encodeURIComponent(mediaUrl)}&staticEncode=true`
   } else if (iconImageUrl) {
     imageSrc =
-      `chrome-untrusted://image?url=`
+      `chrome-untrusted://wallet-image?url=`
       + `${encodeURIComponent(iconImageUrl)}&staticEncode=true`
   } else {
     imageSrc = Placeholder

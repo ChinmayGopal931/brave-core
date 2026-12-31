@@ -14,6 +14,8 @@ source_set("brave_wallet") {
     "market_ui.mm",
     "nft_ui.h",
     "nft_ui.mm",
+    "wallet_image_source.h",
+    "wallet_image_source.mm",
     "wallet_page_handler.h",
     "wallet_page_handler.mm",
     "wallet_page_handler_bridge_holder.h",

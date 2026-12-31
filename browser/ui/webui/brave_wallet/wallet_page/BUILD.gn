@@ -20,6 +20,8 @@ source_set("wallet_page") {
   deps = [
     "//brave/browser/brave_wallet",
     "//brave/browser/brave_wallet:tab_helper",
+    "//brave/browser/ui/webui/brave_wallet:wallet_image_source",
+    "//brave/browser/ui/webui/brave_wallet:wallet_privacy_handler",
     "//brave/components/brave_ads/buildflags",
     "//brave/components/brave_rewards/core/buildflags",
     "//brave/components/brave_wallet/browser",
@@ -37,7 +39,6 @@ source_set("wallet_page") {
     "//chrome/browser/ui/webui",
     "//chrome/browser/ui/webui:favicon_source",
     "//chrome/browser/ui/webui:theme_source",
-    "//chrome/browser/ui/webui/sanitized_image:sanitized_image_source",
     "//components/favicon_base",
     "//content/public/browser",
     "//ui/base",
@@ -49,10 +50,7 @@ source_set("wallet_page") {
     sources += [ "wallet_page_handler_android.cc" ]
   } else {
     sources += [ "wallet_page_handler_desktop.cc" ]
-    deps += [
-      "//brave/browser/ui/brave_wallet",
-      "//chrome/browser/ui/webui/sanitized_image:sanitized_image_source",
-    ]
+    deps += [ "//brave/browser/ui/brave_wallet" ]
   }
 
   if (enable_brave_rewards) {

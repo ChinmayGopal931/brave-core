@@ -63,7 +63,7 @@ export const CurrencyListItem = ({
         gap='16px'
       >
         <CurrencyImage
-          src={`chrome://image?url=${encodeURIComponent(
+          src={`chrome://wallet-image?url=${encodeURIComponent(
             currency.symbolImageUrl ?? '',
           )}&staticEncode=true`}
         />

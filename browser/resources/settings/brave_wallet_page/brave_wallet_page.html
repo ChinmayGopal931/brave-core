@@ -125,6 +125,16 @@
     label="$i18n{enablePrivateWindowsLabel}"
     sub-label="$i18n{enablePrivateWindowsDesc}">
   </settings-toggle-button>
+  <if expr="enable_tor">
+    <settings-toggle-button id="useTor"
+      class="cr-row"
+      pref-key="brave.wallet.use_tor"
+      checked="{{usesTor_}}"
+      hidden="[[!shouldShowUseTor_(isTorEnabled_, usesTor_)]]"
+      label="$i18n{walletUseTorLabel}"
+      sub-label="$i18n{walletUseTorDesc}">
+    </settings-toggle-button>
+  </if>
   <div class="settings-box">
     <div class="flex cr-padded-text">
       <div>$i18n{autoLockMinutes}</div>

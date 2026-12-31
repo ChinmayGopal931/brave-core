@@ -4,6 +4,7 @@
 # You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import("//brave/components/brave_wallet/common/buildflags/buildflags.gni")
+import("//brave/components/tor/buildflags/buildflags.gni")
 
 assert(enable_brave_wallet)
 
@@ -29,6 +30,85 @@ source_set("test_support") {
     "//content/test:test_support",
     "//testing/gtest",
   ]
+}
+
+source_set("wallet_image_source") {
+  sources = [
+    "wallet_image_source.cc",
+    "wallet_image_source.h",
+  ]
+
+  public_deps = [
+    "//chrome/browser/ui/webui/sanitized_image:sanitized_image_source",
+    "//content/public/browser",
+    "//url",
+  ]
+
+  deps = [
+    "//base",
+    "//brave/browser/brave_wallet",
+    "//brave/components/brave_wallet/common:common_constants",
+    "//chrome/browser/profiles:profile",
+    "//chrome/common",
+  ]
+}
+
+source_set("wallet_privacy_handler") {
+  sources = [
+    "wallet_privacy_handler.cc",
+    "wallet_privacy_handler.h",
+  ]
+
+  public_deps = [
+    "//base",
+    "//brave/components/brave_wallet/common:mojom",
+    "//brave/components/tor/buildflags",
+    "//components/prefs",
+    "//mojo/public/cpp/bindings",
+  ]
+
+  deps = [
+    "//brave/browser/brave_wallet",
+    "//brave/components/brave_wallet/browser:pref_names",
+    "//brave/components/brave_wallet/browser/privacy",
+    "//chrome/browser/profiles:profile",
+    "//net",
+  ]
+
+  if (enable_tor) {
+    public_deps += [ "//brave/components/tor" ]
+    deps += [
+      "//brave/browser/tor",
+      "//brave/components/tor:pref_names",
+      "//chrome/browser:browser_process",
+    ]
+  }
+}
+
+if (enable_tor) {
+  source_set("unit_tests") {
+    testonly = true
+    sources = [ "wallet_privacy_handler_unittest.cc" ]
+
+    deps = [
+      ":wallet_privacy_handler",
+      "//base",
+      "//base/test:test_support",
+      "//brave/browser/tor",
+      "//brave/components/brave_wallet/browser:pref_names",
+      "//brave/components/brave_wallet/common:mojom",
+      "//brave/components/tor",
+      "//brave/components/tor:test_support",
+      "//chrome/browser/profiles:profile",
+      "//chrome/test:test_support",
+      "//chrome/test/base:testing_browser_process",
+      "//components/prefs",
+      "//content/test:test_support",
+      "//mojo/public/cpp/bindings",
+      "//testing/gmock",
+      "//testing/gtest",
+    ]
+  }
 }
 
 if (!is_android) {

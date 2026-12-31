@@ -16,10 +16,11 @@
 #include "brave/components/brave_wallet/common/brave_wallet.mojom.h"
 #include "brave/components/brave_wallet/common/common_utils.h"
 #include "brave/components/brave_wallet/common/web_ui_constants.h"
+#include "brave/components/brave_wallet/common/web_ui_features.h"
 #include "brave/components/brave_wallet_page/resources/grit/brave_wallet_page_generated_map.h"
 #include "brave/ios/browser/brave_wallet/blockchain_images_source.h"
 #include "brave/ios/browser/brave_wallet/brave_wallet_service_factory.h"
-#include "brave/ios/browser/ui/webui/sanitized_image_source.h"
+#include "brave/ios/browser/ui/webui/brave_wallet/wallet_image_source.h"
 #include "brave/ios/web/webui/brave_web_ui_ios_data_source.h"
 #include "brave/ios/web/webui/brave_webui_utils.h"
 #include "components/grit/brave_components_resources.h"
@@ -54,6 +55,7 @@ WalletPageUI::WalletPageUI(web::WebUIIOS* web_ui, const GURL& url)
   source->AddBoolean("isMobile", true);
   source->AddBoolean("isIOS", true);
   source->AddBoolean("walletDebug", brave_wallet::IsWalletDebugEnabled());
+  source->AddLocalizedStrings(brave_wallet::GetWebUIFeatures());
   source->AddString("braveWalletLedgerBridgeUrl", kUntrustedLedgerURL);
   source->AddString("braveWalletTrezorBridgeUrl", kUntrustedTrezorURL);
   source->AddString("braveWalletNftBridgeUrl", kUntrustedNftURL);
@@ -71,12 +73,13 @@ WalletPageUI::WalletPageUI(web::WebUIIOS* web_ui, const GURL& url)
   source->OverrideContentSecurityPolicy(
       network::mojom::CSPDirectiveName::ImgSrc,
       base::JoinString({"img-src", "'self'", "chrome://resources",
-                        "chrome://erc-token-images", "chrome://image",
+                        "chrome://erc-token-images", "chrome://wallet-image",
                         base::StrCat({"data:", ";"})},
                        " "));
 
   auto* profile = ProfileIOS::FromWebUIIOS(web_ui);
-  web::URLDataSourceIOS::Add(profile, new SanitizedImageSource(profile));
+  web::URLDataSourceIOS::Add(profile,
+                             new brave_wallet::WalletImageSource(profile));
   base::FilePath path = profile->GetStatePath().DirName();
   path = path.AppendASCII(brave_wallet::kWalletBaseDirectory);
   web::URLDataSourceIOS::Add(profile,

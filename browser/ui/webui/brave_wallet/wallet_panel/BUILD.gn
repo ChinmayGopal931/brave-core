@@ -20,6 +20,8 @@ source_set("wallet_panel") {
   deps = [
     "//brave/browser/brave_wallet",
     "//brave/browser/brave_wallet:tab_helper",
+    "//brave/browser/ui/webui/brave_wallet:wallet_image_source",
+    "//brave/browser/ui/webui/brave_wallet:wallet_privacy_handler",
     "//brave/browser/ui/webui/brave_wallet:wallet_tab_navigator",
     "//brave/components/brave_ads/buildflags",
     "//brave/components/brave_rewards/core/buildflags",
@@ -44,7 +46,6 @@ source_set("wallet_panel") {
     "//chrome/browser/ui/webui:favicon_source",
     "//chrome/browser/ui/webui:theme_source",
     "//chrome/browser/ui/webui:webui_util",
-    "//chrome/browser/ui/webui/sanitized_image:sanitized_image_source",
     "//chrome/browser/ui/webui/top_chrome",
     "//components/favicon_base",
     "//components/permissions",

@@ -15,6 +15,8 @@
 #include "brave/browser/brave_wallet/blockchain_images_source.h"
 #include "brave/browser/brave_wallet/brave_wallet_context_utils.h"
 #include "brave/browser/brave_wallet/brave_wallet_service_factory.h"
+#include "brave/browser/ui/webui/brave_wallet/wallet_image_source.h"
+#include "brave/browser/ui/webui/brave_wallet/wallet_privacy_handler.h"
 #include "brave/components/brave_ads/buildflags/buildflags.h"
 #include "brave/components/brave_rewards/core/buildflags/buildflags.h"
 #include "brave/components/brave_wallet/browser/blockchain_registry.h"
@@ -26,7 +28,6 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/webui/favicon_source.h"
 #include "chrome/browser/ui/webui/plural_string_handler.h"
-#include "chrome/browser/ui/webui/sanitized_image/sanitized_image_source.h"
 #include "chrome/browser/ui/webui/theme_source.h"
 #include "chrome/browser/ui/webui/webui_embedding_context.h"
 #include "components/favicon_base/favicon_url_parser.h"
@@ -84,11 +85,10 @@ WalletPanelUI::WalletPanelUI(content::WebUI* web_ui)
       "style-src 'self' 'unsafe-inline' chrome://resources chrome://theme;");
   source->OverrideContentSecurityPolicy(
       network::mojom::CSPDirectiveName::ImgSrc,
-      base::JoinString(
-          {"img-src", "'self'", "chrome://resources",
-           "chrome://erc-token-images", "chrome://favicon2", "chrome://image",
-           "https://assets.cgproxy.brave.com", base::StrCat({"data:", ";"})},
-          " "));
+      base::JoinString({"img-src", "'self'", "chrome://resources",
+                        "chrome://erc-token-images", "chrome://favicon2",
+                        "chrome://wallet-image", base::StrCat({"data:", ";"})},
+                       " "));
   source->AddString("braveWalletTrezorBridgeUrl", kUntrustedTrezorURL);
   source->AddString("braveWalletNftBridgeUrl", kUntrustedNftURL);
   source->AddString("braveWalletLineChartBridgeUrl", kUntrustedLineChartURL);
@@ -109,7 +109,8 @@ WalletPanelUI::WalletPanelUI(content::WebUI* web_ui)
   source->AddLocalizedStrings(brave_wallet::GetWebUIFeatures());
 
   content::URLDataSource::Add(profile,
-                              std::make_unique<SanitizedImageSource>(profile));
+                              std::make_unique<brave_wallet::WalletImageSource>(
+                                  profile, /*serve_untrusted=*/false));
   content::URLDataSource::Add(profile, std::make_unique<ThemeSource>(profile));
   content::URLDataSource::Add(
       profile, std::make_unique<FaviconSource>(
@@ -176,6 +177,12 @@ void WalletPanelUI::BindInterface(
       nullptr, profile->GetPrefs());
 }
 #endif  // BUILDFLAG(ENABLE_BRAVE_REWARDS)
+
+void WalletPanelUI::BindInterface(
+    mojo::PendingReceiver<brave_wallet::mojom::WalletPrivacyHandler> receiver) {
+  privacy_handler_ = std::make_unique<brave_wallet::WalletPrivacyHandler>(
+      std::move(receiver), Profile::FromWebUI(web_ui()));
+}
 
 void WalletPanelUI::CreatePanelHandler(
     mojo::PendingReceiver<brave_wallet::mojom::PanelHandler> panel_receiver,

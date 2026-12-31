@@ -9,3 +9,4 @@
 export * from 'gen/brave/components/brave_wallet/common/brave_wallet.mojom.m.js'
 export * from 'gen/brave/components/brave_wallet/common/meld_integration.mojom.m.js'
 export * from 'gen/brave/components/brave_wallet/common/mojom/brave_wallet_common.mojom.m.js'
+export * from 'gen/brave/components/brave_wallet/common/wallet_privacy.mojom.m.js'
