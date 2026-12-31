@@ -645,6 +645,10 @@ enum SwapProvider {
   kCowSwap,
   kJupiterLegacy,  // Direct Jupiter API (legacy, for iOS)
   kZeroExLegacy,  // Direct 0x API (legacy, for iOS/Android)
+
+  // The user signs an order and a relayer pays for the gas. Needs a relayer in
+  // Gate3, which doesn't have one yet.
+  kGasless,
 };
 
 struct SwapQuoteParams {
@@ -768,12 +772,32 @@ struct Gate3SwapZCashTransactionParams {
   string refund_to;
 };
 
+// Order that the user signs instead of sending a transaction. Both fees are
+// taken from the tokens the user sells.
+struct Gate3SwapGaslessTransactionParams {
+  ChainId chain;
+  string contract;
+  string user;
+  string sell_token;
+  string sell_amount;
+  // Empty for the native token.
+  string buy_token;
+  string min_buy_amount;
+  string recipient;
+  string network_fee;
+  string swap_fee;
+  // Unix timestamp in seconds.
+  string deadline;
+  string salt;
+};
+
 union Gate3SwapTransactionParamsUnion {
   Gate3SwapEvmTransactionParams evm_transaction_params;
   Gate3SwapSolanaTransactionParams solana_transaction_params;
   Gate3SwapBitcoinTransactionParams bitcoin_transaction_params;
   Gate3SwapCardanoTransactionParams cardano_transaction_params;
   Gate3SwapZCashTransactionParams zcash_transaction_params;
+  Gate3SwapGaslessTransactionParams gasless_transaction_params;
 };
 
 struct Gate3SwapNetworkFee {
@@ -1442,6 +1466,11 @@ interface SwapService {
   GetStatus(Gate3SwapStatusParams params) => (Gate3SwapStatus? response,
                                               Gate3SwapError? error,
                                               string error_string);
+
+  // Signs the order in `route` and hands it to the relayer. Fails if the order
+  // does anything else than what the user has asked for in `params`.
+  SubmitGaslessSwap(SwapQuoteParams params, Gate3SwapRoute route)
+      => (string tx_hash, Gate3SwapError? error, string error_string);
 };
 
 interface IpfsService {

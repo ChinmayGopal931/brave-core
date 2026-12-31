@@ -328,6 +328,7 @@ export const {
   useSpeedupTransactionMutation,
   useStartShieldSyncMutation,
   useStopShieldSyncMutation,
+  useSubmitGaslessSwapMutation,
   useClearChainTipStatusCacheMutation,
   useClearZCashBalanceCacheMutation,
   useTransactionStatusChangedMutation,

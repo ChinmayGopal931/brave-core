@@ -57,6 +57,11 @@ mojom::Gate3SwapErrorPtr ParseErrorResponse(const base::Value& json_value);
 // underlying response format.
 mojom::Gate3SwapStatusPtr ParseStatusResponse(const base::Value& json_value);
 
+// Parse the response to a submitted gasless swap. Return the hash of the
+// transaction, or std::nullopt if parsing fails.
+std::optional<std::string> ParseGaslessSwapResponse(
+    const base::Value& json_value);
+
 }  // namespace gate3
 
 }  // namespace brave_wallet

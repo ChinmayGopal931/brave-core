@@ -455,10 +455,11 @@ export const QuoteInfo = (props: Props) => {
                   isBold={true}
                   textColor='primary'
                 >
-                  {selectedQuoteOption.networkFee.formatAsAsset(
-                    6,
-                    txNetwork.symbol,
-                  )}
+                  {selectedQuoteOption.gaslessFee
+                    ?? selectedQuoteOption.networkFee.formatAsAsset(
+                      6,
+                      txNetwork.symbol,
+                    )}
                 </Text>
               </Row>
             )}
@@ -656,10 +657,11 @@ export const QuoteInfo = (props: Props) => {
                   isBold={true}
                   textColor='primary'
                 >
-                  {selectedQuoteOption.networkFee.formatAsAsset(
-                    6,
-                    txNetwork.symbol,
-                  )}
+                  {selectedQuoteOption.gaslessFee
+                    ?? selectedQuoteOption.networkFee.formatAsAsset(
+                      6,
+                      txNetwork.symbol,
+                    )}
                 </Text>
               </Row>
             )}

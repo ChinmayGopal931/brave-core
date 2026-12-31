@@ -1075,6 +1075,7 @@ export const SwapProviderNameMapping = {
   [BraveWallet.SwapProvider.kCowSwap]: 'CoW Swap',
   [BraveWallet.SwapProvider.kJupiterLegacy]: 'Jupiter (Legacy)',
   [BraveWallet.SwapProvider.kZeroExLegacy]: '0x (Legacy)',
+  [BraveWallet.SwapProvider.kGasless]: 'Gasless',
 }
 
 export const SupportedSwapProviders = [
@@ -1084,6 +1085,7 @@ export const SupportedSwapProviders = [
   BraveWallet.SwapProvider.kLiFi,
   BraveWallet.SwapProvider.kSquid,
   BraveWallet.SwapProvider.kNearIntents,
+  BraveWallet.SwapProvider.kGasless,
 ]
 
 export type StorybookTransactionTypes = 'Send' | 'Swap' | 'Bridge' | 'Approve'

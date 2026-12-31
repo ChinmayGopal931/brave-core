@@ -370,7 +370,7 @@ TEST(BraveWalletUtilsUnitTest, SwapInfoToValue_DifferentProviders) {
       mojom::SwapProvider::kAuto,    mojom::SwapProvider::kLiFi,
       mojom::SwapProvider::kZeroEx,  mojom::SwapProvider::kJupiter,
       mojom::SwapProvider::kSquid,   mojom::SwapProvider::kNearIntents,
-      mojom::SwapProvider::kCowSwap,
+      mojom::SwapProvider::kCowSwap, mojom::SwapProvider::kGasless,
   };
 
   for (auto provider : providers) {

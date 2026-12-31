@@ -25,7 +25,7 @@ import {
 } from '../../../common/hooks/use_is_keyboard_visible'
 
 // Utils
-import { getLocale } from '$web-common/locale'
+import { formatLocale, getLocale } from '$web-common/locale'
 import { getDominantColorFromImageURL } from '../../../utils/style.utils'
 
 // Components
@@ -39,6 +39,9 @@ import WalletPageWrapper from '$wallet/page/components/wallet_page_wrapper/walle
 import { DefaultPanelHeader } from '$wallet/page/components/card_headers/default_panel_header'
 import { PanelActionHeader } from '$wallet/page/components/card_headers/panel_action_header'
 import { SwapProviders } from './components/swap/swap_providers/swap_providers'
+import {
+  GaslessSwapReview, //
+} from './components/swap/gasless_swap_review/gasless_swap_review'
 import {
   BottomSheet, //
 } from '../../../components/shared/bottom_sheet/bottom_sheet'
@@ -69,7 +72,11 @@ export const Swap = () => {
     toAmount,
     isFetchingQuote,
     quoteOptions,
+    selectedQuoteOption,
     selectedQuoteOptionId,
+    gaslessSwap,
+    onSignGaslessSwap,
+    onCloseGaslessSwap,
     selectingFromOrTo,
     slippageTolerance,
     onSelectFromToken,
@@ -141,6 +148,14 @@ export const Swap = () => {
   const tokenColor = isIOS
     ? undefined
     : getDominantColorFromImageURL(toToken?.logo ?? '')
+
+  const gaslessReview = gaslessSwap && (
+    <GaslessSwapReview
+      swap={gaslessSwap}
+      onSign={onSignGaslessSwap}
+      onClose={onCloseGaslessSwap}
+    />
+  )
 
   const title = isBridge
     ? getLocale(S.BRAVE_WALLET_BRIDGE)
@@ -249,6 +264,14 @@ export const Swap = () => {
                   <VerticalSpace space='2px' />
                 )}
                 <Column fullWidth={true}>
+                  {selectedQuoteOption?.gaslessFee && fromNetwork && (
+                    <AlertMessage type='info'>
+                      {formatLocale(S.BRAVE_WALLET_GASLESS_SWAP_INFO, {
+                        $1: fromNetwork.symbol,
+                        $2: selectedQuoteOption.fromToken.symbol,
+                      })}
+                    </AlertMessage>
+                  )}
                   {swapValidationError === 'providerNotSupported' && (
                     <AlertMessage type='info'>
                       <AlertMessageWrapper
@@ -322,6 +345,25 @@ export const Swap = () => {
           ref={privacyModalRef}
           onClose={() => setShowPrivacyModal(false)}
         />
+      )}
+      {!isMobileOrPanel && gaslessReview && (
+        <PopupModal
+          title=''
+          onClose={onCloseGaslessSwap}
+          width='480px'
+          showDivider={false}
+          height='unset'
+        >
+          {gaslessReview}
+        </PopupModal>
+      )}
+      {isMobileOrPanel && (
+        <BottomSheet
+          onClose={onCloseGaslessSwap}
+          isOpen={!!gaslessReview}
+        >
+          {gaslessReview}
+        </BottomSheet>
       )}
       {!isMobileOrPanel && showSwapProviders && (
         <PopupModal

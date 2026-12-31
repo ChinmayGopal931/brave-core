@@ -616,4 +616,45 @@ TEST(SwapRequestHelperUnitTest, EncodeGate3StatusParamsCrossChainZecToEth) {
   })"));
 }
 
+TEST(SwapRequestHelperUnitTest, EncodeGaslessSwapParams) {
+  auto order = mojom::Gate3SwapGaslessTransactionParams::New();
+  order->chain =
+      mojom::ChainId::New(mojom::CoinType::ETH, mojom::kMainnetChainId);
+  order->contract = "0xcontract";
+  order->user = "0xuser";
+  order->sell_token = "0xselltoken";
+  order->sell_amount = "100000000";
+  order->buy_token = "";
+  order->min_buy_amount = "62274768358103355";
+  order->recipient = "0xrecipient";
+  order->network_fee = "120000";
+  order->swap_fee = "500000";
+  order->deadline = "1767810375";
+  order->salt = "0xsalt";
+
+  auto encoded =
+      gate3::EncodeGaslessSwapParams(*order, std::vector<uint8_t>{0x01, 0x23});
+  ASSERT_TRUE(encoded);
+  EXPECT_EQ(ParseJson(*encoded), ParseJson(R"({
+    "order": {
+      "chain": {
+        "coin": "ETH",
+        "chainId": "0x1"
+      },
+      "contract": "0xcontract",
+      "user": "0xuser",
+      "sellToken": "0xselltoken",
+      "sellAmount": "100000000",
+      "buyToken": "",
+      "minBuyAmount": "62274768358103355",
+      "recipient": "0xrecipient",
+      "networkFee": "120000",
+      "swapFee": "500000",
+      "deadline": "1767810375",
+      "salt": "0xsalt"
+    },
+    "signature": "0x0123"
+  })"));
+}
+
 }  // namespace brave_wallet

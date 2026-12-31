@@ -6,9 +6,12 @@
 #ifndef BRAVE_COMPONENTS_BRAVE_WALLET_BROWSER_SWAP_REQUEST_HELPER_H_
 #define BRAVE_COMPONENTS_BRAVE_WALLET_BROWSER_SWAP_REQUEST_HELPER_H_
 
+#include <stdint.h>
+
 #include <optional>
 #include <string>
 
+#include "base/containers/span.h"
 #include "brave/components/brave_wallet/common/brave_wallet.mojom.h"
 
 namespace brave_wallet {
@@ -33,6 +36,13 @@ std::optional<std::string> EncodeQuoteParams(mojom::SwapQuoteParamsPtr params);
 // See https://gate3.bsg.brave.com/docs for the underlying request format.
 std::optional<std::string> EncodeStatusParams(
     mojom::Gate3SwapStatusParamsPtr params);
+
+// Encode the order of a gasless swap and the signature of the user into JSON
+// format. Return the encoded JSON string on success, or std::nullopt if
+// encoding fails.
+std::optional<std::string> EncodeGaslessSwapParams(
+    const mojom::Gate3SwapGaslessTransactionParams& order,
+    base::span<const uint8_t> signature);
 }  // namespace gate3
 
 }  // namespace brave_wallet

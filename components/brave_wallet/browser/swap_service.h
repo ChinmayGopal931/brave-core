@@ -8,6 +8,7 @@
 
 #include <string>
 
+#include "base/memory/raw_ref.h"
 #include "base/memory/weak_ptr.h"
 #include "brave/components/api_request_helper/api_request_helper.h"
 #include "brave/components/brave_wallet/common/brave_wallet.mojom.h"
@@ -21,12 +22,14 @@ class SimpleURLLoader;
 
 namespace brave_wallet {
 
+class KeyringService;
+
 class SwapService : public mojom::SwapService {
  public:
   using APIRequestResult = api_request_helper::APIRequestResult;
 
-  explicit SwapService(
-      scoped_refptr<network::SharedURLLoaderFactory> url_loader_factory);
+  SwapService(scoped_refptr<network::SharedURLLoaderFactory> url_loader_factory,
+              KeyringService& keyring_service);
   ~SwapService() override;
   SwapService(const SwapService&) = delete;
   SwapService& operator=(const SwapService&) = delete;
@@ -42,6 +45,10 @@ class SwapService : public mojom::SwapService {
   void GetStatus(mojom::Gate3SwapStatusParamsPtr params,
                  GetStatusCallback callback) override;
 
+  void SubmitGaslessSwap(mojom::SwapQuoteParamsPtr params,
+                         mojom::Gate3SwapRoutePtr route,
+                         SubmitGaslessSwapCallback callback) override;
+
   static GURL GetZeroExQuoteURL(const mojom::SwapQuoteParams& params,
                                 const std::optional<std::string>& fee_param);
   static GURL GetZeroExTransactionURL(
@@ -52,6 +59,7 @@ class SwapService : public mojom::SwapService {
   static GURL GetJupiterTransactionURL(const std::string& chain_id);
   static GURL GetGate3QuoteURL(bool is_firm);
   static GURL GetGate3StatusURL();
+  static GURL GetGate3GaslessSwapURL();
 
   static bool IsChainIdSupportedBySwap(const std::string& chain_id);
 
@@ -74,7 +82,10 @@ class SwapService : public mojom::SwapService {
                              APIRequestResult api_request_result);
   void OnGetStatus(GetStatusCallback callback,
                    APIRequestResult api_request_result);
+  void OnSubmitGaslessSwap(SubmitGaslessSwapCallback callback,
+                           APIRequestResult api_request_result);
   api_request_helper::APIRequestHelper api_request_helper_;
+  const raw_ref<KeyringService> keyring_service_;
 
   mojo::ReceiverSet<mojom::SwapService> receivers_;
 

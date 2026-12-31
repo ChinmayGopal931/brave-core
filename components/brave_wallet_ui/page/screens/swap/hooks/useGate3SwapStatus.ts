@@ -32,6 +32,29 @@ const needsStatusChecks = new Set([
   BraveWallet.SwapProvider.kSquid,
 ])
 
+/** Asks for the status of a swap until it is final. */
+export function useSwapStatusPolling(
+  params: BraveWallet.Gate3SwapStatusParams | undefined,
+) {
+  const [isTerminal, setIsTerminal] = useState(false)
+
+  const query = useGetSwapStatusQuery(params, {
+    skip: !params,
+    pollingInterval: params && !isTerminal ? 3000 : 0,
+  })
+
+  const currentStatus = query.data?.response?.status
+  if (
+    !isTerminal
+    && currentStatus !== undefined
+    && terminalSwapStatuses.has(currentStatus)
+  ) {
+    setIsTerminal(true)
+  }
+
+  return { ...query, isTerminal }
+}
+
 export interface UseGate3SwapStatusResult {
   status?: BraveWallet.Gate3SwapStatus
   error?: BraveWallet.Gate3SwapError
@@ -87,26 +110,8 @@ export function useGate3SwapStatus(
         }
       : undefined
 
-  // Query the status with constant polling
-  // The polling will continue until the transaction reaches a final state
-  const [isTerminal, setIsTerminal] = useState(false)
-
-  const { data, isLoading, isFetching, refetch } = useGetSwapStatusQuery(
-    statusParams,
-    {
-      skip: !shouldQuery,
-      pollingInterval: shouldQuery && !isTerminal ? 3000 : 0,
-    },
-  )
-
-  const currentStatus = data?.response?.status
-  if (
-    !isTerminal
-    && currentStatus !== undefined
-    && terminalSwapStatuses.has(currentStatus)
-  ) {
-    setIsTerminal(true)
-  }
+  const { data, isLoading, isFetching, refetch } =
+    useSwapStatusPolling(statusParams)
 
   return {
     status: data?.response ?? undefined,

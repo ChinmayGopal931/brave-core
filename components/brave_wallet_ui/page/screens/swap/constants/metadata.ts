@@ -24,6 +24,7 @@ import DFYNIcon from '../assets/lp-icons/dfyn.svg'
 import DoDoIcon from '../assets/lp-icons/dodo.svg'
 import DradexIcon from '../assets/lp-icons/dradex.svg'
 import FireBirdOneSwapIcon from '../assets/lp-icons/firebirdoneswap.png'
+import GaslessIcon from '../assets/lp-icons/gasless.svg'
 import GooseFXIcon from '../assets/lp-icons/goosefx.svg'
 import InvariantIcon from '../assets/lp-icons/invariant.svg'
 import IronSwapIcon from '../assets/lp-icons/ironswap.svg'
@@ -70,6 +71,7 @@ const SwapProviderMetadata = {
   [BraveWallet.SwapProvider.kCowSwap]: CowSwapIcon,
   [BraveWallet.SwapProvider.kJupiterLegacy]: JupiterIcon,
   [BraveWallet.SwapProvider.kZeroExLegacy]: ZeroXIcon,
+  [BraveWallet.SwapProvider.kGasless]: GaslessIcon,
 }
 
 type LPMetadataType = {

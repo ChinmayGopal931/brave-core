@@ -15,6 +15,7 @@
 #include "brave/components/brave_wallet/browser/solana_keyring.h"
 #include "brave/components/brave_wallet/common/brave_wallet_constants.h"
 #include "brave/components/brave_wallet/common/encoding_utils.h"
+#include "brave/components/brave_wallet/common/hex_utils.h"
 #include "brave/components/json/json_helper.h"
 #include "third_party/abseil-cpp/absl/strings/str_format.h"
 
@@ -194,6 +195,8 @@ std::optional<std::string> EncodeProvider(mojom::SwapProvider provider) {
       return "LIFI";
     case mojom::SwapProvider::kZeroEx:
       return "ZERO_EX";
+    case mojom::SwapProvider::kGasless:
+      return "GASLESS";
 
     default:
       return std::nullopt;
@@ -304,6 +307,36 @@ std::optional<std::string> EncodeStatusParams(
   result.Set("provider", *provider);
 
   return GetJSON(result);
+}
+
+std::optional<std::string> EncodeGaslessSwapParams(
+    const mojom::Gate3SwapGaslessTransactionParams& order,
+    base::span<const uint8_t> signature) {
+  auto coin = EncodeCoinType(order.chain->coin);
+  if (!coin) {
+    return std::nullopt;
+  }
+
+  auto encoded_order =
+      base::DictValue()
+          .Set("chain", base::DictValue()
+                            .Set("coin", *coin)
+                            .Set("chainId", order.chain->chain_id))
+          .Set("contract", order.contract)
+          .Set("user", order.user)
+          .Set("sellToken", order.sell_token)
+          .Set("sellAmount", order.sell_amount)
+          .Set("buyToken", order.buy_token)
+          .Set("minBuyAmount", order.min_buy_amount)
+          .Set("recipient", order.recipient)
+          .Set("networkFee", order.network_fee)
+          .Set("swapFee", order.swap_fee)
+          .Set("deadline", order.deadline)
+          .Set("salt", order.salt);
+
+  return GetJSON(base::DictValue()
+                     .Set("order", std::move(encoded_order))
+                     .Set("signature", ToHex(signature)));
 }
 }  // namespace gate3
 

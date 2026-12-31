@@ -269,7 +269,8 @@ BraveWalletService::BraveWalletService(
                                                 profile_prefs)),
       asset_ratio_service_(
           std::make_unique<AssetRatioService>(url_loader_factory)),
-      swap_service_(std::make_unique<SwapService>(url_loader_factory)),
+      swap_service_(
+          std::make_unique<SwapService>(url_loader_factory, *keyring_service_)),
       meld_integration_service_(
           std::make_unique<MeldIntegrationService>(url_loader_factory)),
       simulation_service_(

@@ -3,7 +3,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this file,
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 import { BraveWallet } from '../../../constants/types'
-import { LiquiditySource, QuoteOption, RouteTagsType } from './constants/types'
+import {
+  LiquiditySource,
+  QuoteOption,
+  RouteTagsType,
+  SwapParams,
+} from './constants/types'
 
 // Constants
 import { LPMetadata } from './constants/metadata'
@@ -34,6 +39,90 @@ export function getGate3ToAmount({
   toToken: BraveWallet.BlockchainToken
 }): Amount {
   return new Amount(route.destinationAmount).divideByDecimals(toToken.decimals)
+}
+
+/** Returns the parameters of a quote for what the user has entered. */
+export function makeGate3QuoteParams(
+  {
+    fromAccount,
+    fromToken,
+    fromAmount,
+    fromAccountAddress,
+    toAccountId,
+    toToken,
+    toAmount,
+    toAccountAddress,
+    slippageTolerance,
+  }: SwapParams,
+  provider: BraveWallet.SwapProvider,
+): BraveWallet.SwapQuoteParams | undefined {
+  if (!fromAccount || !fromToken || !toAccountId || !toToken) {
+    return undefined
+  }
+
+  return {
+    fromAccountId: {
+      ...fromAccount.accountId,
+      // Use fetched address for UTXO accounts where address field is empty
+      address: fromAccount.accountId.address || fromAccountAddress || '',
+    },
+    fromChainId: fromToken.chainId,
+    fromAmount:
+      fromAmount
+      && new Amount(fromAmount).multiplyByDecimals(fromToken.decimals).format(),
+    fromToken: fromToken.contractAddress,
+    toAccountId: {
+      ...toAccountId,
+      // Use fetched address for UTXO accounts where address field is empty
+      address: toAccountId.address || toAccountAddress || '',
+    },
+    toChainId: toToken.chainId,
+    toAmount:
+      toAmount
+      && new Amount(toAmount).multiplyByDecimals(toToken.decimals).format(),
+    toToken: toToken.contractAddress,
+    slippagePercentage: slippageTolerance,
+    routePriority: BraveWallet.RoutePriority.kCheapest,
+    provider,
+  }
+}
+
+export function makeGate3Error(message: string): BraveWallet.SwapErrorUnion {
+  return {
+    jupiterError: undefined,
+    zeroExError: undefined,
+    gate3Error: {
+      message,
+      kind: BraveWallet.Gate3SwapErrorKind.kUnknown,
+    },
+  }
+}
+
+/**
+ * Returns the best route whose network fee the account can pay, or the best
+ * route if there is no such route.
+ */
+export function getDefaultGate3Route(
+  routes: BraveWallet.Gate3SwapRoute[],
+  nativeAssetBalance: Amount | undefined,
+): BraveWallet.Gate3SwapRoute | undefined {
+  if (!nativeAssetBalance || nativeAssetBalance.isUndefined()) {
+    return routes[0]
+  }
+  return (
+    routes.find(
+      ({ gasless, networkFee }) =>
+        gasless || !networkFee || nativeAssetBalance.gte(networkFee.amount),
+    ) ?? routes[0]
+  )
+}
+
+/** Identifies a route in several quotes. Its ID changes with every quote. */
+export function getGate3RouteKey({
+  provider,
+  steps,
+}: BraveWallet.Gate3SwapRoute): string {
+  return [provider, ...steps.map(({ tool }) => tool.name)].join()
 }
 
 export function getGate3QuoteOptions({
@@ -123,6 +212,12 @@ export function getGate3QuoteOptions({
       networkFeeFiat: networkFee.isUndefined()
         ? ''
         : networkFeeFiat.formatAsFiat(defaultFiatCurrency),
+      gaslessFee:
+        route.provider === BraveWallet.SwapProvider.kGasless && route.networkFee
+          ? new Amount(route.networkFee.amount)
+              .divideByDecimals(route.networkFee.decimals)
+              .formatAsAsset(2, route.networkFee.symbol)
+          : undefined,
       provider: route.provider,
       executionDuration: route.estimatedTime ?? undefined,
       tags: [],

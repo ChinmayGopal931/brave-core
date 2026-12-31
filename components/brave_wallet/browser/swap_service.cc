@@ -13,12 +13,15 @@
 #include "base/strings/to_string.h"
 #include "brave/components/brave_wallet/browser/brave_wallet_constants.h"
 #include "brave/components/brave_wallet/browser/brave_wallet_utils.h"
+#include "brave/components/brave_wallet/browser/gasless_swap.h"
 #include "brave/components/brave_wallet/browser/json_rpc_response_parser.h"
 #include "brave/components/brave_wallet/browser/json_rpc_service.h"
+#include "brave/components/brave_wallet/browser/keyring_service.h"
 #include "brave/components/brave_wallet/browser/swap_request_helper.h"
 #include "brave/components/brave_wallet/browser/swap_response_parser.h"
 #include "brave/components/brave_wallet/common/brave_wallet.mojom.h"
 #include "brave/components/brave_wallet/common/buildflags/buildflags.h"
+#include "brave/components/brave_wallet/common/common_utils.h"
 #include "brave/components/brave_wallet/common/hex_utils.h"
 #include "net/base/url_util.h"
 #include "net/http/http_request_headers.h"
@@ -261,9 +264,10 @@ void HandleGate3Quote(
 }  // namespace
 
 SwapService::SwapService(
-    scoped_refptr<network::SharedURLLoaderFactory> url_loader_factory)
-    : api_request_helper_(GetNetworkTrafficAnnotationTag(),
-                          url_loader_factory) {}
+    scoped_refptr<network::SharedURLLoaderFactory> url_loader_factory,
+    KeyringService& keyring_service)
+    : api_request_helper_(GetNetworkTrafficAnnotationTag(), url_loader_factory),
+      keyring_service_(keyring_service) {}
 
 SwapService::~SwapService() = default;
 
@@ -311,6 +315,11 @@ GURL SwapService::GetGate3QuoteURL(bool is_firm) {
 // static
 GURL SwapService::GetGate3StatusURL() {
   return GetGate3URL().Resolve("/api/swap/v1/status");
+}
+
+// static
+GURL SwapService::GetGate3GaslessSwapURL() {
+  return GetGate3URL().Resolve("/api/swap/v1/gasless/submit");
 }
 
 // static
@@ -685,6 +694,65 @@ void SwapService::OnGetStatus(GetStatusCallback callback,
                             l10n_util::GetStringUTF8(IDS_WALLET_PARSING_ERROR));
     return;
   }
+}
+
+void SwapService::SubmitGaslessSwap(mojom::SwapQuoteParamsPtr params,
+                                    mojom::Gate3SwapRoutePtr route,
+                                    SubmitGaslessSwapCallback callback) {
+  if (!IsGaslessSwapEnabled()) {
+    std::move(callback).Run(
+        "", nullptr, l10n_util::GetStringUTF8(IDS_WALLET_INTERNAL_ERROR));
+    return;
+  }
+
+  auto hash = GetGaslessSwapHashToSign(*params, *route);
+  if (!hash) {
+    std::move(callback).Run(
+        "", nullptr, l10n_util::GetStringUTF8(IDS_WALLET_INTERNAL_ERROR));
+    return;
+  }
+
+  auto signature = keyring_service_->SignMessageByDefaultKeyring(
+      params->from_account_id, *hash, /*is_eip712=*/true);
+  if (!signature.has_value()) {
+    std::move(callback).Run("", nullptr, signature.error());
+    return;
+  }
+
+  auto encoded_params = gate3::EncodeGaslessSwapParams(
+      *route->transaction_params->get_gasless_transaction_params(), *signature);
+  if (!encoded_params) {
+    std::move(callback).Run(
+        "", nullptr, l10n_util::GetStringUTF8(IDS_WALLET_INTERNAL_ERROR));
+    return;
+  }
+
+  api_request_helper_.Request(
+      net::HttpRequestHeaders::kPostMethod, GetGate3GaslessSwapURL(),
+      *encoded_params, "application/json",
+      base::BindOnce(&SwapService::OnSubmitGaslessSwap,
+                     weak_ptr_factory_.GetWeakPtr(), std::move(callback)),
+      GetHeaders());
+}
+
+void SwapService::OnSubmitGaslessSwap(SubmitGaslessSwapCallback callback,
+                                      APIRequestResult api_request_result) {
+  if (!api_request_result.Is2XXResponseCode()) {
+    auto error = gate3::ParseErrorResponse(api_request_result.value_body());
+    auto error_string =
+        error ? "" : l10n_util::GetStringUTF8(IDS_WALLET_PARSING_ERROR);
+    std::move(callback).Run("", std::move(error), error_string);
+    return;
+  }
+
+  auto tx_hash =
+      gate3::ParseGaslessSwapResponse(api_request_result.value_body());
+  if (!tx_hash) {
+    std::move(callback).Run("", nullptr,
+                            l10n_util::GetStringUTF8(IDS_WALLET_PARSING_ERROR));
+    return;
+  }
+  std::move(callback).Run(*tx_hash, nullptr, "");
 }
 
 }  // namespace brave_wallet
