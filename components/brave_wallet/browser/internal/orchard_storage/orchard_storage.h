@@ -106,6 +106,16 @@ class OrchardStorage {
   base::expected<std::vector<OrchardNoteSpend>, Error> GetNullifiers(
       OrchardPool pool,
       const mojom::AccountIdPtr& account_id);
+  // Returns what each transaction paid in each pool to addresses of the account
+  // other than `change_address`, latest first. Leaves out transactions that
+  // spent notes of the account and notes stored without a transaction id.
+  base::expected<std::vector<OrchardReceivedPayment>, Error>
+  GetReceivedPayments(const mojom::AccountIdPtr& account_id,
+                      const OrchardAddrRawPart& change_address);
+  // Returns the nullifiers of the notes that the account got in a transaction.
+  base::expected<std::vector<OrchardNullifier>, Error>
+  GetNullifiersOfTransaction(const mojom::AccountIdPtr& account_id,
+                             const ZCashTxId& tx_id);
   // Updates database with discovered spendable notes and nullifiers
   // Also updates account info with latest scanned block info
   base::expected<Result, Error> UpdateNotes(

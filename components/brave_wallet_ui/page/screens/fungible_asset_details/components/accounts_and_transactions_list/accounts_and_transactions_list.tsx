@@ -18,6 +18,7 @@ import {
 // Types
 import {
   BraveWallet,
+  ReceivedPayment,
   SerializableTransactionInfo,
   WalletRoutes,
 } from '../../../../../constants/types'
@@ -28,6 +29,7 @@ import Amount from '../../../../../utils/amount'
 import { getBalance } from '../../../../../utils/balance-utils'
 import { computeFiatAmount } from '../../../../../utils/pricing-utils'
 import { getIsRewardsToken } from '../../../../../utils/rewards_utils'
+import { addReceivedPayments } from '../../../../../utils/tx-utils'
 
 // Options
 import { PortfolioAssetOptions } from '../../../../../options/nav-options'
@@ -44,8 +46,8 @@ import {
   VirtualizedTransactionList, //
 } from '$wallet/page/components/virtualized_transaction_list/virtualized_transaction_list'
 import {
-  TransactionDetailsModal, //
-} from '../../../../../components/desktop/popup-modals/transaction_details_modal/transaction_details_modal'
+  ActivityDetailsModal, //
+} from '../../../../../components/desktop/popup-modals/activity_details_modal/activity_details_modal'
 
 // Hooks
 import {
@@ -59,6 +61,9 @@ import {
 import {
   useSyncedLocalStorage, //
 } from '../../../../../common/hooks/use_local_storage'
+import {
+  useReceivedPayments, //
+} from '../../../../../common/hooks/use_received_payments'
 
 // Styled Components
 import {
@@ -110,10 +115,12 @@ export const AccountsAndTransactionsList = ({
   const {
     data: { balance: rewardsBalance, rewardsAccount } = emptyRewardsInfo,
   } = useGetRewardsInfoQuery()
+  const { receivedPayments } = useReceivedPayments(accounts)
 
   // state
-  const [selectedTransaction, setSelectedTransaction] =
-    React.useState<SerializableTransactionInfo>()
+  const [selectedTransaction, setSelectedTransaction] = React.useState<
+    SerializableTransactionInfo | ReceivedPayment
+  >()
 
   // Memos & Computed
   const isRewardsToken = getIsRewardsToken(selectedAsset)
@@ -169,11 +176,16 @@ export const AccountsAndTransactionsList = ({
     spotPrices,
   ])
 
-  const nonRejectedTransactions = React.useMemo(() => {
-    return selectedAssetTransactions.filter(
-      (t) => t.txStatus !== BraveWallet.TransactionStatus.Rejected,
+  const transactionList = React.useMemo(() => {
+    return addReceivedPayments(
+      selectedAssetTransactions.filter(
+        (t) => t.txStatus !== BraveWallet.TransactionStatus.Rejected,
+      ),
+      receivedPayments.filter(
+        (p) => p.zcashTokenType === selectedAsset?.zcashTokenType,
+      ),
     )
-  }, [selectedAssetTransactions])
+  }, [selectedAssetTransactions, receivedPayments, selectedAsset])
 
   // Methods
   const onToggleHideBalances = React.useCallback(() => {
@@ -181,7 +193,7 @@ export const AccountsAndTransactionsList = ({
   }, [setHidePortfolioBalances])
 
   const onSelectTransaction = React.useCallback(
-    (transaction: SerializableTransactionInfo) => {
+    (transaction: SerializableTransactionInfo | ReceivedPayment) => {
       setSelectedTransaction(transaction)
     },
     [],
@@ -402,14 +414,14 @@ export const AccountsAndTransactionsList = ({
 
           {hash === WalletRoutes.TransactionsHash && (
             <>
-              {nonRejectedTransactions.length !== 0 ? (
+              {transactionList.length !== 0 ? (
                 <Column
                   fullWidth={true}
                   alignItems='flex-start'
                   justifyContent='flex-start'
                 >
                   <VirtualizedTransactionList
-                    transactionList={nonRejectedTransactions}
+                    transactionList={transactionList}
                     onSelectTransaction={onSelectTransaction}
                   />
                 </Column>
@@ -442,7 +454,7 @@ export const AccountsAndTransactionsList = ({
         </>
       )}
       {selectedTransaction && (
-        <TransactionDetailsModal
+        <ActivityDetailsModal
           onClose={() => setSelectedTransaction(undefined)}
           transaction={selectedTransaction}
         />

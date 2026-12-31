@@ -16,18 +16,24 @@ import {
 import { AllNetworksOption } from '../../../options/network-filter-options'
 
 // utils
-import { getLocale } from 'brave-ui'
+import { getLocale } from '$web-common/locale'
 import { accountInfoEntityAdaptorInitialState } from '../../../common/slices/entities/account-info.entity'
-import { useAccountFromAddressQuery } from '../../../common/slices/api.slice.extra'
+import {
+  useAccountFromAddressQuery,
+  useAccountsQuery,
+} from '../../../common/slices/api.slice.extra'
 import {
   selectAllUserAssetsFromQueryResult,
   selectAllBlockchainTokensFromQueryResult,
 } from '../../../common/slices/entities/blockchain-token.entity'
 import { networkSelectors } from '../../../common/slices/entities/network.entity'
+import { networkSupportsAccount } from '../../../utils/network-utils'
 import {
   filterTransactionsBySearchValue,
+  makeSearchableReceivedPayment,
   makeSearchableTransaction,
 } from '../../../utils/search-utils'
+import { addReceivedPayments } from '../../../utils/tx-utils'
 
 // hooks
 import {
@@ -38,6 +44,7 @@ import {
   useGetTransactionsQuery,
 } from '../../../common/slices/api.slice'
 import { useSafeUISelector } from '../../../common/hooks/use-safe-selector'
+import { useReceivedPayments } from '../../../common/hooks/use_received_payments'
 import { UISelectors } from '../../../common/selectors'
 
 // components
@@ -49,8 +56,8 @@ import {
 } from '$wallet/page/components/card_headers/activity_page_header'
 import { SearchBar } from '../../../components/shared/search-bar'
 import {
-  TransactionDetailsModal, //
-} from '../../../components/desktop/popup-modals/transaction_details_modal/transaction_details_modal'
+  ActivityDetailsModal, //
+} from '../../../components/desktop/popup-modals/activity_details_modal/activity_details_modal'
 import {
   VirtualizedTransactionList, //
 } from '$wallet/page/components/virtualized_transaction_list/virtualized_transaction_list'
@@ -104,6 +111,8 @@ export const TransactionsScreen = (props: Props) => {
     isLoading: isLoadingAccounts,
   } = useGetAccountInfosRegistryQuery(undefined)
 
+  const { accounts } = useAccountsQuery()
+
   const { account: foundAccountFromParam } = useAccountFromAddressQuery(
     address ?? undefined,
   )
@@ -156,9 +165,19 @@ export const TransactionsScreen = (props: Props) => {
           },
     )
 
-  const selectedTransaction = txsForSelectedChain.find(
-    (tx) => tx.id === selectedTransactionId,
-  )
+  const { receivedPayments, isLoading: isLoadingReceivedPayments } =
+    useReceivedPayments(
+      (foundAccountFromParam ? [foundAccountFromParam] : accounts).filter(
+        ({ accountId }) =>
+          !specificNetworkFromParam
+          || networkSupportsAccount(specificNetworkFromParam, accountId),
+      ),
+    )
+
+  const selectedTransaction = [
+    ...txsForSelectedChain,
+    ...receivedPayments,
+  ].find((tx) => tx.id === selectedTransactionId)
 
   // Methods
   const onClickTransaction = React.useCallback(
@@ -178,16 +197,26 @@ export const TransactionsScreen = (props: Props) => {
   }, [userTokensList, knownTokensList])
 
   const searchableTransactions = React.useMemo(() => {
-    return txsForSelectedChain.map((tx) => {
-      return makeSearchableTransaction(
-        tx,
-        combinedTokensList,
-        networksRegistry,
-        accountInfosRegistry,
-      )
-    })
+    return addReceivedPayments(
+      txsForSelectedChain.map((tx) => {
+        return makeSearchableTransaction(
+          tx,
+          combinedTokensList,
+          networksRegistry,
+          accountInfosRegistry,
+        )
+      }),
+      receivedPayments.map((payment) => {
+        return makeSearchableReceivedPayment(
+          payment,
+          networksRegistry,
+          accountInfosRegistry,
+        )
+      }),
+    )
   }, [
     txsForSelectedChain,
+    receivedPayments,
     combinedTokensList,
     networksRegistry,
     accountInfosRegistry,
@@ -221,7 +250,10 @@ export const TransactionsScreen = (props: Props) => {
             <VerticalSpacer space={24} />
           </Column>
         )}
-        {isLoadingAccounts || isLoadingTxsList ? (
+        {isLoadingAccounts
+        || isLoadingTxsList
+        || (isLoadingReceivedPayments
+          && searchableTransactions.length === 0) ? (
           <Column
             fullHeight
             fullWidth
@@ -236,7 +268,7 @@ export const TransactionsScreen = (props: Props) => {
           </Column>
         ) : (
           <>
-            {txsForSelectedChain?.length === 0 && (
+            {searchableTransactions.length === 0 && (
               <Column
                 fullHeight
                 gap={'24px'}
@@ -262,8 +294,7 @@ export const TransactionsScreen = (props: Props) => {
               />
             )}
 
-            {txsForSelectedChain
-              && txsForSelectedChain.length !== 0
+            {searchableTransactions.length !== 0
               && filteredTransactions.length === 0 && (
                 <Column
                   fullHeight
@@ -282,12 +313,13 @@ export const TransactionsScreen = (props: Props) => {
     )
   }, [
     filteredTransactions,
+    isLoadingReceivedPayments,
     isLoadingTxsList,
     isPanel,
     isPortfolio,
     onClickTransaction,
     searchValue,
-    txsForSelectedChain,
+    searchableTransactions,
     isLoadingAccounts,
   ])
 
@@ -297,7 +329,7 @@ export const TransactionsScreen = (props: Props) => {
       <>
         {transactionsView}
         {selectedTransaction && (
-          <TransactionDetailsModal
+          <ActivityDetailsModal
             onClose={() => {
               // remove the transaction id from the URL hash
               history.push(window.location.pathname + window.location.search)
@@ -321,7 +353,7 @@ export const TransactionsScreen = (props: Props) => {
     >
       {transactionsView}
       {selectedTransaction && (
-        <TransactionDetailsModal
+        <ActivityDetailsModal
           onClose={() => {
             // remove the transaction id from the URL hash
             history.push(window.location.pathname + window.location.search)

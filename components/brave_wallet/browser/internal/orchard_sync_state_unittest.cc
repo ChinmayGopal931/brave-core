@@ -5,19 +5,35 @@
 
 #include "brave/components/brave_wallet/browser/internal/orchard_sync_state.h"
 
+#include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
+#include "base/check.h"
+#include "base/containers/extend.h"
+#include "base/containers/span.h"
+#include "base/containers/span_reader.h"
+#include "base/containers/to_vector.h"
 #include "base/files/scoped_temp_dir.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/test/gmock_expected_support.h"
 #include "base/test/scoped_feature_list.h"
+#include "base/types/expected.h"
+#include "brave/components/brave_wallet/browser/internal/hd_key_zip32.h"
+#include "brave/components/brave_wallet/browser/internal/orchard_block_scanner.h"
+#include "brave/components/brave_wallet/browser/internal/orchard_bundle_manager.h"
 #include "brave/components/brave_wallet/browser/internal/orchard_storage/orchard_shard_tree_types.h"
 #include "brave/components/brave_wallet/browser/internal/orchard_test_utils.h"
 #include "brave/components/brave_wallet/browser/zcash/rust/orchard_testing_shard_tree.h"
+#include "brave/components/brave_wallet/common/btc_like_serializer_stream.h"
 #include "brave/components/brave_wallet/common/common_utils.h"
 #include "brave/components/brave_wallet/common/features.h"
 #include "brave/components/brave_wallet/common/zcash_utils.h"
+#include "brave/components/services/brave_wallet/public/mojom/zcash_decoder.mojom.h"
+#include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
 namespace brave_wallet {
@@ -123,6 +139,133 @@ OrchardNoteWitness CreateWitness(const std::vector<std::string>& path,
   }
   result.position = position;
   return result;
+}
+
+OrchardMemo MakeMemo(std::string_view text) {
+  OrchardMemo memo{};
+  base::span(memo).copy_prefix_from(base::as_byte_span(text));
+  return memo;
+}
+
+std::vector<uint8_t> MakeRawBundle(OrchardPool pool,
+                                   const std::vector<OrchardOutput>& outputs) {
+  auto bundle = OrchardBundleManager::Create(
+      {}, OrchardSpendsBundle(), outputs, pool,
+      /*is_v6_transaction=*/pool == OrchardPool::kIronwood);
+  CHECK(bundle);
+  bundle = bundle->ApplySignature({});
+  CHECK(bundle);
+  return bundle->GetRawTxBytes().value();
+}
+
+// The part of the actions in a raw bundle that a server sends for a scan.
+std::vector<zcash::mojom::CompactOrchardActionPtr> MakeCompactActions(
+    base::span<const uint8_t> raw_bundle) {
+  auto reader = base::SpanReader(raw_bundle);
+  std::vector<zcash::mojom::CompactOrchardActionPtr> actions(
+      reader.ReadU8LittleEndian().value());
+  for (auto& action : actions) {
+    action = zcash::mojom::CompactOrchardAction::New();
+    reader.Skip(32u);  // cv
+    action->nullifier = base::ToVector(reader.Read(32u).value());
+    reader.Skip(32u);  // rk
+    action->cmx = base::ToVector(reader.Read(32u).value());
+    action->ephemeral_key = base::ToVector(reader.Read(32u).value());
+    action->ciphertext =
+        base::ToVector(reader.Read(580u).value().first(kOrchardCipherTextSize));
+    reader.Skip(80u);  // Outgoing ciphertext.
+  }
+  return actions;
+}
+
+// A later network upgrade can keep the transaction formats.
+constexpr uint32_t kUnknownConsensusBranchId = 0xffffffff;
+
+// Raw transaction with transparent and Sapling parts of zero bytes.
+// https://zips.z.cash/zip-0225
+std::vector<uint8_t> MakeRawTransaction(uint32_t header,
+                                        uint32_t version_group_id,
+                                        base::span<const uint8_t> raw_bundles) {
+  BtcLikeSerializerStream stream;
+  stream.Push32(header);
+  stream.Push32(version_group_id);
+  stream.Push32(kUnknownConsensusBranchId);
+  stream.Push32(0u);  // Lock time.
+  stream.Push32(0u);  // Expiry height.
+
+  stream.PushCompactSize(2u);
+  for (size_t i = 0; i < 2; ++i) {
+    stream.PushBytes(std::vector<uint8_t>(36));  // Outpoint.
+    stream.PushSizeAndBytes(std::vector<uint8_t>(300));
+    stream.Push32(0u);  // Sequence.
+  }
+  stream.PushCompactSize(1u);
+  stream.Push64(0u);  // Value.
+  stream.PushSizeAndBytes(std::vector<uint8_t>(25));
+
+  stream.PushCompactSize(1u);
+  stream.PushBytes(std::vector<uint8_t>(96));
+  stream.PushCompactSize(2u);
+  stream.PushBytes(std::vector<uint8_t>(2 * 756));
+  // Value balance, anchor, proof and signature of the spend, proofs of the
+  // outputs and binding signature.
+  stream.PushBytes(std::vector<uint8_t>(8 + 32 + 192 + 64 + 2 * 192 + 64));
+
+  stream.PushBytes(raw_bundles);
+  return std::move(stream).Take();
+}
+
+std::vector<uint8_t> MakeRawV5Transaction(
+    base::span<const uint8_t> raw_orchard_bundle) {
+  return MakeRawTransaction(0x80000005, 0x26a7270a, raw_orchard_bundle);
+}
+
+// https://zips.z.cash/zip-0229
+std::vector<uint8_t> MakeRawV6Transaction(
+    base::span<const uint8_t> raw_orchard_bundle,
+    base::span<const uint8_t> raw_ironwood_bundle) {
+  auto raw_bundles = base::ToVector(raw_orchard_bundle);
+  base::Extend(raw_bundles, raw_ironwood_bundle);
+  return MakeRawTransaction(0x80000006, 0xd884b698, raw_bundles);
+}
+
+// Raw transaction with a transparent part of zero bytes.
+// https://zips.z.cash/zip-0248
+std::vector<uint8_t> MakeRawV7Transaction(
+    OrchardPool pool,
+    base::span<const uint8_t> raw_bundle) {
+  constexpr uint32_t kTransparentBundle = 0;
+  constexpr uint32_t kFeeBundle = 5;
+  const uint32_t shielded_bundle = pool == OrchardPool::kOrchard ? 3 : 4;
+
+  BtcLikeSerializerStream stream;
+  auto push_bundle_id = [&](uint32_t bundle_type) {
+    stream.PushCompactSize(bundle_type);
+    stream.PushCompactSize(0u);  // Variant.
+  };
+  stream.Push32(0x80000007);
+  stream.Push32(0x8787a320);
+  stream.Push32(kUnknownConsensusBranchId);
+  stream.Push32(0u);  // Expiry height.
+
+  stream.PushCompactSize(2u);
+  for (uint32_t bundle_type : {kTransparentBundle, kFeeBundle}) {
+    push_bundle_id(bundle_type);
+    stream.Push64(1u);  // Value pool delta.
+  }
+
+  stream.PushCompactSize(2u);
+  push_bundle_id(kTransparentBundle);
+  stream.PushSizeAndBytes(std::vector<uint8_t>(300));
+  push_bundle_id(shielded_bundle);
+  // The number of actions, the actions and the flags.
+  stream.PushSizeAndBytes(raw_bundle.first(1u + raw_bundle[0] * 820u + 1u));
+
+  // Authorizing data.
+  stream.PushCompactSize(1u);
+  push_bundle_id(shielded_bundle);
+  stream.PushSizeAndBytes(std::vector<uint8_t>(300));
+  return std::move(stream).Take();
 }
 
 }  // namespace
@@ -1678,6 +1821,168 @@ TEST_F(OrchardSyncStateTest, GetMinCheckpointId_IronwoodPool_FeatureDisabled) {
       sync_state()->GetMinCheckpointId(OrchardPool::kIronwood, account_id());
   ASSERT_TRUE(min_checkpoint_result.has_value());
   EXPECT_FALSE(min_checkpoint_result.value().has_value());
+}
+
+class OrchardSyncStateMemosTest : public OrchardSyncStateTest {
+ public:
+  static constexpr ZCashTxId kTxId = {1};
+
+  void SetUp() override {
+    feature_list_.InitAndEnableFeatureWithParameters(
+        features::kBraveWalletZCashFeature,
+        {{"zcash_shielded_transactions_enabled", "true"},
+         {"zcash_ironwood_enabled", "true"}});
+    OrchardSyncStateTest::SetUp();
+    OrchardBundleManager::OverrideRandomSeedForTesting(0);
+    fvk_ = MakeKey(kOwnSeed)->GetFullViewKey();
+    ASSERT_TRUE(sync_state()->RegisterAccount(account_id(), 0u).has_value());
+  }
+
+  OrchardOutput MakeOwnOutput(std::optional<OrchardMemo> memo) {
+    return MakeOutput(kOwnSeed, std::move(memo));
+  }
+
+  OrchardOutput MakeOutputOfOther(std::optional<OrchardMemo> memo) {
+    return MakeOutput(kOtherSeed, std::move(memo));
+  }
+
+  // Finds the notes of transaction `kTxId` that belong to the account.
+  void ScanTransaction(OrchardPool pool, base::span<const uint8_t> raw_bundle) {
+    auto tx = zcash::mojom::CompactTx::New();
+    tx->hash = base::ToVector(kTxId);
+    auto& actions = pool == OrchardPool::kOrchard ? tx->orchard_actions
+                                                  : tx->ironwood_actions;
+    actions = MakeCompactActions(raw_bundle);
+    std::vector<zcash::mojom::CompactBlockPtr> blocks;
+    blocks.push_back(zcash::mojom::CompactBlock::New());
+    blocks[0]->height = 100;
+    blocks[0]->vtx.push_back(std::move(tx));
+
+    OrchardTreeState ironwood_tree_state;
+    auto result = OrchardBlockScanner(fvk_).ScanBlocks(
+        OrchardTreeState(), blocks, ironwood_tree_state);
+    ASSERT_TRUE(result.has_value());
+    ASSERT_TRUE(sync_state()
+                    ->ApplyScanResults(account_id(), std::move(result.value()))
+                    .has_value());
+  }
+
+  base::expected<std::vector<std::string>, std::string> GetReceivedMemos(
+      const std::vector<uint8_t>& raw_transaction,
+      const ZCashTxId& tx_id = kTxId) {
+    return sync_state()
+        ->GetReceivedMemos(account_id(), fvk_, tx_id, raw_transaction)
+        .transform_error([](const auto& error) { return error.message; });
+  }
+
+ private:
+  static constexpr uint8_t kOwnSeed = 1;
+  static constexpr uint8_t kOtherSeed = 2;
+
+  static std::unique_ptr<HDKeyZip32> MakeKey(uint8_t seed) {
+    return HDKeyZip32::GenerateFromSeed(std::vector<uint8_t>(32, seed));
+  }
+
+  static OrchardOutput MakeOutput(uint8_t seed,
+                                  std::optional<OrchardMemo> memo) {
+    return OrchardOutput{
+        1000u,
+        MakeKey(seed)
+            ->GetDiversifiedAddress(0, OrchardAddressKind::External)
+            .value(),
+        std::move(memo)};
+  }
+
+  base::test::ScopedFeatureList feature_list_;
+  OrchardFullViewKey fvk_{};
+};
+
+TEST_F(OrchardSyncStateMemosTest, GetReceivedMemos_OrchardPool) {
+  const auto raw_bundle = MakeRawBundle(
+      OrchardPool::kOrchard, {MakeOwnOutput(MakeMemo("Thanks for lunch 🍜")),
+                              MakeOutputOfOther(MakeMemo("Change"))});
+  ScanTransaction(OrchardPool::kOrchard, raw_bundle);
+
+  const std::vector<uint8_t> no_bundle = {0};
+  for (const auto& raw_transaction :
+       {MakeRawV5Transaction(raw_bundle),
+        MakeRawV6Transaction(raw_bundle, no_bundle),
+        MakeRawV7Transaction(OrchardPool::kOrchard, raw_bundle)}) {
+    EXPECT_THAT(
+        GetReceivedMemos(raw_transaction),
+        base::test::ValueIs(testing::ElementsAre("Thanks for lunch 🍜")));
+  }
+}
+
+TEST_F(OrchardSyncStateMemosTest, GetReceivedMemos_IronwoodPool) {
+  OrchardMemo not_a_text;
+  not_a_text.fill(0xff);
+  const auto raw_bundle =
+      MakeRawBundle(OrchardPool::kIronwood,
+                    {MakeOwnOutput(MakeMemo("Deposit")),
+                     MakeOwnOutput(not_a_text), MakeOwnOutput(std::nullopt)});
+  ScanTransaction(OrchardPool::kIronwood, raw_bundle);
+  EXPECT_THAT(storage().GetNullifiersOfTransaction(account_id(), kTxId),
+              base::test::ValueIs(testing::SizeIs(3)));
+
+  const std::vector<uint8_t> no_bundle = {0};
+  for (const auto& raw_transaction :
+       {MakeRawV6Transaction(no_bundle, raw_bundle),
+        MakeRawV7Transaction(OrchardPool::kIronwood, raw_bundle)}) {
+    EXPECT_THAT(GetReceivedMemos(raw_transaction),
+                base::test::ValueIs(testing::ElementsAre("Deposit")));
+  }
+}
+
+TEST_F(OrchardSyncStateMemosTest, GetReceivedMemos_InvalidTransaction) {
+  auto note = MakeTestNote(100, 1);
+  note.tx_id = kTxId;
+  ASSERT_TRUE(storage()
+                  .UpdateNotes(OrchardPool::kOrchard, account_id(), {note}, {},
+                               100, "hash100")
+                  .has_value());
+
+  constexpr char kReadError[] = "Failed to read transaction";
+  const std::vector<uint8_t> no_bundle = {0};
+  const auto raw_v5_transaction = MakeRawV5Transaction(no_bundle);
+  const auto raw_v7_transaction =
+      MakeRawV7Transaction(OrchardPool::kOrchard,
+                           std::vector<uint8_t>({/*actions=*/0, /*flags=*/0}));
+  for (const auto& raw_transaction : {raw_v5_transaction, raw_v7_transaction}) {
+    // The transaction can be read, but it isn't the one with the note.
+    EXPECT_THAT(
+        GetReceivedMemos(raw_transaction),
+        base::test::ErrorIs("Transaction doesn't contain received note"));
+
+    for (size_t size = 0; size < raw_transaction.size(); ++size) {
+      SCOPED_TRACE(size);
+      EXPECT_THAT(GetReceivedMemos(
+                      base::ToVector(base::span(raw_transaction).first(size))),
+                  base::test::ErrorIs(kReadError));
+    }
+    auto too_long = raw_transaction;
+    too_long.push_back(0);
+    EXPECT_THAT(GetReceivedMemos(too_long), base::test::ErrorIs(kReadError));
+  }
+  EXPECT_THAT(GetReceivedMemos(raw_v5_transaction, ZCashTxId({2})),
+              base::test::ErrorIs(kReadError));
+
+  // Wrong version and version group.
+  EXPECT_THAT(
+      GetReceivedMemos(MakeRawTransaction(0x80000004, 0x26a7270a, no_bundle)),
+      base::test::ErrorIs(kReadError));
+  EXPECT_THAT(
+      GetReceivedMemos(MakeRawTransaction(0x80000005, 0xd884b698, no_bundle)),
+      base::test::ErrorIs(kReadError));
+
+  // The header followed by no transparent parts and the highest number of
+  // Sapling spends that a compact size can hold.
+  auto too_many_spends =
+      base::ToVector(base::span(raw_v5_transaction).first(20u));
+  base::Extend(too_many_spends,
+               std::vector<uint8_t>({0, 0, 0xfe, 0x00, 0x00, 0x00, 0x02}));
+  EXPECT_THAT(GetReceivedMemos(too_many_spends),
+              base::test::ErrorIs(kReadError));
 }
 
 }  // namespace brave_wallet

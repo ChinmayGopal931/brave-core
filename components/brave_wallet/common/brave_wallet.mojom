@@ -2359,6 +2359,14 @@ struct ZCashChainTipStatus {
   uint32 chain_tip;
 };
 
+// What one transaction paid to the shielded addresses of an account in one pool.
+struct ZCashReceivedPayment {
+  string tx_id;
+  ZCashTokenType zcash_token_type;
+  uint64 amount;
+  mojo_base.mojom.JSTime block_time;
+};
+
 interface ZCashWalletServiceObserver {
   OnSyncStart(AccountId account_id);
 
@@ -2416,6 +2424,17 @@ interface ZCashWalletService {
 
   GetChainTipStatus(AccountId account_id)
       => (ZCashChainTipStatus? status, string? error_message);
+
+  // Returns the shielded payments from outside the account that the last sync
+  // knows, latest first.
+  GetReceivedPayments(AccountId account_id)
+      => (array<ZCashReceivedPayment> payments, string? error_message);
+
+  // Returns the text memos of a payment from GetReceivedPayments. Asks the
+  // server for the transaction, which shows it that the payment is of interest
+  // to this wallet.
+  GetReceivedMemos(AccountId account_id, string tx_id)
+      => (array<string> memos, string? error_message);
 };
 
 struct uint128 {

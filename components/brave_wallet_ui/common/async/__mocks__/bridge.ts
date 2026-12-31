@@ -1630,6 +1630,24 @@ export class MockedWalletApiProxy {
         errorMessage: null,
       }
     },
+    isSyncInProgress: async (_accountId) => {
+      return {
+        result: false,
+        errorMessage: null,
+      }
+    },
+    getReceivedPayments: async (_accountId) => {
+      return {
+        payments: [],
+        errorMessage: null,
+      }
+    },
+    getReceivedMemos: async (_accountId, _txId) => {
+      return {
+        memos: ['Thanks for dinner!'],
+        errorMessage: null,
+      }
+    },
     makeAccountShielded: async (_accountId, _accountBirthdayBlock) => {
       return {
         errorMessage: null,

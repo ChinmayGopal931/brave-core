@@ -10,6 +10,7 @@ import { EntityState } from '@reduxjs/toolkit'
 // types
 import {
   BraveWallet,
+  ReceivedPayment,
   SerializableTransactionInfo,
   SortingOrder,
   TransactionInfo,
@@ -182,6 +183,33 @@ export const sortTransactionByDate = <T extends { createdTime: JSTime }>(
   order: SortingOrder = 'ascending',
 ): T[] => {
   return [...transactions].sort(transactionSortByDateComparer<T>(order))
+}
+
+export const isReceivedPayment = (
+  item: TransactionInfo | ReceivedPayment,
+): item is ReceivedPayment => {
+  return 'toAccountId' in item
+}
+
+/**
+ * Merges the payments into the transactions, latest first. A payment that is
+ * the other side of one of the transactions is left out.
+ */
+export const addReceivedPayments = <
+  T extends TransactionInfo,
+  P extends ReceivedPayment,
+>(
+  transactions: T[],
+  receivedPayments: P[],
+): Array<T | P> => {
+  const sentHashes = new Set(transactions.map(({ txHash }) => txHash))
+  return sortTransactionByDate<T | P>(
+    [
+      ...transactions,
+      ...receivedPayments.filter(({ txHash }) => !sentHashes.has(txHash)),
+    ],
+    'descending',
+  )
 }
 
 export const getLocaleKeyForTxStatus = (

@@ -43,6 +43,7 @@ import {
   mockBtcSendTransaction,
   mockEthSendTransaction,
   mockFilSendTransaction,
+  mockReceivedPayment,
   mockSolanaTransactionInfo,
   mockTransactionInfo,
   mockZecSendTransaction,
@@ -60,6 +61,7 @@ import { toProperCase } from './string-utils'
 import {
   accountHasInsufficientFundsForGas,
   accountHasInsufficientFundsForTransaction,
+  addReceivedPayments,
   findTransactionToken,
   getIsRevokeApprovalTx,
   getIsSolanaAssociatedTokenAccountCreation,
@@ -1057,6 +1059,28 @@ describe('isSwapTransaction', () => {
         txType: BraveWallet.TransactionType.ETHSwap,
       }),
     ).toBe(true)
+  })
+})
+
+describe('addReceivedPayments', () => {
+  it('lists the latest first and a transfer between accounts once', () => {
+    const makeTransaction = (msec: number, txHash: string) => ({
+      ...mockZecSendTransaction,
+      createdTime: { msec },
+      txHash,
+    })
+    const makePayment = (msec: number, txHash: string) => ({
+      ...mockReceivedPayment,
+      createdTime: { msec },
+      txHash,
+    })
+    const oldest = makeTransaction(1, 'a')
+    const latest = makeTransaction(4, 'b')
+    const payment = makePayment(3, 'c')
+
+    expect(
+      addReceivedPayments([oldest, latest], [makePayment(2, 'a'), payment]),
+    ).toEqual([latest, payment, oldest])
   })
 })
 

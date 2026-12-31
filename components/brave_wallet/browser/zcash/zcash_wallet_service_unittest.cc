@@ -26,6 +26,8 @@
 #include "base/test/task_environment.h"
 #include "base/test/test_future.h"
 #include "base/threading/sequence_bound.h"
+#include "base/time/time.h"
+#include "base/types/expected.h"
 #include "brave/components/brave_wallet/browser/internal/orchard_bundle_manager.h"
 #include "brave/components/brave_wallet/browser/internal/orchard_sync_state.h"
 #include "brave/components/brave_wallet/browser/internal/orchard_test_utils.h"
@@ -179,6 +181,14 @@ class MockOrchardSyncState : public OrchardSyncState {
                    const mojom::AccountIdPtr& account_id,
                    const std::vector<OrchardInput>& notes,
                    uint32_t checkpoint_position));
+
+  MOCK_METHOD((base::expected<std::vector<std::string>, OrchardStorage::Error>),
+              GetReceivedMemos,
+              (const mojom::AccountIdPtr& account_id,
+               const OrchardFullViewKey& fvk,
+               const ZCashTxId& tx_id,
+               const std::vector<uint8_t>& raw_transaction),
+              (override));
 
   MOCK_METHOD3(GetMaxCheckpointedHeight,
                base::expected<std::optional<uint32_t>, OrchardStorage::Error>(
@@ -1758,6 +1768,164 @@ TEST_F(ZCashWalletServiceUnitTest, RenewShieldedAddress) {
       GetAccountUtils().EnsureEthAccount(0)->account_id.Clone(),
       future.GetCallback());
   EXPECT_FALSE(future.Take());
+}
+
+TEST_F(ZCashWalletServiceUnitTest, GetReceivedPayments) {
+  constexpr char kTxIdHex[] =
+      "912abf1e9339aa7f1cd75fecf8ae92f0089fad0f559f55713363474fbe1f206a";
+  auto payment = GenerateMockOrchardNote(account_id(), 40000u, 1, 150000u);
+  payment.tx_id = GetTxId(kTxIdHex);
+  payment.block_time = 1798700000u;
+  auto ironwood_payment =
+      GenerateMockOrchardNote(account_id(), 40002u, 3, 90000u);
+  ironwood_payment.tx_id.emplace().fill(3);
+  ironwood_payment.block_time = 1798700150u;
+  auto change = GenerateMockOrchardNote(account_id(), 40001u, 2, 70000u);
+  change.addr =
+      keyring_service()
+          ->GetOrchardRawBytes(account_id(), mojom::ZCashKeyId::New(0, 1, 0))
+          .value();
+  change.tx_id.emplace().fill(2);
+  auto scan_result =
+      CreateResultForTesting(OrchardTreeState(), {}, 50000u, "hash50000");
+  scan_result.orchard.discovered_notes = {payment, change};
+  scan_result.ironwood = CreateIronwoodPoolResultForTesting(
+      OrchardTreeState(), {}, 50000u, "hash50000");
+  scan_result.ironwood->discovered_notes = {ironwood_payment};
+
+  base::test::TestFuture<
+      base::expected<OrchardStorage::Result, OrchardStorage::Error>>
+      storage_future;
+  zcash_wallet_service_->sync_state()
+      .AsyncCall(&OrchardSyncState::RegisterAccount)
+      .WithArgs(account_id(), 100u)
+      .Then(storage_future.GetCallback());
+  ASSERT_TRUE(storage_future.Take().has_value());
+  zcash_wallet_service_->sync_state()
+      .AsyncCall(&OrchardSyncState::ApplyScanResults)
+      .WithArgs(account_id(), std::move(scan_result))
+      .Then(storage_future.GetCallback());
+  ASSERT_TRUE(storage_future.Take().has_value());
+
+  base::test::TestFuture<std::vector<mojom::ZCashReceivedPaymentPtr>,
+                         const std::optional<std::string>&>
+      future;
+  zcash_wallet_service_->GetReceivedPayments(account_id(),
+                                             future.GetCallback());
+  auto [payments, error] = future.Take();
+  EXPECT_EQ(error, std::nullopt);
+  ASSERT_EQ(payments.size(), 2u);
+  EXPECT_EQ(payments[0],
+            mojom::ZCashReceivedPayment::New(
+                ZCashTxIdToHex(*ironwood_payment.tx_id),
+                mojom::ZCashTokenType::kIronwood, 90000u,
+                base::Time::FromSecondsSinceUnixEpoch(1798700150)));
+  EXPECT_EQ(payments[1],
+            mojom::ZCashReceivedPayment::New(
+                kTxIdHex, mojom::ZCashTokenType::kOrchard, 150000u,
+                base::Time::FromSecondsSinceUnixEpoch(1798700000)));
+
+  keyring_service()->Lock();
+  zcash_wallet_service_->GetReceivedPayments(account_id(),
+                                             future.GetCallback());
+  std::tie(payments, error) = future.Take();
+  EXPECT_TRUE(payments.empty());
+  EXPECT_NE(error, std::nullopt);
+}
+
+TEST_F(ZCashWalletServiceUnitTest, GetReceivedMemos) {
+  constexpr char kTxIdHex[] =
+      "912abf1e9339aa7f1cd75fecf8ae92f0089fad0f559f55713363474fbe1f206a";
+  const std::vector<uint8_t> raw_transaction = {1, 2, 3};
+  const auto fvk = keyring_service()->GetOrchardFullViewKey(account_id());
+  ASSERT_TRUE(fvk);
+  EXPECT_CALL(zcash_rpc(), GetTransaction(mojom::kZCashMainnet, kTxIdHex, _))
+      .WillRepeatedly([&](const std::string& chain_id, const std::string& tx_id,
+                          ZCashRpc::GetTransactionCallback callback) {
+        std::move(callback).Run(
+            zcash::mojom::RawTransaction::New(raw_transaction, 40000u));
+      });
+  EXPECT_CALL(mock_orchard_sync_state(),
+              GetReceivedMemos(Eq(std::ref(zcash_account_->account_id)), *fvk,
+                               GetTxId(kTxIdHex), raw_transaction))
+      .WillOnce([](auto&&...) { return std::vector<std::string>({"Rent"}); })
+      .WillOnce([](auto&&...) {
+        return base::unexpected(OrchardStorage::Error{
+            OrchardStorage::ErrorCode::kConsistencyError, "Wrong note"});
+      });
+
+  base::test::TestFuture<const std::vector<std::string>&,
+                         const std::optional<std::string>&>
+      future;
+  zcash_wallet_service_->GetReceivedMemos(account_id(), kTxIdHex,
+                                          future.GetCallback());
+  EXPECT_THAT(future.Take(),
+              testing::FieldsAre(testing::ElementsAre("Rent"), std::nullopt));
+
+  zcash_wallet_service_->GetReceivedMemos(account_id(), kTxIdHex,
+                                          future.GetCallback());
+  EXPECT_THAT(future.Take(),
+              testing::FieldsAre(testing::IsEmpty(), "Wrong note"));
+}
+
+TEST_F(ZCashWalletServiceUnitTest, GetReceivedMemos_Fails) {
+  EXPECT_CALL(mock_orchard_sync_state(), GetReceivedMemos).Times(0);
+  base::test::TestFuture<const std::vector<std::string>&,
+                         const std::optional<std::string>&>
+      future;
+
+  EXPECT_CALL(zcash_rpc(), GetTransaction).Times(0);
+  zcash_wallet_service_->GetReceivedMemos(account_id(), "912abf",
+                                          future.GetCallback());
+  EXPECT_THAT(future.Take(), testing::FieldsAre(testing::IsEmpty(),
+                                                testing::Ne(std::nullopt)));
+
+  const std::string tx_id(64, '1');
+  EXPECT_CALL(zcash_rpc(), GetTransaction)
+      .WillOnce([](const std::string&, const std::string&,
+                   ZCashRpc::GetTransactionCallback callback) {
+        std::move(callback).Run(base::unexpected("Request failed"));
+      });
+  zcash_wallet_service_->GetReceivedMemos(account_id(), tx_id,
+                                          future.GetCallback());
+  EXPECT_THAT(future.Take(),
+              testing::FieldsAre(testing::IsEmpty(), "Request failed"));
+
+  // The wallet gets locked while it waits for the server.
+  EXPECT_CALL(zcash_rpc(), GetTransaction)
+      .WillOnce([&](const std::string&, const std::string&,
+                    ZCashRpc::GetTransactionCallback callback) {
+        keyring_service()->Lock();
+        std::move(callback).Run(zcash::mojom::RawTransaction::New());
+      });
+  zcash_wallet_service_->GetReceivedMemos(account_id(), tx_id,
+                                          future.GetCallback());
+  EXPECT_THAT(future.Take(), testing::FieldsAre(testing::IsEmpty(),
+                                                testing::Ne(std::nullopt)));
+}
+
+TEST_F(ZCashWalletServiceUnitTest, GetReceived_FeatureDisabled) {
+  base::test::ScopedFeatureList feature_list;
+  feature_list.InitAndEnableFeatureWithParameters(
+      features::kBraveWalletZCashFeature,
+      {{"zcash_shielded_transactions_enabled", "false"}});
+  EXPECT_CALL(zcash_rpc(), GetTransaction).Times(0);
+
+  base::test::TestFuture<std::vector<mojom::ZCashReceivedPaymentPtr>,
+                         const std::optional<std::string>&>
+      payments_future;
+  zcash_wallet_service_->GetReceivedPayments(account_id(),
+                                             payments_future.GetCallback());
+  EXPECT_THAT(payments_future.Take(),
+              testing::FieldsAre(testing::IsEmpty(), "Not supported"));
+
+  base::test::TestFuture<const std::vector<std::string>&,
+                         const std::optional<std::string>&>
+      memos_future;
+  zcash_wallet_service_->GetReceivedMemos(account_id(), std::string(64, '1'),
+                                          memos_future.GetCallback());
+  EXPECT_THAT(memos_future.Take(),
+              testing::FieldsAre(testing::IsEmpty(), "Not supported"));
 }
 
 TEST_F(ZCashWalletServiceUnitTest, NewObserverGetsStatusOfRunningSync) {

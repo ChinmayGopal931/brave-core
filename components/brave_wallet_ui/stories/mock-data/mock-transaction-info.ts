@@ -7,6 +7,7 @@
 import {
   BraveWallet,
   MaxPriorityFeeOptionType,
+  ReceivedPayment,
   SerializableTransactionInfo,
   StorybookCoinTypes,
   StorybookTransactionTypes,
@@ -510,6 +511,16 @@ export const mockBtcSendTransaction = {
   isRetriable: false,
   swapInfo: undefined,
   swapInfoDeprecated: undefined,
+}
+
+export const mockReceivedPayment: ReceivedPayment = {
+  id: 'received-payment-1',
+  toAccountId: mockZecAccount.accountId,
+  chainId: BraveWallet.Z_CASH_MAINNET,
+  zcashTokenType: BraveWallet.ZCashTokenType.kIronwood,
+  txHash: '912abf1e9339aa7f1cd75fecf8ae92f0089fad0f559f55713363474fbe1f206a',
+  amount: '12345678',
+  createdTime: { msec: 1798700000000 },
 }
 
 export const mockZecSendTransaction: SerializableTransactionInfo = {

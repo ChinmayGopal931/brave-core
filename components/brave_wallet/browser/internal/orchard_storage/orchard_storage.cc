@@ -18,6 +18,7 @@
 #include "base/sequence_checker.h"
 #include "base/threading/scoped_blocking_call.h"
 #include "base/types/expected_macros.h"
+#include "base/types/optional_ref.h"
 #include "sql/meta_table.h"
 #include "sql/statement.h"
 #include "third_party/abseil-cpp/absl/strings/str_format.h"
@@ -27,7 +28,7 @@ namespace brave_wallet {
 namespace {
 
 constexpr int kEmptyDbVersionNumber = 1;
-constexpr int kCurrentVersionNumber = 3;
+constexpr int kCurrentVersionNumber = 4;
 
 // CREATE TABLE templates. %s is replaced with the pool-specific table name.
 // For notes, %d is the pool-specific note_version default (2 orchard / 3
@@ -44,14 +45,17 @@ constexpr char kCreateNotesSql[] =
     "nullifier BLOB NOT NULL UNIQUE,"
     "rho BLOB NOT NULL,"
     "rseed BLOB NOT NULL,"
-    "note_version INTEGER NOT NULL DEFAULT %d);";
+    "note_version INTEGER NOT NULL DEFAULT %d,"
+    "tx_id BLOB,"
+    "block_time INTEGER);";
 
 constexpr char kCreateSpentNotesSql[] =
     "CREATE TABLE %s ("
     "id INTEGER PRIMARY KEY AUTOINCREMENT,"
     "account_id TEXT NOT NULL,"
     "spent_block_id INTEGER NOT NULL,"
-    "nullifier BLOB NOT NULL UNIQUE);";
+    "nullifier BLOB NOT NULL UNIQUE,"
+    "spent_tx_id BLOB);";
 
 constexpr char kCreateAccountMetaSql[] =
     "CREATE TABLE account_meta ("
@@ -203,6 +207,56 @@ bool MigrateOrchardCheckpointsTables(sql::Database& database) {
              "mark_removed_position FROM checkpoints_mark_removed_v2_old;",
              tables.checkpoints_mark_removed)) &&
          database.Execute("DROP TABLE checkpoints_mark_removed_v2_old;");
+}
+
+// The existing orchard "checkpoints" and "checkpoints_mark_removed" tables are
+// rebuilt in place to use the fixed schema (see
+// MigrateOrchardCheckpointsTables); notes gain a note_version column;
+// orchard_tree_retained_checkpoints is created. Other orchard tables and
+// account_meta are kept as-is. A parallel set of ironwood tables is created.
+bool MigrateV2ToV3(sql::Database& database) {
+  const PoolTableNames& tables = *TablesForPool(OrchardPool::kOrchard);
+
+  return MigrateOrchardCheckpointsTables(database) &&
+         database.Execute(absl::StrFormat(
+             "ALTER TABLE %s ADD COLUMN note_version INTEGER NOT NULL DEFAULT "
+             "%d;",
+             tables.notes, tables.default_note_version)) &&
+         database.Execute(absl::StrFormat(kCreateTreeRetainedCheckpointsSql,
+                                          kTreeRetainedCheckpointsTable)) &&
+         CreatePoolDataTables(database, *TablesForPool(OrchardPool::kIronwood));
+}
+
+// Notes gain the columns that link them to transactions. These stay NULL in
+// existing rows until the account is scanned again.
+bool MigrateV3ToV4(sql::Database& database) {
+  for (OrchardPool pool : {OrchardPool::kOrchard, OrchardPool::kIronwood}) {
+    const PoolTableNames& tables = *TablesForPool(pool);
+    // MigrateV2ToV3 creates the ironwood tables with these columns.
+    if (database.DoesColumnExist(std::string(tables.notes), "tx_id")) {
+      continue;
+    }
+    if (!database.Execute(absl::StrFormat(
+            "ALTER TABLE %s ADD COLUMN tx_id BLOB;", tables.notes)) ||
+        !database.Execute(absl::StrFormat(
+            "ALTER TABLE %s ADD COLUMN block_time INTEGER;", tables.notes)) ||
+        !database.Execute(
+            absl::StrFormat("ALTER TABLE %s ADD COLUMN spent_tx_id BLOB;",
+                            tables.spent_notes))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void BindTxId(sql::Statement& statement,
+              int position,
+              base::optional_ref<const ZCashTxId> tx_id) {
+  if (tx_id) {
+    statement.BindBlob(position, *tx_id);
+  } else {
+    statement.BindNull(position);
+  }
 }
 
 template <size_t const T>
@@ -435,43 +489,14 @@ bool OrchardStorage::UpdateSchema() {
                        kEmptyDbVersionNumber)) {
     return false;
   }
-  // Only the v2 → v3 migration is supported. The existing orchard
-  // "checkpoints" and "checkpoints_mark_removed" tables are rebuilt in place
-  // to use the fixed schema (see MigrateOrchardCheckpointsTables); notes gain
-  // a note_version column; orchard_tree_retained_checkpoints is created.
-  // Other orchard tables and account_meta are kept as-is. A parallel set of
-  // ironwood tables is created.
-  if (meta_table.GetVersionNumber() != 2) {
+  const int version = meta_table.GetVersionNumber();
+  if (version != 2 && version != 3) {
     return false;
   }
 
   sql::Transaction transaction(&database_);
-  if (!transaction.Begin()) {
-    return false;
-  }
-
-  if (!MigrateOrchardCheckpointsTables(database_)) {
-    return false;
-  }
-
-  const PoolTableNames& orchard_tables = *TablesForPool(OrchardPool::kOrchard);
-  if (!database_.Execute(absl::StrFormat(
-          "ALTER TABLE %s ADD COLUMN note_version INTEGER NOT NULL DEFAULT %d;",
-          orchard_tables.notes, orchard_tables.default_note_version))) {
-    return false;
-  }
-
-  if (!database_.Execute(absl::StrFormat(kCreateTreeRetainedCheckpointsSql,
-                                         kTreeRetainedCheckpointsTable))) {
-    return false;
-  }
-
-  if (!CreatePoolDataTables(database_,
-                            *TablesForPool(OrchardPool::kIronwood))) {
-    return false;
-  }
-
-  return transaction.Commit();
+  return transaction.Begin() && (version == 3 || MigrateV2ToV3(database_)) &&
+         MigrateV3ToV4(database_) && transaction.Commit();
 }
 
 base::expected<OrchardStorage::Result, OrchardStorage::Error>
@@ -794,6 +819,103 @@ OrchardStorage::GetSpendableNotes(OrchardPool pool,
   return base::ok(std::move(result));
 }
 
+base::expected<std::vector<OrchardReceivedPayment>, OrchardStorage::Error>
+OrchardStorage::GetReceivedPayments(const mojom::AccountIdPtr& account_id,
+                                    const OrchardAddrRawPart& change_address) {
+  base::ScopedBlockingCall scoped_blocking_call(FROM_HERE,
+                                                base::BlockingType::WILL_BLOCK);
+  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+  CHECK(account_id);
+
+  if (!EnsureDbInit()) {
+    return base::unexpected(
+        Error{ErrorCode::kDbInitError, database_.GetErrorMessage()});
+  }
+
+  sql::Statement resolve_payments(PrepareStatement(
+      database_,
+      absl::StrFormat(
+          "SELECT tx_id, is_ironwood, SUM(amount), MAX(block_time) FROM ("
+          "SELECT account_id, addr, tx_id, amount, block_time, block_id, "
+          "0 AS is_ironwood FROM %s UNION ALL "
+          "SELECT account_id, addr, tx_id, amount, block_time, block_id, "
+          "1 AS is_ironwood FROM %s) "
+          "WHERE account_id = ?1 AND addr != ?2 AND tx_id IS NOT NULL "
+          "AND tx_id NOT IN ("
+          "SELECT spent_tx_id FROM %s "
+          "WHERE account_id = ?1 AND spent_tx_id IS NOT NULL UNION ALL "
+          "SELECT spent_tx_id FROM %s "
+          "WHERE account_id = ?1 AND spent_tx_id IS NOT NULL) "
+          "GROUP BY tx_id, is_ironwood "
+          "ORDER BY MAX(block_id) DESC, tx_id, is_ironwood;",
+          kNotesTable, kNotesIronwoodTable, kSpentNotesTable,
+          kSpentNotesIronwoodTable)));
+  resolve_payments.BindString(0, account_id->unique_key);
+  resolve_payments.BindBlob(1, change_address);
+
+  std::vector<OrchardReceivedPayment> result;
+  while (resolve_payments.Step()) {
+    auto tx_id = ReadSizedBlob<kZCashDigestSize>(resolve_payments, 0);
+    auto amount = ReadAmount(resolve_payments, 2);
+    auto block_time = ReadUint32(resolve_payments, 3);
+    if (!tx_id.has_value() || !tx_id.value() || !amount || !block_time) {
+      return base::unexpected(
+          Error{ErrorCode::kConsistencyError, "Wrong database format"});
+    }
+    result.push_back(OrchardReceivedPayment{
+        .tx_id = **tx_id,
+        .pool = resolve_payments.ColumnBool(1) ? OrchardPool::kIronwood
+                                               : OrchardPool::kOrchard,
+        .amount = *amount,
+        .block_time = *block_time});
+  }
+  if (!resolve_payments.Succeeded()) {
+    return base::unexpected(Error{ErrorCode::kFailedToExecuteStatement,
+                                  database_.GetErrorMessage()});
+  }
+  return base::ok(std::move(result));
+}
+
+base::expected<std::vector<OrchardNullifier>, OrchardStorage::Error>
+OrchardStorage::GetNullifiersOfTransaction(
+    const mojom::AccountIdPtr& account_id,
+    const ZCashTxId& tx_id) {
+  base::ScopedBlockingCall scoped_blocking_call(FROM_HERE,
+                                                base::BlockingType::WILL_BLOCK);
+  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+  CHECK(account_id);
+
+  if (!EnsureDbInit()) {
+    return base::unexpected(
+        Error{ErrorCode::kDbInitError, database_.GetErrorMessage()});
+  }
+
+  sql::Statement resolve_nullifiers(PrepareStatement(
+      database_, absl::StrFormat("SELECT nullifier FROM %s "
+                                 "WHERE account_id = ?1 AND tx_id = ?2 "
+                                 "UNION ALL SELECT nullifier FROM %s "
+                                 "WHERE account_id = ?1 AND tx_id = ?2;",
+                                 kNotesTable, kNotesIronwoodTable)));
+  resolve_nullifiers.BindString(0, account_id->unique_key);
+  resolve_nullifiers.BindBlob(1, tx_id);
+
+  std::vector<OrchardNullifier> result;
+  while (resolve_nullifiers.Step()) {
+    auto nullifier =
+        ReadSizedBlob<kOrchardNullifierSize>(resolve_nullifiers, 0);
+    if (!nullifier.has_value() || !nullifier.value()) {
+      return base::unexpected(
+          Error{ErrorCode::kConsistencyError, "Wrong database format"});
+    }
+    result.push_back(**nullifier);
+  }
+  if (!resolve_nullifiers.Succeeded()) {
+    return base::unexpected(Error{ErrorCode::kFailedToExecuteStatement,
+                                  database_.GetErrorMessage()});
+  }
+  return base::ok(std::move(result));
+}
+
 base::expected<OrchardStorage::Result, OrchardStorage::Error>
 OrchardStorage::UpdateNotes(OrchardPool pool,
                             const mojom::AccountIdPtr& account_id,
@@ -812,8 +934,9 @@ OrchardStorage::UpdateNotes(OrchardPool pool,
       database_, absl::StrFormat(
                      "INSERT INTO %s "
                      "(account_id, amount, block_id, commitment_tree_position, "
-                     "nullifier, rho, rseed, addr, note_version) "
-                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);",
+                     "nullifier, rho, rseed, addr, note_version, tx_id, "
+                     "block_time) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
                      tables.notes)));
 
   for (const auto& note : found_notes) {
@@ -833,6 +956,8 @@ OrchardStorage::UpdateNotes(OrchardPool pool,
     statement_populate_notes.BindBlob(6, note.seed);
     statement_populate_notes.BindBlob(7, note.addr);
     statement_populate_notes.BindInt64(8, note.note_version);
+    BindTxId(statement_populate_notes, 9, note.tx_id);
+    statement_populate_notes.BindInt64(10, note.block_time);
 
     if (!statement_populate_notes.Run()) {
       return base::unexpected(Error{ErrorCode::kFailedToExecuteStatement,
@@ -842,8 +967,8 @@ OrchardStorage::UpdateNotes(OrchardPool pool,
 
   sql::Statement statement_populate_spent_notes(PrepareStatement(
       database_,
-      absl::StrFormat("INSERT INTO %s (account_id, spent_block_id, nullifier) "
-                      "VALUES (?, ?, ?);",
+      absl::StrFormat("INSERT INTO %s (account_id, spent_block_id, nullifier, "
+                      "spent_tx_id) VALUES (?, ?, ?, ?);",
                       tables.spent_notes)));
 
   for (const auto& spent : found_nullifiers) {
@@ -851,6 +976,7 @@ OrchardStorage::UpdateNotes(OrchardPool pool,
     statement_populate_spent_notes.BindString(0, account_id->unique_key);
     statement_populate_spent_notes.BindInt64(1, spent.block_id);
     statement_populate_spent_notes.BindBlob(2, spent.nullifier);
+    BindTxId(statement_populate_spent_notes, 3, spent.tx_id);
     if (!statement_populate_spent_notes.Run()) {
       return base::unexpected(Error{ErrorCode::kFailedToExecuteStatement,
                                     database_.GetErrorMessage()});

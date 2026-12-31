@@ -511,6 +511,10 @@
   <message name="IDS_BRAVE_WALLET_ADD_MEMO" desc="Transaction Add memo button text" formatter_data="webui=Wallet">Add memo</message>
   <message name="IDS_BRAVE_WALLET_REMOVE_MEMO" desc="Transaction Remove memo button text" formatter_data="webui=Wallet">Remove memo</message>
   <message name="IDS_BRAVE_WALLET_MEMO_LENGTH_ERROR" desc="Transaction memo error" formatter_data="webui=Wallet">Memo must be less than 512 characters long.</message>
+  <message name="IDS_BRAVE_WALLET_SHOW_MEMO" desc="Button in the details of a received Zcash payment that loads the message of its sender" formatter_data="webui=Wallet">Show memo</message>
+  <message name="IDS_BRAVE_WALLET_SHOW_MEMO_DESCRIPTION" desc="Privacy note below the button 'Show memo'. The server is the one that the wallet gets its Zcash data from" formatter_data="webui=Wallet">To get the memo, Brave Wallet asks your Zcash server for this transaction. The server can then link the payment to you.</message>
+  <message name="IDS_BRAVE_WALLET_NO_TEXT_MEMO" desc="Shown instead of the memo in the details of a received Zcash payment if the sender wrote no text" formatter_data="webui=Wallet">This payment has no text memo.</message>
+  <message name="IDS_BRAVE_WALLET_MEMO_LOAD_ERROR" desc="Error above the button 'Show memo' in the details of a received Zcash payment" formatter_data="webui=Wallet">Couldn’t load the memo. Try again.</message>
   <message name="IDS_BRAVE_WALLET_EDIT_GAS_TITLE1" desc="Edit gas panel max fee label" formatter_data="webui=Wallet">Max priority fee</message>
   <message name="IDS_BRAVE_WALLET_EDIT_GAS_TITLE2" desc="Edit gas panel edit gas button" formatter_data="webui=Wallet">Edit gas</message>
   <message name="IDS_BRAVE_WALLET_EDIT_GAS_DESCRIPTION" desc="Edit gas panel description" formatter_data="webui=Wallet">While not a guarantee, miners will likely prioritize your transaction if you pay a higher fee.</message>

@@ -16,9 +16,11 @@
 #include "base/check.h"
 #include "base/check_is_test.h"
 #include "base/containers/span.h"
+#include "base/containers/to_vector.h"
 #include "base/functional/callback_helpers.h"
 #include "base/notreached.h"
 #include "base/strings/string_util.h"
+#include "base/time/time.h"
 #include "brave/components/brave_wallet/browser/brave_wallet_utils.h"
 #include "brave/components/brave_wallet/browser/zcash/zcash_auto_sync_manager.h"
 #include "brave/components/brave_wallet/browser/zcash/zcash_create_ironwood_to_ironwood_transaction_task.h"
@@ -350,6 +352,101 @@ void ZCashWalletService::GetChainTipStatus(mojom::AccountIdPtr account_id,
   } else {
     std::move(callback).Run(nullptr, "Not supported");
   }
+}
+
+void ZCashWalletService::GetReceivedPayments(
+    mojom::AccountIdPtr account_id,
+    GetReceivedPaymentsCallback callback) {
+  if (!IsZCashShieldedTransactionsEnabled()) {
+    std::move(callback).Run({}, "Not supported");
+    return;
+  }
+  auto context = CreateActionContext(account_id);
+  if (!context.account_internal_addr) {
+    std::move(callback).Run({}, WalletInternalErrorMessage());
+    return;
+  }
+  sync_state()
+      .AsyncCall(&OrchardSyncState::GetReceivedPayments)
+      .WithArgs(std::move(account_id), *context.account_internal_addr)
+      .Then(base::BindOnce(&ZCashWalletService::OnGetReceivedPayments,
+                           weak_ptr_factory_.GetWeakPtr(),
+                           std::move(callback)));
+}
+
+void ZCashWalletService::OnGetReceivedPayments(
+    GetReceivedPaymentsCallback callback,
+    base::expected<std::vector<OrchardReceivedPayment>, OrchardStorage::Error>
+        result) {
+  if (!result.has_value()) {
+    std::move(callback).Run({}, result.error().message);
+    return;
+  }
+  auto payments =
+      base::ToVector(*result, [](const OrchardReceivedPayment& payment) {
+        return mojom::ZCashReceivedPayment::New(
+            ZCashTxIdToHex(payment.tx_id),
+            payment.pool == OrchardPool::kIronwood
+                ? mojom::ZCashTokenType::kIronwood
+                : mojom::ZCashTokenType::kOrchard,
+            payment.amount,
+            base::Time::FromSecondsSinceUnixEpoch(payment.block_time));
+      });
+  std::move(callback).Run(std::move(payments), std::nullopt);
+}
+
+void ZCashWalletService::GetReceivedMemos(mojom::AccountIdPtr account_id,
+                                          const std::string& tx_id,
+                                          GetReceivedMemosCallback callback) {
+  if (!IsZCashShieldedTransactionsEnabled()) {
+    std::move(callback).Run({}, "Not supported");
+    return;
+  }
+  auto raw_tx_id = ZCashTxIdFromHex(tx_id);
+  if (!raw_tx_id) {
+    std::move(callback).Run({}, WalletInternalErrorMessage());
+    return;
+  }
+  const auto chain_id = GetNetworkForZCashAccount(account_id);
+  zcash_rpc_->GetTransaction(
+      chain_id, tx_id,
+      base::BindOnce(&ZCashWalletService::OnGetTransactionForReceivedMemos,
+                     weak_ptr_factory_.GetWeakPtr(), std::move(account_id),
+                     *raw_tx_id, std::move(callback)));
+}
+
+void ZCashWalletService::OnGetTransactionForReceivedMemos(
+    mojom::AccountIdPtr account_id,
+    const ZCashTxId& tx_id,
+    GetReceivedMemosCallback callback,
+    base::expected<zcash::mojom::RawTransactionPtr, std::string> result) {
+  if (!result.has_value()) {
+    std::move(callback).Run({}, result.error());
+    return;
+  }
+  // There is no key if the wallet got locked during the request.
+  auto fvk = keyring_service_->GetOrchardFullViewKey(account_id);
+  if (!fvk) {
+    std::move(callback).Run({}, WalletInternalErrorMessage());
+    return;
+  }
+  sync_state()
+      .AsyncCall(&OrchardSyncState::GetReceivedMemos)
+      .WithArgs(std::move(account_id), *fvk, tx_id,
+                std::move(result.value()->data))
+      .Then(base::BindOnce(&ZCashWalletService::OnGetReceivedMemos,
+                           weak_ptr_factory_.GetWeakPtr(),
+                           std::move(callback)));
+}
+
+void ZCashWalletService::OnGetReceivedMemos(
+    GetReceivedMemosCallback callback,
+    base::expected<std::vector<std::string>, OrchardStorage::Error> result) {
+  if (!result.has_value()) {
+    std::move(callback).Run({}, result.error().message);
+    return;
+  }
+  std::move(callback).Run(std::move(result.value()), std::nullopt);
 }
 
 void ZCashWalletService::RunDiscovery(mojom::AccountIdPtr account_id,

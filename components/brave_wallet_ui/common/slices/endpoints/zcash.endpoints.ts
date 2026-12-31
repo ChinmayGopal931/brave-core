@@ -4,7 +4,11 @@
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Types
-import { BraveWallet } from '../../../constants/types'
+import {
+  BraveWallet,
+  ReceivedPayment,
+  ZCashTestnetKeyringIds,
+} from '../../../constants/types'
 
 // Utils
 import { handleEndpointError } from '../../../utils/api-utils'
@@ -137,6 +141,79 @@ export const zcashEndpoints = ({
         }
       },
       providesTags: ['ZCashBalance'],
+    }),
+    getReceivedPayments: query<ReceivedPayment[], BraveWallet.AccountId[]>({
+      queryFn: async (args, { endpoint }, _extraOptions, baseQuery) => {
+        try {
+          const { zcashWalletService } = baseQuery(undefined).data
+
+          const receivedPayments = await mapLimit(
+            args,
+            10,
+            async (
+              accountId: BraveWallet.AccountId,
+            ): Promise<ReceivedPayment[]> => {
+              const { payments, errorMessage } =
+                await zcashWalletService.getReceivedPayments(accountId)
+              if (errorMessage) {
+                throw new Error(errorMessage)
+              }
+              return payments.map(
+                ({ txId, zcashTokenType, amount, blockTime }) => ({
+                  id: `${accountId.uniqueKey}-${zcashTokenType}-${txId}`,
+                  toAccountId: accountId,
+                  zcashTokenType,
+                  chainId: ZCashTestnetKeyringIds.includes(accountId.keyringId)
+                    ? BraveWallet.Z_CASH_TESTNET
+                    : BraveWallet.Z_CASH_MAINNET,
+                  txHash: txId,
+                  amount: amount.toString(),
+                  createdTime: blockTime,
+                }),
+              )
+            },
+          )
+
+          return {
+            data: receivedPayments.flat(),
+          }
+        } catch (error) {
+          return handleEndpointError(
+            endpoint,
+            'Error getting received payments: ',
+            error,
+          )
+        }
+      },
+      providesTags: ['ZCashReceivedPayments'],
+    }),
+    // A query could run again without a click, and each run tells the server
+    // which transaction the user is interested in.
+    loadReceivedMemos: mutation<string[], ReceivedPayment>({
+      queryFn: async (args, { endpoint }, _extraOptions, baseQuery) => {
+        try {
+          const { zcashWalletService } = baseQuery(undefined).data
+
+          const { memos, errorMessage } =
+            await zcashWalletService.getReceivedMemos(
+              args.toAccountId,
+              args.txHash,
+            )
+          if (errorMessage) {
+            throw new Error(errorMessage)
+          }
+
+          return {
+            data: memos,
+          }
+        } catch (error) {
+          return handleEndpointError(
+            endpoint,
+            'Error loading received memos: ',
+            error,
+          )
+        }
+      },
     }),
     getIsShieldingAvailable: query<boolean, BraveWallet.AccountId[]>({
       queryFn: async (args, { endpoint }, _extraOptions, baseQuery) => {
@@ -277,7 +354,7 @@ export const zcashEndpoints = ({
           data: true,
         }
       },
-      invalidatesTags: ['ZCashBalance'],
+      invalidatesTags: ['ZCashBalance', 'ZCashReceivedPayments'],
     }),
     resetSyncState: mutation<
       true,
@@ -316,6 +393,7 @@ export const zcashEndpoints = ({
         'ZcashChainTipStatus',
         'IsSyncInProgress',
         'TokenBalances',
+        'ZCashReceivedPayments',
       ],
     }),
     stopShieldSync: mutation<true, BraveWallet.AccountId>({

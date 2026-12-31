@@ -16,6 +16,7 @@
 #include "base/functional/callback_forward.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/types/expected.h"
+#include "brave/components/brave_wallet/browser/internal/orchard_storage/orchard_storage.h"
 #include "brave/components/brave_wallet/browser/keyring_service.h"
 #include "brave/components/brave_wallet/browser/keyring_service_observer_base.h"
 #include "brave/components/brave_wallet/browser/zcash/zcash_action_context.h"
@@ -111,6 +112,12 @@ class ZCashWalletService : public mojom::ZCashWalletService,
 
   void GetChainTipStatus(mojom::AccountIdPtr account_id,
                          GetChainTipStatusCallback callback) override;
+
+  void GetReceivedPayments(mojom::AccountIdPtr account_id,
+                           GetReceivedPaymentsCallback callback) override;
+  void GetReceivedMemos(mojom::AccountIdPtr account_id,
+                        const std::string& tx_id,
+                        GetReceivedMemosCallback callback) override;
 
   /**
    * Used for internal transfers between own accounts
@@ -347,6 +354,18 @@ class ZCashWalletService : public mojom::ZCashWalletService,
       ZCashGetZCashChainTipStatusTask* task,
       GetChainTipStatusCallback callback,
       base::expected<mojom::ZCashChainTipStatusPtr, std::string> result);
+
+  void OnGetReceivedPayments(GetReceivedPaymentsCallback callback,
+                             base::expected<std::vector<OrchardReceivedPayment>,
+                                            OrchardStorage::Error> result);
+  void OnGetTransactionForReceivedMemos(
+      mojom::AccountIdPtr account_id,
+      const ZCashTxId& tx_id,
+      GetReceivedMemosCallback callback,
+      base::expected<zcash::mojom::RawTransactionPtr, std::string> result);
+  void OnGetReceivedMemos(
+      GetReceivedMemosCallback callback,
+      base::expected<std::vector<std::string>, OrchardStorage::Error> result);
 
   void CreateShieldAllTransaction(mojom::AccountIdPtr account_id,
                                   CreateTransactionCallback callback);

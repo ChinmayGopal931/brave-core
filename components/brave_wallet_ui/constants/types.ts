@@ -382,6 +382,17 @@ export type TransactionInfo =
   | BraveWallet.TransactionInfo
   | SerializableTransactionInfo
 
+/** A payment that a shielded Zcash account received. */
+export type ReceivedPayment = Pick<
+  BraveWallet.TransactionInfo,
+  'chainId' | 'createdTime' | 'id' | 'txHash'
+> & {
+  toAccountId: BraveWallet.AccountId
+  zcashTokenType: BraveWallet.ZCashTokenType
+  /** In zatoshis, as a string because a bigint isn't serializable. */
+  amount: string
+}
+
 export type OrderTypes = 'market' | 'limit'
 
 export interface SlippagePresetObjectType {

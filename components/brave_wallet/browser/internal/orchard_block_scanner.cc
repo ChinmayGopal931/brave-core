@@ -5,6 +5,8 @@
 
 #include "brave/components/brave_wallet/browser/internal/orchard_block_scanner.h"
 
+#include "base/containers/span.h"
+#include "base/containers/to_array.h"
 #include "base/threading/thread_restrictions.h"
 #include "brave/components/brave_wallet/browser/zcash/rust/orchard_block_decoder.h"
 #include "brave/components/brave_wallet/browser/zcash/rust/orchard_decoded_blocks_bundle.h"
@@ -15,22 +17,55 @@ namespace brave_wallet {
 
 namespace {
 
+const std::vector<zcash::mojom::CompactOrchardActionPtr>& GetActions(
+    const zcash::mojom::CompactTxPtr& tx,
+    OrchardPool pool) {
+  return pool == OrchardPool::kIronwood ? tx->ironwood_actions
+                                        : tx->orchard_actions;
+}
+
+std::optional<ZCashTxId> GetTxId(const zcash::mojom::CompactTxPtr& tx) {
+  auto hash = base::span(tx->hash).to_fixed_extent<kZCashDigestSize>();
+  return hash ? std::optional(base::ToArray(*hash)) : std::nullopt;
+}
+
+// Fills in the transaction of each note, which the decoder doesn't return.
+// `notes` have the order of the actions that created them.
+void SetTransactions(const std::vector<zcash::mojom::CompactBlockPtr>& blocks,
+                     OrchardPool pool,
+                     base::span<OrchardNote> notes) {
+  auto note = notes.begin();
+  for (const auto& block : blocks) {
+    for (const auto& tx : block->vtx) {
+      for (const auto& action : GetActions(tx, pool)) {
+        if (note == notes.end()) {
+          return;
+        }
+        // The rho of a note is the nullifier in its action.
+        if (base::span(note->rho) == base::span(action->nullifier)) {
+          note->tx_id = GetTxId(tx);
+          note->block_time = block->time;
+          ++note;
+        }
+      }
+    }
+  }
+}
+
 std::optional<std::vector<OrchardNoteSpend>> CollectSpends(
     const std::vector<zcash::mojom::CompactBlockPtr>& blocks,
     OrchardPool pool) {
   std::vector<OrchardNoteSpend> found_spends;
   for (const auto& block : blocks) {
     for (const auto& tx : block->vtx) {
-      const auto& actions = pool == OrchardPool::kIronwood
-                                ? tx->ironwood_actions
-                                : tx->orchard_actions;
-      for (const auto& action : actions) {
+      for (const auto& action : GetActions(tx, pool)) {
         if (action->nullifier.size() != kOrchardNullifierSize) {
           return std::nullopt;
         }
         OrchardNoteSpend spend;
         base::span(spend.nullifier).copy_from(action->nullifier);
         spend.block_id = block->height;
+        spend.tx_id = GetTxId(tx);
         found_spends.push_back(std::move(spend));
       }
     }
@@ -50,6 +85,7 @@ BuildPoolResult(std::unique_ptr<orchard::OrchardDecodedBlocksBundle> bundle,
     return base::unexpected(
         OrchardBlockScanner::ErrorCode::kDiscoveredNotesError);
   }
+  SetTransactions(blocks, pool, *notes);
   auto spends = CollectSpends(blocks, pool);
   if (!spends) {
     return base::unexpected(OrchardBlockScanner::ErrorCode::kInputError);

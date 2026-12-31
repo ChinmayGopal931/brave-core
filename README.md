@@ -41,7 +41,7 @@ mainnet.
 | [Touch ID](#touch-id)                             | Unlock with your finger instead of the password                                                      | [#26360](https://github.com/brave/brave-browser/issues/26360), open since 2022                                                                |
 | [Earn](#earn)                                     | Staking and savings for ETH, SOL, USDC, USDT, DAI and USDS                                           | [#43216](https://github.com/brave/brave-browser/issues/43216), [forum](https://community.brave.app/t/staking-sol-held-in-brave-wallet/454680) |
 | [Stocks](#stocks)                                 | Tokenized shares, bought with USDC                                                                   | [#52302](https://github.com/brave/brave-browser/issues/52302)                                                                                 |
-| [Zcash](#zcash)                                   | A progress bar, a faster sync, a new address each time and a private way to ask if a payment arrived |                                                                                                                                               |
+| [Zcash](#zcash)                                   | Received payments with their memo, a faster sync, new addresses and private checks of sent payments  |                                                                                                                                               |
 | [Everything in the dropdown](#the-dropdown-stays) | Swap, send and deposit without a new tab                                                             |                                                                                                                                               |
 
 And [five bug fixes](#fixes), three of them sent to Brave.
@@ -268,6 +268,11 @@ wallet asks anyway.
   A failed check retries privately while the payment is in the 4,000-block
   window. Outside that window, or without the library, the wallet checks by
   transaction ID. Activity shows delayed checks and use of the ID.
+- Activity lists the shielded payments you received. "Show memo" loads the memo
+  of one from your Zcash server. The server can then link that payment to you,
+  so the wallet never does it without your click. Payments from a sync before
+  this update appear after "Reset account birthday" in the account's menu and a
+  new sync.
 - For shielded accounts, Deposit and Copy wait for a shielded address. If
   creating a new one fails, Deposit labels the previous address and offers
   another try. Older addresses still work.

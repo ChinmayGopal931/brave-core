@@ -27,12 +27,13 @@ import {
   BitcoinTestnetKeyringIds,
   ZCashTestnetKeyringIds,
   CardanoTestnetKeyringIds,
+  ReceivedPayment,
   SerializableTransactionInfo,
 } from '../../../constants/types'
 
 // utils
 import { formatLocale, getLocale } from '$web-common/locale'
-import { sortTransactionByDate } from '../../../utils/tx-utils'
+import { addReceivedPayments } from '../../../utils/tx-utils'
 import {
   getBalance,
   formatTokenBalanceWithSymbol,
@@ -112,8 +113,8 @@ import {
   ShieldZCashAccountModal, //
 } from '../../../components/desktop/popup-modals/shield_zcash_account/shield_zcash_account'
 import {
-  TransactionDetailsModal, //
-} from '../../../components/desktop/popup-modals/transaction_details_modal/transaction_details_modal'
+  ActivityDetailsModal, //
+} from '../../../components/desktop/popup-modals/activity_details_modal/activity_details_modal'
 import {
   ZCashMigrationBanner, //
 } from '$wallet/page/components/banners/zcash_migration_banner/zcash_migration_banner'
@@ -145,6 +146,7 @@ import {
   useBalancesFetcher, //
 } from '../../../common/hooks/use-balances-fetcher'
 import { useExplorer } from '../../../common/hooks/explorer'
+import { useReceivedPayments } from '../../../common/hooks/use_received_payments'
 import {
   useFindBuySupportedToken, //
 } from '../../../common/hooks/use-multi-chain-buy-assets'
@@ -223,6 +225,9 @@ export const AccountDetails = () => {
       : skipToken,
     { skip: !selectedAccount },
   )
+  const { receivedPayments } = useReceivedPayments(
+    selectedAccount ? [selectedAccount] : [],
+  )
   const { data: zcashAccountInfo } = useGetZCashAccountInfoQuery(
     isZCashShieldedTransactionsEnabled
       && selectedAccount?.accountId.coin === BraveWallet.CoinType.ZEC
@@ -271,8 +276,9 @@ export const AccountDetails = () => {
   const [showAddNftModal, setShowAddNftModal] = React.useState<boolean>(false)
   const [showViewOnBlockExplorerModal, setShowViewOnBlockExplorerModal] =
     React.useState<boolean>(false)
-  const [selectedTransaction, setSelectedTransaction] =
-    React.useState<SerializableTransactionInfo>()
+  const [selectedTransaction, setSelectedTransaction] = React.useState<
+    SerializableTransactionInfo | ReceivedPayment
+  >()
   const [showShieldAccountModal, setShowShieldAccountModal] =
     React.useState<boolean>(false)
 
@@ -318,8 +324,8 @@ export const AccountDetails = () => {
 
   // memos
   const transactionList = React.useMemo(() => {
-    return sortTransactionByDate(unsortedTransactionList, 'descending')
-  }, [unsortedTransactionList])
+    return addReceivedPayments(unsortedTransactionList, receivedPayments)
+  }, [unsortedTransactionList, receivedPayments])
 
   const accountsTokensList = React.useMemo(() => {
     if (!selectedAccount) {
@@ -576,7 +582,7 @@ export const AccountDetails = () => {
     && !assetAutoDiscoveryCompleted
 
   const onSelectTransaction = React.useCallback(
-    (transaction: SerializableTransactionInfo) => {
+    (transaction: SerializableTransactionInfo | ReceivedPayment) => {
       setSelectedTransaction(transaction)
     },
     [],
@@ -770,7 +776,7 @@ export const AccountDetails = () => {
       )}
 
       {selectedTransaction && (
-        <TransactionDetailsModal
+        <ActivityDetailsModal
           onClose={() => setSelectedTransaction(undefined)}
           transaction={selectedTransaction}
         />

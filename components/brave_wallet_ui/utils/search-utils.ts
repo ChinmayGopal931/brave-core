@@ -9,11 +9,13 @@ import { EntityState } from '@reduxjs/toolkit'
 import {
   SerializableTransactionInfo,
   BraveWallet,
+  ReceivedPayment,
   TransactionInfo,
 } from '../constants/types'
 import { AccountInfoEntity } from '../common/slices/entities/account-info.entity'
 
 // utils
+import { getLocale } from '$web-common/locale'
 import {
   NetworksRegistry,
   networkSelectors,
@@ -26,6 +28,7 @@ import {
   getTransactionApprovalTargetAddress,
   getTransactionToAddress,
   getTransactionIntent,
+  isReceivedPayment,
   parseSwapInfo,
 } from './tx-utils'
 
@@ -42,6 +45,10 @@ export type SearchableTransaction = TransactionInfo & {
   senderAddress: string
   senderLabel: string
   token?: BraveWallet.BlockchainToken
+}
+
+export type SearchableReceivedPayment = ReceivedPayment & {
+  searchText: string
 }
 
 export const makeSearchableTransaction = (
@@ -112,6 +119,26 @@ export const makeSearchableTransaction = (
   }
 }
 
+export const makeSearchableReceivedPayment = (
+  payment: ReceivedPayment,
+  networksRegistry: NetworksRegistry | undefined,
+  accountInfosRegistry: EntityState<AccountInfoEntity>,
+): SearchableReceivedPayment => {
+  const network = networkSelectors.selectById(networksRegistry, payment.chainId)
+  return {
+    ...payment,
+    searchText: [
+      getLocale(S.BRAVE_WALLET_TRANSACTION_RECEIVED),
+      network?.symbolName,
+      network?.symbol,
+      getAccountLabel(payment.toAccountId, accountInfosRegistry),
+      payment.txHash,
+    ]
+      .join(' ')
+      .toLowerCase(),
+  }
+}
+
 const findTokenBySearchValue = (
   searchValue: string,
   token?: BraveWallet.BlockchainToken,
@@ -128,10 +155,13 @@ const findTokenBySearchValue = (
 }
 
 export const filterTransactionsBySearchValue = (
-  txs: SearchableTransaction[],
+  txs: Array<SearchableTransaction | SearchableReceivedPayment>,
   lowerCaseSearchValue: string,
 ) => {
   return txs.filter((tx) => {
+    if (isReceivedPayment(tx)) {
+      return tx.searchText.includes(lowerCaseSearchValue)
+    }
     return (
       // Tokens
       findTokenBySearchValue(lowerCaseSearchValue, tx.token)

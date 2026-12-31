@@ -11,16 +11,46 @@
 #include <vector>
 
 #include "base/files/scoped_temp_dir.h"
+#include "base/strings/cstring_view.h"
+#include "base/test/gmock_expected_support.h"
 #include "brave/components/brave_wallet/browser/zcash/zcash_test_utils.h"
 #include "brave/components/brave_wallet/common/common_utils.h"
 #include "sql/database.h"
 #include "sql/meta_table.h"
 #include "sql/statement.h"
+#include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
 namespace brave_wallet {
 
 namespace {
+
+constexpr OrchardAddrRawPart kChangeAddress = {1};
+
+ZCashTxId MakeTxId(uint8_t byte) {
+  ZCashTxId tx_id;
+  tx_id.fill(byte);
+  return tx_id;
+}
+
+OrchardNote MakeNoteOfTransaction(const mojom::AccountIdPtr& account_id,
+                                  uint32_t block_id,
+                                  uint8_t seed,
+                                  const ZCashTxId& tx_id) {
+  auto note = GenerateMockOrchardNote(account_id, block_id, seed);
+  note.tx_id = tx_id;
+  note.block_time = block_id * 10;
+  return note;
+}
+
+OrchardNoteSpend MakeSpendOfTransaction(const mojom::AccountIdPtr& account_id,
+                                        uint32_t block_id,
+                                        uint8_t seed,
+                                        const ZCashTxId& tx_id) {
+  auto spend = GenerateMockNoteSpend(account_id, block_id, seed);
+  spend.tx_id = tx_id;
+  return spend;
+}
 
 // Creates a v2 orchard SQLite database at |db_path| with minimal test data for
 // |account_id|. Used to verify the v2→v3 schema upgrade.
@@ -145,6 +175,26 @@ void PopulateOrchardV2DatabaseForTesting(  // IN-TEST
     stmt.BindInt64(2, mark);
     CHECK(stmt.Run());
   }
+}
+
+// Turns a database with the current schema into a v3 one.
+void DowngradeToV3ForTesting(const base::FilePath& db_path) {
+  static constexpr base::cstring_view kStatements[] = {
+      "ALTER TABLE notes DROP COLUMN tx_id;",
+      "ALTER TABLE notes DROP COLUMN block_time;",
+      "ALTER TABLE spent_notes DROP COLUMN spent_tx_id;",
+      "ALTER TABLE notes_ironwood DROP COLUMN tx_id;",
+      "ALTER TABLE notes_ironwood DROP COLUMN block_time;",
+      "ALTER TABLE spent_notes_ironwood DROP COLUMN spent_tx_id;"};
+
+  sql::Database database(sql::Database::Tag("DowngradeToV3"));
+  CHECK(database.Open(db_path));
+  for (base::cstring_view statement : kStatements) {
+    CHECK(database.Execute(statement));
+  }
+  sql::MetaTable meta_table;
+  CHECK(meta_table.Init(&database, /*version=*/3, /*compatible_version=*/3));
+  CHECK(meta_table.SetVersionNumber(3));
 }
 
 }  // namespace
@@ -1969,6 +2019,198 @@ TEST_F(OrchardStorageTest, MigrateV2ToV3_CheckpointsPrimaryKeyIsPerAccount) {
       migrated_storage.GetCheckpoint(OrchardPool::kOrchard, account_id_2, 1)
           .value()
           .has_value());
+}
+
+TEST_F(OrchardStorageTest, MigrateV2ToV4) {
+  auto account_id = MakeIndexBasedAccountId(mojom::CoinType::ZEC,
+                                            mojom::KeyringId::kZCashMainnet,
+                                            mojom::AccountKind::kDerived, 0);
+  base::FilePath db_path = temp_dir_.GetPath().AppendASCII("orchard_v2.db");
+  PopulateOrchardV2DatabaseForTesting(db_path, account_id);
+
+  OrchardStorage migrated_storage(db_path);
+  ASSERT_TRUE(migrated_storage.EnsureDbInit());
+  ASSERT_TRUE(migrated_storage
+                  .UpdateNotes(
+                      OrchardPool::kOrchard, account_id,
+                      {MakeNoteOfTransaction(account_id, 110, 11, MakeTxId(1))},
+                      {}, 110, "hash110")
+                  .has_value());
+  ASSERT_TRUE(migrated_storage
+                  .UpdateNotes(
+                      OrchardPool::kIronwood, account_id,
+                      {MakeNoteOfTransaction(account_id, 111, 12, MakeTxId(2))},
+                      {}, 111, "hash111")
+                  .has_value());
+
+  EXPECT_THAT(migrated_storage.GetReceivedPayments(account_id, kChangeAddress),
+              base::test::ValueIs(testing::ElementsAre(
+                  OrchardReceivedPayment{MakeTxId(2), OrchardPool::kIronwood,
+                                         120, 1110},
+                  OrchardReceivedPayment{MakeTxId(1), OrchardPool::kOrchard,
+                                         110, 1100})));
+}
+
+TEST_F(OrchardStorageTest, MigrateV3ToV4) {
+  auto account_id = MakeIndexBasedAccountId(mojom::CoinType::ZEC,
+                                            mojom::KeyringId::kZCashMainnet,
+                                            mojom::AccountKind::kDerived, 0);
+  base::FilePath db_path = temp_dir_.GetPath().AppendASCII("orchard_v3.db");
+  {
+    OrchardStorage storage(db_path);
+    ASSERT_TRUE(storage.EnsureDbInit());
+    ASSERT_TRUE(storage.RegisterAccount(account_id, 100).has_value());
+    for (OrchardPool pool : {OrchardPool::kOrchard, OrchardPool::kIronwood}) {
+      ASSERT_TRUE(
+          storage
+              .UpdateNotes(pool, account_id,
+                           {GenerateMockOrchardNote(account_id, 101, 1),
+                            GenerateMockOrchardNote(account_id, 102, 2)},
+                           {GenerateMockNoteSpend(account_id, 103, 1)}, 105,
+                           "hash105")
+              .has_value());
+    }
+  }
+  DowngradeToV3ForTesting(db_path);
+
+  OrchardStorage migrated_storage(db_path);
+  for (OrchardPool pool : {OrchardPool::kOrchard, OrchardPool::kIronwood}) {
+    SCOPED_TRACE(static_cast<int>(pool));
+    EXPECT_THAT(migrated_storage.GetSpendableNotes(pool, account_id),
+                base::test::ValueIs(testing::ElementsAre(
+                    GenerateMockOrchardNote(account_id, 102, 2))));
+  }
+  // The transactions of the existing notes aren't known.
+  EXPECT_THAT(migrated_storage.GetReceivedPayments(account_id, kChangeAddress),
+              base::test::ValueIs(testing::IsEmpty()));
+
+  ASSERT_TRUE(migrated_storage
+                  .UpdateNotes(
+                      OrchardPool::kOrchard, account_id,
+                      {MakeNoteOfTransaction(account_id, 110, 11, MakeTxId(1))},
+                      {}, 110, "hash110")
+                  .has_value());
+  ASSERT_TRUE(migrated_storage
+                  .UpdateNotes(
+                      OrchardPool::kIronwood, account_id,
+                      {MakeNoteOfTransaction(account_id, 111, 12, MakeTxId(2))},
+                      {MakeSpendOfTransaction(account_id, 111, 2, MakeTxId(2))},
+                      111, "hash111")
+                  .has_value());
+  EXPECT_THAT(migrated_storage.GetReceivedPayments(account_id, kChangeAddress),
+              base::test::ValueIs(testing::ElementsAre(OrchardReceivedPayment{
+                  MakeTxId(1), OrchardPool::kOrchard, 110, 1100})));
+}
+
+TEST_F(OrchardStorageTest, GetReceivedPayments) {
+  auto account_id = MakeIndexBasedAccountId(mojom::CoinType::ZEC,
+                                            mojom::KeyringId::kZCashMainnet,
+                                            mojom::AccountKind::kDerived, 0);
+  auto other_account_id = MakeIndexBasedAccountId(
+      mojom::CoinType::ZEC, mojom::KeyringId::kZCashMainnet,
+      mojom::AccountKind::kDerived, 1);
+  ASSERT_TRUE(orchard_storage_->RegisterAccount(account_id, 100).has_value());
+  ASSERT_TRUE(
+      orchard_storage_->RegisterAccount(other_account_id, 100).has_value());
+  EXPECT_THAT(orchard_storage_->GetReceivedPayments(account_id, kChangeAddress),
+              base::test::ValueIs(testing::IsEmpty()));
+
+  auto change = MakeNoteOfTransaction(account_id, 103, 5, MakeTxId(3));
+  change.addr = kChangeAddress;
+  ASSERT_TRUE(orchard_storage_
+                  ->UpdateNotes(
+                      OrchardPool::kOrchard, account_id,
+                      {MakeNoteOfTransaction(account_id, 101, 1, MakeTxId(1)),
+                       MakeNoteOfTransaction(account_id, 101, 2, MakeTxId(1)),
+                       MakeNoteOfTransaction(account_id, 102, 3, MakeTxId(2)),
+                       // Has no transaction id.
+                       GenerateMockOrchardNote(account_id, 102, 4), change},
+                      // Transaction 4 is from the account itself.
+                      {MakeSpendOfTransaction(account_id, 104, 3, MakeTxId(4))},
+                      110, "hash110")
+                  .has_value());
+  ASSERT_TRUE(orchard_storage_
+                  ->UpdateNotes(
+                      OrchardPool::kIronwood, account_id,
+                      {MakeNoteOfTransaction(account_id, 101, 1, MakeTxId(1)),
+                       MakeNoteOfTransaction(account_id, 104, 6, MakeTxId(4)),
+                       MakeNoteOfTransaction(account_id, 105, 7, MakeTxId(5))},
+                      {}, 110, "hash110")
+                  .has_value());
+  // Transaction 5 is from the other account.
+  ASSERT_TRUE(
+      orchard_storage_
+          ->UpdateNotes(
+              OrchardPool::kOrchard, other_account_id,
+              {MakeNoteOfTransaction(other_account_id, 101, 8, MakeTxId(1))},
+              {MakeSpendOfTransaction(other_account_id, 105, 8, MakeTxId(5))},
+              110, "hash110")
+          .has_value());
+
+  EXPECT_THAT(
+      orchard_storage_->GetReceivedPayments(account_id, kChangeAddress),
+      base::test::ValueIs(testing::ElementsAre(
+          OrchardReceivedPayment{MakeTxId(5), OrchardPool::kIronwood, 70, 1050},
+          OrchardReceivedPayment{MakeTxId(2), OrchardPool::kOrchard, 30, 1020},
+          OrchardReceivedPayment{MakeTxId(1), OrchardPool::kOrchard, 10 + 20,
+                                 1010},
+          OrchardReceivedPayment{MakeTxId(1), OrchardPool::kIronwood, 10,
+                                 1010})));
+  EXPECT_THAT(
+      orchard_storage_->GetReceivedPayments(other_account_id, kChangeAddress),
+      base::test::ValueIs(testing::ElementsAre(OrchardReceivedPayment{
+          MakeTxId(1), OrchardPool::kOrchard, 80, 1010})));
+
+  // A reorg takes back the payments of the replaced blocks.
+  ASSERT_TRUE(orchard_storage_->HandleChainReorg(account_id, 101, "hash101")
+                  .has_value());
+  EXPECT_THAT(orchard_storage_->GetReceivedPayments(account_id, kChangeAddress),
+              base::test::ValueIs(testing::ElementsAre(
+                  OrchardReceivedPayment{MakeTxId(1), OrchardPool::kOrchard,
+                                         10 + 20, 1010},
+                  OrchardReceivedPayment{MakeTxId(1), OrchardPool::kIronwood,
+                                         10, 1010})));
+}
+
+TEST_F(OrchardStorageTest, GetNullifiersOfTransaction) {
+  auto account_id = MakeIndexBasedAccountId(mojom::CoinType::ZEC,
+                                            mojom::KeyringId::kZCashMainnet,
+                                            mojom::AccountKind::kDerived, 0);
+  auto other_account_id = MakeIndexBasedAccountId(
+      mojom::CoinType::ZEC, mojom::KeyringId::kZCashMainnet,
+      mojom::AccountKind::kDerived, 1);
+  ASSERT_TRUE(orchard_storage_->RegisterAccount(account_id, 100).has_value());
+  ASSERT_TRUE(
+      orchard_storage_->RegisterAccount(other_account_id, 100).has_value());
+  ASSERT_TRUE(
+      orchard_storage_
+          ->UpdateNotes(OrchardPool::kOrchard, account_id,
+                        {MakeNoteOfTransaction(account_id, 101, 1, MakeTxId(1)),
+                         MakeNoteOfTransaction(account_id, 102, 2, MakeTxId(2)),
+                         GenerateMockOrchardNote(account_id, 102, 3)},
+                        {}, 110, "hash110")
+          .has_value());
+  ASSERT_TRUE(orchard_storage_
+                  ->UpdateNotes(
+                      OrchardPool::kIronwood, account_id,
+                      {MakeNoteOfTransaction(account_id, 101, 4, MakeTxId(1))},
+                      {}, 110, "hash110")
+                  .has_value());
+  ASSERT_TRUE(orchard_storage_
+                  ->UpdateNotes(OrchardPool::kOrchard, other_account_id,
+                                {MakeNoteOfTransaction(other_account_id, 101, 5,
+                                                       MakeTxId(1))},
+                                {}, 110, "hash110")
+                  .has_value());
+
+  EXPECT_THAT(
+      orchard_storage_->GetNullifiersOfTransaction(account_id, MakeTxId(1)),
+      base::test::ValueIs(
+          testing::UnorderedElementsAre(GenerateMockNullifier(account_id, 1),
+                                        GenerateMockNullifier(account_id, 4))));
+  EXPECT_THAT(
+      orchard_storage_->GetNullifiersOfTransaction(account_id, MakeTxId(3)),
+      base::test::ValueIs(testing::IsEmpty()));
 }
 
 TEST_F(OrchardStorageTest, OrchardRetainedCheckpoints) {

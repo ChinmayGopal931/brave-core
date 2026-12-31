@@ -82,6 +82,20 @@ class OrchardSyncState {
   base::expected<std::vector<OrchardNoteSpend>, OrchardStorage::Error>
   GetNullifiers(OrchardPool pool, const mojom::AccountIdPtr& account_id);
 
+  // Returns what others paid to the account, latest first.
+  base::expected<std::vector<OrchardReceivedPayment>, OrchardStorage::Error>
+  GetReceivedPayments(const mojom::AccountIdPtr& account_id,
+                      const OrchardAddrRawPart& change_address);
+
+  // Returns the text memos that came with the transaction `tx_id`.
+  // `raw_transaction` is what a server sent for this id. It must contain the
+  // notes that the scan found, so a server can't pass off another memo.
+  virtual base::expected<std::vector<std::string>, OrchardStorage::Error>
+  GetReceivedMemos(const mojom::AccountIdPtr& account_id,
+                   const OrchardFullViewKey& fvk,
+                   const ZCashTxId& tx_id,
+                   const std::vector<uint8_t>& raw_transaction);
+
   base::expected<OrchardStorage::Result, OrchardStorage::Error>
   ApplyScanResults(const mojom::AccountIdPtr& account_id,
                    // Value is used here to allow moving scanned_blocks which
