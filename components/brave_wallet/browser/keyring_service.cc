@@ -475,6 +475,11 @@ struct DerivedAccountInfo {
     if (zcash_ironwood_sync_state_reset) {
       derived_account.SetByDottedPath(kZcashIronwoodSyncStateReset, true);
     }
+    if (zcash_next_shielded_address_index) {
+      derived_account.SetByDottedPath(
+          kZcashNextShieldedIndex,
+          base::NumberToString(*zcash_next_shielded_address_index));
+    }
     if (cardano_next_external_address_index) {
       derived_account.SetByDottedPath(
           kCardanoNextExternalIndex,
@@ -548,6 +553,15 @@ struct DerivedAccountInfo {
       account_info.zcash_ironwood_sync_state_reset = *ironwood_sync_state_reset;
     }
 
+    if (auto zcash_shielded_string =
+            value_dict->FindStrByDottedPath(kZcashNextShieldedIndex)) {
+      uint32_t zcash_shielded_value = 0;
+      if (!base::StringToUint(*zcash_shielded_string, &zcash_shielded_value)) {
+        return std::nullopt;
+      }
+      account_info.zcash_next_shielded_address_index = zcash_shielded_value;
+    }
+
     if (auto* cardano_external_string =
             value_dict->FindStringByDottedPath(kCardanoNextExternalIndex)) {
       uint32_t cardano_external_value = 0;
@@ -579,6 +593,7 @@ struct DerivedAccountInfo {
   std::optional<uint32_t> cardano_next_external_address_index;
   std::optional<uint32_t> cardano_next_internal_address_index;
   std::optional<std::pair<uint64_t, std::string>> zcash_account_birthday;
+  std::optional<uint32_t> zcash_next_shielded_address_index;
   bool zcash_ironwood_sync_state_reset = false;
 };
 
@@ -3686,6 +3701,24 @@ bool KeyringService::SetZCashIronwoodSyncStateReset(
   return false;
 }
 
+bool KeyringService::RenewShieldedAddressForZCashAccount(
+    const mojom::AccountIdPtr& account_id) {
+  CHECK(IsZCashAccount(account_id));
+
+  const auto keyring_id = account_id->keyring_id;
+  auto accounts = GetDerivedAccountsForKeyring(profile_prefs_, keyring_id);
+  for (auto& account : accounts) {
+    if (account_id == account.GetAccountId()) {
+      account.zcash_next_shielded_address_index =
+          account.zcash_next_shielded_address_index.value_or(0) + 1;
+      SetDerivedAccountsForKeyring(profile_prefs_, keyring_id, accounts);
+      NotifyAccountsChanged();
+      return true;
+    }
+  }
+  return false;
+}
+
 void KeyringService::UpdateNextUnusedAddressForZCashAccount(
     const mojom::AccountIdPtr& account_id,
     std::optional<uint32_t> next_receive_index,
@@ -3902,14 +3935,17 @@ mojom::ZCashAccountInfoPtr KeyringService::GetZCashAccountInfo(
           derived_account_info.zcash_account_birthday->second);
     }
 
-    auto unified_address = zcash_keyring->GetUnifiedAddress(
-        *receive_key_id,
-        *mojom::ZCashKeyId::New(account_id->account_index, 0, 0));
+    // The full viewing key of the account finds payments to all of its shielded
+    // addresses, so earlier ones stay valid.
+    auto shielded_key_id = mojom::ZCashKeyId::New(
+        account_id->account_index, 0,
+        derived_account_info.zcash_next_shielded_address_index.value_or(0));
+    auto unified_address =
+        zcash_keyring->GetUnifiedAddress(*receive_key_id, *shielded_key_id);
     if (unified_address) {
       result->unified_address = *unified_address;
     }
-    auto orchard_address = zcash_keyring->GetShieldedAddress(
-        *mojom::ZCashKeyId::New(account_id->account_index, 0, 0));
+    auto orchard_address = zcash_keyring->GetShieldedAddress(*shielded_key_id);
     if (orchard_address) {
       result->orchard_address = orchard_address->address_string;
     }

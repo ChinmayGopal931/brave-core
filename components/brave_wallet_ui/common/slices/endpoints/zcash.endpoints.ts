@@ -61,6 +61,34 @@ export const zcashEndpoints = ({
         'ZcashChainTipStatus',
       ],
     }),
+    renewShieldedAddress: mutation<
+      BraveWallet.ZCashAccountInfo,
+      BraveWallet.AccountId
+    >({
+      queryFn: async (accountId, { endpoint }, _extraOptions, baseQuery) => {
+        try {
+          const { zcashWalletService } = baseQuery(undefined).data
+
+          const { accountInfo } =
+            await zcashWalletService.renewShieldedAddress(accountId)
+
+          if (!accountInfo) {
+            throw new Error('The account is not shielded')
+          }
+
+          return {
+            data: accountInfo,
+          }
+        } catch (error) {
+          return handleEndpointError(
+            endpoint,
+            'Error renewing shielded address: ',
+            error,
+          )
+        }
+      },
+      invalidatesTags: ['ZCashAccountInfo'],
+    }),
     getZCashAccountInfo: query<
       BraveWallet.ZCashAccountInfo | null,
       BraveWallet.AccountId

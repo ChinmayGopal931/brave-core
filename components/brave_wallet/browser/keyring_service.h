@@ -286,6 +286,9 @@ class KeyringService : public mojom::KeyringService {
   bool GetZCashIronwoodSyncStateReset(const mojom::AccountIdPtr& account_id);
   bool SetZCashIronwoodSyncStateReset(const mojom::AccountIdPtr& account_id,
                                       bool value);
+  // Moves the account on to its next shielded address.
+  bool RenewShieldedAddressForZCashAccount(
+      const mojom::AccountIdPtr& account_id);
   void UpdateNextUnusedAddressForZCashAccount(
       const mojom::AccountIdPtr& account_id,
       std::optional<uint32_t> next_receive_index,

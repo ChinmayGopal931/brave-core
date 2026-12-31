@@ -316,6 +316,7 @@ export const {
   useRemoveAccountMutation,
   useRemoveSitePermissionMutation,
   useRemoveUserTokenMutation,
+  useRenewShieldedAddressMutation,
   useRequestSitePermissionMutation,
   useRecoverWalletMutation,
   useRestoreNetworksMutation,

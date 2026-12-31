@@ -2314,6 +2314,11 @@ interface ZCashWalletService {
   GetZCashAccountInfo(AccountId account_id)
       => (ZCashAccountInfo? account_info);
 
+  // Gives the account a new shielded address. The account keeps receiving
+  // funds on its earlier addresses.
+  RenewShieldedAddress(AccountId account_id)
+      => (ZCashAccountInfo? account_info);
+
   ShieldAllFunds(AccountId account_id)
       => (string? tx_id, string? error_message);
 

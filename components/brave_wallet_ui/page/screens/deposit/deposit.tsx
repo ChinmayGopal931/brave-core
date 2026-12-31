@@ -8,6 +8,7 @@ import { skipToken } from '@reduxjs/toolkit/query/react'
 import { Redirect, Route, Switch, useHistory, useParams } from 'react-router'
 import SegmentedControlItem from '@brave/nala/react/segmentedControlItem'
 import Button from '@brave/nala/react/button'
+import Icon from '@brave/nala/react/icon'
 
 // Selectors
 import {
@@ -62,6 +63,7 @@ import {
   useReceiveAddressQuery,
 } from '../../../common/slices/api.slice.extra'
 import { useDebouncedCallback } from '../swap/hooks/useDebouncedCallback'
+import { useNewShieldedAddress } from './hooks/use_new_shielded_address'
 
 // style
 import {
@@ -88,7 +90,8 @@ import {
   SearchAndDropdownWrapper,
   BackButton,
   BackIcon,
-  FilterTokenRow, //
+  FilterTokenRow,
+  NewAddressText,
 } from './deposit.style'
 
 // components
@@ -592,6 +595,20 @@ function DepositAccount() {
 
   // custom hooks
   const { copyToClipboard, isCopied, resetCopyState } = useCopyToClipboard()
+  const isShieldedAccount =
+    isZCashShieldedTransactionsEnabled
+    && selectedAccount?.accountId.coin === BraveWallet.CoinType.ZEC
+    && !!zcashAccountInfo?.accountShieldBirthday
+  const {
+    accountInfo: renewedAccountInfo,
+    isError: hasRenewAddressError,
+    renewAddress,
+  } = useNewShieldedAddress(
+    isShieldedAccount ? selectedAccount.accountId : undefined,
+  )
+  const shieldedAccountInfo = hasRenewAddressError
+    ? zcashAccountInfo
+    : renewedAccountInfo
 
   // memos & computed
   const needsAccount =
@@ -632,28 +649,24 @@ function DepositAccount() {
       return polkadotAddress ?? ''
     }
 
-    if (
-      isZCashShieldedTransactionsEnabled
-      && selectedAccount?.accountId.coin === BraveWallet.CoinType.ZEC
-      && zcashAccountInfo?.accountShieldBirthday
-    ) {
+    if (isShieldedAccount) {
       switch (selectedZCashAddressOption) {
         case 'unified':
-          return zcashAccountInfo.unifiedAddress
+          return shieldedAccountInfo?.unifiedAddress
         case 'shielded':
-          return zcashAccountInfo.orchardAddress
+          return shieldedAccountInfo?.orchardAddress
         default:
-          return zcashAccountInfo.nextTransparentReceiveAddress.addressString
+          return shieldedAccountInfo?.nextTransparentReceiveAddress
+            .addressString
       }
     }
     return receiveAddress
   }, [
     isPolkadotAccount,
     polkadotAddress,
-    isZCashShieldedTransactionsEnabled,
-    selectedAccount,
+    isShieldedAccount,
     receiveAddress,
-    zcashAccountInfo,
+    shieldedAccountInfo,
     selectedZCashAddressOption,
   ])
 
@@ -852,6 +865,31 @@ function DepositAccount() {
             </Row>
 
             {isCopied && <CopiedToClipboardConfirmation />}
+
+            {isShieldedAccount && selectedZCashAddressOption === 'shielded' && (
+              <Column gap='8px'>
+                <NewAddressText
+                  textSize='12px'
+                  textColor='tertiary'
+                >
+                  {getLocale(S.BRAVE_WALLET_NEW_SHIELDED_ADDRESS_DESCRIPTION)}
+                </NewAddressText>
+                <Button
+                  kind='plain'
+                  size='small'
+                  onClick={() => {
+                    resetCopyState()
+                    renewAddress()
+                  }}
+                >
+                  <Icon
+                    slot='icon-before'
+                    name='refresh'
+                  />
+                  {getLocale(S.BRAVE_WALLET_NEW_SHIELDED_ADDRESS)}
+                </Button>
+              </Column>
+            )}
           </>
         ) : (
           <Skeleton

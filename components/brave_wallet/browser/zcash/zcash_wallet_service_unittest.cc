@@ -6,10 +6,12 @@
 #include "brave/components/brave_wallet/browser/zcash/zcash_wallet_service.h"
 
 #include <array>
+#include <cstdint>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 
 #include "base/functional/callback_helpers.h"
@@ -42,6 +44,8 @@
 #include "build/build_config.h"
 #include "components/grit/brave_components_strings.h"
 #include "components/sync_preferences/testing_pref_service_syncable.h"
+#include "mojo/public/cpp/bindings/pending_remote.h"
+#include "mojo/public/cpp/bindings/receiver.h"
 #include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "ui/base/l10n/l10n_util.h"
@@ -181,6 +185,33 @@ class MockOrchardSyncState : public OrchardSyncState {
                    const mojom::AccountIdPtr& account_id,
                    uint32_t chain_tip_height,
                    uint32_t min_confirmations));
+};
+
+class TestZCashWalletServiceObserver
+    : public mojom::ZCashWalletServiceObserver {
+ public:
+  mojo::PendingRemote<mojom::ZCashWalletServiceObserver> GetRemote() {
+    return receiver_.BindNewPipeAndPassRemote();
+  }
+
+  mojom::ZCashShieldSyncStatusPtr WaitForStatus() {
+    return std::get<mojom::ZCashShieldSyncStatusPtr>(status_.Take());
+  }
+
+  // mojom::ZCashWalletServiceObserver
+  void OnSyncStart(mojom::AccountIdPtr account_id) override {}
+  void OnSyncStatusUpdate(mojom::AccountIdPtr account_id,
+                          mojom::ZCashShieldSyncStatusPtr status) override {
+    status_.SetValue(std::move(account_id), std::move(status));
+  }
+  void OnSyncStop(mojom::AccountIdPtr account_id) override {}
+  void OnSyncError(mojom::AccountIdPtr account_id,
+                   const std::string& error) override {}
+
+ private:
+  base::test::TestFuture<mojom::AccountIdPtr, mojom::ZCashShieldSyncStatusPtr>
+      status_;
+  mojo::Receiver<mojom::ZCashWalletServiceObserver> receiver_{this};
 };
 
 }  // namespace
@@ -1581,6 +1612,61 @@ TEST_F(ZCashWalletServiceUnitTest, ZCashAccountInfo) {
               "u1dl9dtss80tsutx3xfje4vlndwhc2f2pernhhpxfsz9vw6nr0zz"
               "lkw9p2m22xjcn5588fp3tnta9uqhpk4nh06xumwvt8ff7w653g5pvk");
   }
+}
+
+TEST_F(ZCashWalletServiceUnitTest, RenewShieldedAddress) {
+  const auto old_account_info =
+      keyring_service()->GetZCashAccountInfo(account_id());
+  ASSERT_TRUE(old_account_info);
+
+  base::test::TestFuture<mojom::ZCashAccountInfoPtr> future;
+  zcash_wallet_service_->RenewShieldedAddress(account_id(),
+                                              future.GetCallback());
+  const auto account_info = future.Take();
+  ASSERT_TRUE(account_info);
+  EXPECT_NE(account_info->orchard_address, old_account_info->orchard_address);
+  EXPECT_EQ(
+      account_info->orchard_address,
+      keyring_service()->GetZCashAccountInfo(account_id())->orchard_address);
+
+  // Other coins have no shielded addresses.
+  zcash_wallet_service_->RenewShieldedAddress(
+      GetAccountUtils().EnsureEthAccount(0)->account_id.Clone(),
+      future.GetCallback());
+  EXPECT_FALSE(future.Take());
+}
+
+TEST_F(ZCashWalletServiceUnitTest, NewObserverGetsStatusOfRunningSync) {
+  // With Ironwood a sync starts with a rewind.
+  base::test::ScopedFeatureList feature_list;
+  feature_list.InitAndEnableFeatureWithParameters(
+      features::kBraveWalletZCashFeature,
+      {{"zcash_shielded_transactions_enabled", "true"},
+       {"zcash_ironwood_enabled", "false"}});
+
+  constexpr uint32_t kAccountBirthday = kNu5BlockUpdate + 100u;
+  constexpr uint32_t kChainTip = kNu5BlockUpdate + 500u;
+  keyring_service()->SetZCashAccountBirthday(
+      account_id(),
+      mojom::ZCashAccountShieldBirthday::New(kAccountBirthday, "hash"));
+  ON_CALL(zcash_rpc(), GetLatestBlock(_, _))
+      .WillByDefault([&](const std::string& chain_id,
+                         ZCashRpc::GetLatestBlockCallback callback) {
+        std::move(callback).Run(
+            zcash::mojom::BlockID::New(kChainTip, std::vector<uint8_t>()));
+      });
+
+  // The sync doesn't get any blocks, so it keeps running with its first status.
+  TestZCashWalletServiceObserver observer;
+  zcash_wallet_service_->AddObserver(observer.GetRemote());
+  zcash_wallet_service_->StartShieldSync(account_id(), 0, base::DoNothing());
+  const auto status = observer.WaitForStatus();
+  EXPECT_EQ(status->start_block, kAccountBirthday);
+  EXPECT_EQ(status->end_block, kChainTip);
+
+  TestZCashWalletServiceObserver new_observer;
+  zcash_wallet_service_->AddObserver(new_observer.GetRemote());
+  EXPECT_EQ(new_observer.WaitForStatus(), status);
 }
 
 TEST_F(ZCashWalletServiceUnitTest, ValidateShielding) {

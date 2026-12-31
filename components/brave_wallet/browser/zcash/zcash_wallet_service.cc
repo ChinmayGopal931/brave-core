@@ -127,6 +127,17 @@ void ZCashWalletService::GetZCashAccountInfo(
   std::move(callback).Run(keyring_service_->GetZCashAccountInfo(account_id));
 }
 
+void ZCashWalletService::RenewShieldedAddress(
+    mojom::AccountIdPtr account_id,
+    RenewShieldedAddressCallback callback) {
+  if (!IsZCashAccount(account_id) ||
+      !keyring_service_->RenewShieldedAddressForZCashAccount(account_id)) {
+    std::move(callback).Run(nullptr);
+    return;
+  }
+  std::move(callback).Run(keyring_service_->GetZCashAccountInfo(account_id));
+}
+
 void ZCashWalletService::MakeAccountShielded(
     mojom::AccountIdPtr account_id,
     uint32_t account_birthday_block,

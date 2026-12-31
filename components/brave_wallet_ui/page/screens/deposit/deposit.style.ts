@@ -125,3 +125,8 @@ export const FilterTokenRow = styled.div<{
     ${(p) => (p.horizontalPadding !== undefined ? p.horizontalPadding : 0)}px;
   margin-bottom: ${(p) => (p.isV2 ? '16px' : 0)};
 `
+
+export const NewAddressText = styled(Text)`
+  max-width: 340px;
+  text-align: center;
+`

@@ -88,6 +88,8 @@ class ZCashWalletService : public mojom::ZCashWalletService,
 
   void GetZCashAccountInfo(mojom::AccountIdPtr account_id,
                            GetZCashAccountInfoCallback callback) override;
+  void RenewShieldedAddress(mojom::AccountIdPtr account_id,
+                            RenewShieldedAddressCallback callback) override;
 
   void MakeAccountShielded(mojom::AccountIdPtr account_id,
                            uint32_t account_birthday_block,

@@ -63,6 +63,7 @@
 #include "brave/components/brave_wallet/common/hex_utils.h"
 #include "brave/components/brave_wallet/common/switches.h"
 #include "brave/components/brave_wallet/common/test_utils.h"  // IWYU pragma: keep
+#include "brave/components/brave_wallet/common/zcash_utils.h"
 #include "components/grit/brave_components_strings.h"
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
@@ -5944,6 +5945,47 @@ TEST_F(KeyringServiceUnitTest, PrivacyPoolsKeyIsEmptyWithoutPrivateBalance) {
   KeyringService service(json_rpc_service(), GetPrefs(), GetLocalState());
   ASSERT_TRUE(RestoreWallet(&service, kMnemonicAbandonAbandon, "brave", false));
   EXPECT_TRUE(service.privacy_pools_key().empty());
+}
+
+TEST_F(KeyringServiceUnitTest, RenewShieldedAddressForZCashAccount) {
+  base::test::ScopedFeatureList feature_list;
+  feature_list.InitWithFeaturesAndParameters(
+      {{features::kBraveWalletZCashFeature,
+        {{"zcash_shielded_transactions_enabled", "true"}}}},
+      {});
+
+  KeyringService service(json_rpc_service(), GetPrefs(), GetLocalState());
+
+  ASSERT_TRUE(RestoreWallet(&service, kMnemonicAbandonAbandon, "brave", false));
+  auto zec_acc = GetAccountUtils(&service).EnsureZecAccount(0);
+  ASSERT_TRUE(zec_acc);
+  const auto& account_id = zec_acc->account_id;
+
+  auto first = service.GetZCashAccountInfo(account_id);
+  EXPECT_EQ(
+      GetOrchardRawBytes(*first->orchard_address, false),
+      service.GetOrchardRawBytes(account_id, mojom::ZCashKeyId::New(0, 0, 0)));
+
+  NiceMock<TestKeyringServiceObserver> observer(service);
+  EXPECT_CALL(observer, AccountsChanged());
+  EXPECT_TRUE(service.RenewShieldedAddressForZCashAccount(account_id));
+  observer.WaitAndVerify();
+
+  auto second = service.GetZCashAccountInfo(account_id);
+  EXPECT_EQ(
+      GetOrchardRawBytes(*second->orchard_address, false),
+      service.GetOrchardRawBytes(account_id, mojom::ZCashKeyId::New(0, 0, 1)));
+  EXPECT_NE(first->orchard_address, second->orchard_address);
+  EXPECT_NE(first->unified_address, second->unified_address);
+  // The transparent addresses and the one for shielding are not affected.
+  EXPECT_EQ(first->next_transparent_receive_address,
+            second->next_transparent_receive_address);
+  EXPECT_EQ(first->orchard_internal_address, second->orchard_internal_address);
+
+  // An account that doesn't exist.
+  auto other_account_id = account_id.Clone();
+  other_account_id->account_index = 5;
+  EXPECT_FALSE(service.RenewShieldedAddressForZCashAccount(other_account_id));
 }
 
 TEST_F(KeyringServiceUnitTest, ZCashIronwoodSyncStateResetPref) {
