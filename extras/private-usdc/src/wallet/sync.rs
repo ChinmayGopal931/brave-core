@@ -1,0 +1,113 @@
+// Copyright (c) 2026 The Brave Authors. All rights reserved.
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
+use serde_json::json;
+
+use super::Wallet;
+use crate::{
+    abi::Words,
+    note::find_notes,
+    pool::{ChainState, Lists, Pool},
+    request::{node_result, Answer, Quantity, Request},
+    Config, Error,
+};
+
+/// Blocks that are read again in every sync, in case the chain dropped some.
+const REORG_BLOCKS: u64 = 64;
+
+/// The most log requests in one sync. The whole history of the pool needs 2,300
+/// at the end of 2026.
+const MAX_LOG_REQUESTS: u64 = 20_000;
+
+/// What a sync waits for.
+pub(super) enum Round {
+    /// The lists of the server and the number of the last block.
+    Head,
+    /// The contracts in block `head` and the events since block `from`.
+    Chain { lists: Lists, from: u64, head: u64, request_count: usize },
+}
+
+impl Wallet {
+    /// Starts a sync and returns its first requests. Give the answers to
+    /// [`Self::continue_sync`], and so on until there are no more requests.
+    pub fn start_sync(&mut self) -> Vec<Request> {
+        self.round = Some(Round::Head);
+        let Config { lists, chain_id, .. } = &self.config;
+        vec![
+            Request::get(
+                format!("{lists}/{chain_id}/public/mt-leaves"),
+                ("X-Pool-Scope", self.config.scope().to_string()),
+            ),
+            Request::node("eth_blockNumber", json!([])),
+        ]
+    }
+
+    /// `answers` is a JSON array with the bodies in the order of the requests
+    /// and null for a request that failed. Only the lists may be missing. A
+    /// sync that fails doesn't change the balance.
+    pub fn continue_sync(&mut self, answers: &str) -> Result<Vec<Request>, Error> {
+        let answers: Vec<Answer> = serde_json::from_str(answers)?;
+        match self.round.take().ok_or(Error::NoSyncRunning)? {
+            Round::Head => {
+                let [lists, head] = answers[..] else { return Err(Error::MissingAnswer) };
+                let Quantity(head) = node_result(head)?;
+                let from = self
+                    .pool
+                    .as_ref()
+                    .map_or(0, |pool| pool.head.saturating_sub(REORG_BLOCKS))
+                    .max(self.config.start_block);
+                let log_range = u64::from(self.config.log_range.get());
+                if head < from || (head - from) / log_range > MAX_LOG_REQUESTS {
+                    return Err(Error::InvalidHead(head));
+                }
+                let requests = self.chain_requests(from, head);
+                self.round = Some(Round::Chain {
+                    lists: Lists::parse(lists),
+                    from,
+                    head,
+                    request_count: requests.len(),
+                });
+                Ok(requests)
+            }
+            Round::Chain { lists, from, head, request_count } => {
+                if answers.len() != request_count {
+                    return Err(Error::MissingAnswer);
+                }
+                let chain = ChainState::parse(&answers)?;
+                let pool = Pool::new(self.pool.take(), lists, chain, from, head);
+                self.notes = find_notes(&self.keys, &pool.events);
+                self.pool = Some(pool);
+                Ok(vec![])
+            }
+        }
+    }
+
+    /// [`ChainState::parse`] reads the answers in this order.
+    fn chain_requests(&self, from: u64, head: u64) -> Vec<Request> {
+        let Config { entrypoint, pool, token, log_range, .. } = self.config;
+        let call = |to, call: Words| {
+            let block = format!("{head:#x}");
+            Request::node("eth_call", json!([{ "to": to, "data": call.hex() }, block]))
+        };
+        let logs = |first: u64| {
+            let last = first.saturating_add(u64::from(log_range.get()) - 1).min(head);
+            let filter = json!({
+                "address": pool,
+                "fromBlock": format!("{first:#x}"),
+                "toBlock": format!("{last:#x}"),
+            });
+            Request::node("eth_getLogs", json!([filter]))
+        };
+        [
+            call(pool, Words::call("currentRoot()")),
+            call(pool, Words::call("currentTreeSize()")),
+            call(entrypoint, Words::call("latestRoot()")),
+            call(entrypoint, Words::call("assetConfig(address)").address(token)),
+        ]
+        .into_iter()
+        .chain((from..=head).step_by(log_range.get() as usize).map(logs))
+        .collect()
+    }
+}

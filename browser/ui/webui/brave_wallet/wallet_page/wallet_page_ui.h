@@ -11,8 +11,10 @@
 #include "brave/components/brave_rewards/core/buildflags/buildflags.h"
 #include "brave/components/brave_wallet/browser/wallet_handler.h"
 #include "brave/components/brave_wallet/common/brave_wallet.mojom.h"
+#include "brave/components/brave_wallet/common/buildflags/buildflags.h"
 #include "brave/components/brave_wallet/common/ledger_bridge.mojom.h"
 #include "brave/components/brave_wallet/common/wallet_privacy.mojom-forward.h"
+#include "brave/components/brave_wallet/common/wallet_shield.mojom-forward.h"
 #include "brave/components/brave_wallet/common/wallet_site.mojom-forward.h"
 #include "brave/components/brave_wallet/common/wallet_touch_id.mojom-forward.h"
 #include "build/build_config.h"
@@ -31,6 +33,7 @@
 namespace brave_wallet {
 class WalletPageHandler;
 class WalletPrivacyHandler;
+class WalletShieldHandler;
 class WalletSiteHandler;
 class WalletTouchIdHandler;
 
@@ -64,6 +67,11 @@ class WalletPageUI : public ui::MojoWebUIController,
 #if BUILDFLAG(IS_MAC)
   void BindInterface(
       mojo::PendingReceiver<mojom::WalletTouchIdHandler> receiver);
+#endif
+
+#if BUILDFLAG(ENABLE_BRAVE_WALLET_PRIVATE_BALANCE)
+  void BindInterface(
+      mojo::PendingReceiver<mojom::WalletShieldHandler> receiver);
 #endif
 
   // Called with `LedgerBridge` coming from untrusted subframe.
@@ -115,6 +123,9 @@ class WalletPageUI : public ui::MojoWebUIController,
   std::unique_ptr<WalletSiteHandler> site_handler_;
 #if BUILDFLAG(IS_MAC)
   std::unique_ptr<WalletTouchIdHandler> touch_id_handler_;
+#endif
+#if BUILDFLAG(ENABLE_BRAVE_WALLET_PRIVATE_BALANCE)
+  std::unique_ptr<WalletShieldHandler> shield_handler_;
 #endif
 
   mojo::Receiver<mojom::LedgerBridgeService> service_receiver_{this};

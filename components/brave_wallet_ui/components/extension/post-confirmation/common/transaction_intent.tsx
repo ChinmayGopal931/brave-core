@@ -28,6 +28,7 @@ import {
 import { getCoinFromTxDataUnion } from '$wallet/utils/network-utils'
 import { getAddressLabel } from '$wallet/utils/account-utils'
 import { openCrossSiteUrl } from '$wallet/utils/block-explorer-utils'
+import { getShieldDeposit } from '$wallet/utils/shield_utils'
 import Amount from '$wallet/utils/amount'
 
 // Queries
@@ -475,7 +476,10 @@ export const TransactionIntent = (props: Props) => {
     )
   }
 
-  if (!transactionFailed && isRevokeTransaction(transaction)) {
+  if (
+    !transactionFailed
+    && (isRevokeTransaction(transaction) || getShieldDeposit(transaction))
+  ) {
     return (
       <Row
         gap='4px'

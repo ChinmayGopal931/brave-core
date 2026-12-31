@@ -70,6 +70,9 @@ source_set("wallet_page") {
   if (is_mac) {
     deps += [ "//brave/components/brave_wallet/browser/touch_id" ]
   }
+  if (enable_brave_wallet_private_balance) {
+    deps += [ "//brave/browser/ui/webui/brave_wallet:wallet_shield_handler" ]
+  }
 }
 
 source_set("browser_tests") {

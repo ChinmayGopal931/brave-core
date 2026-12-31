@@ -7,6 +7,7 @@ import {
   createEmptyTokenBalancesRegistry,
   getBalance,
   getPercentAmount,
+  parseTokenBalance,
   setBalance,
 } from './balance-utils'
 
@@ -114,6 +115,24 @@ describe('getBalance', () => {
     expect(
       getBalance(mockAccount.accountId, mockBinanceCoinErc20Token, undefined),
     ).toBe('')
+  })
+})
+
+describe('parseTokenBalance', () => {
+  it.each([
+    ['1.5', '1500000'],
+    [' 7 ', '7000000'],
+    ['.5', '500000'],
+    ['0.000001', '1'],
+    ['0.0000001', undefined],
+    ['0', undefined],
+    ['-1', undefined],
+    ['0x10', undefined],
+    ['1e3', undefined],
+    ['.', undefined],
+    ['', undefined],
+  ])('parses "%s"', (text, balance) => {
+    expect(parseTokenBalance(text, 6)).toBe(balance)
   })
 })
 

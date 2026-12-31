@@ -7,6 +7,7 @@ import { createSlice, PayloadAction } from '@reduxjs/toolkit'
 
 import { BraveWallet, UIState } from '../../constants/types'
 import { walletApi } from './api.slice'
+import { selectPendingTransactions } from './entities/transaction.entity'
 import { SetTransactionProviderErrorType } from '../constants/action_types'
 import {
   setSelectedTransactionId,
@@ -60,9 +61,7 @@ export const createUISlice = (initialState: UIState = defaultUIState) => {
           // set the the first pending transaction as the selected pending tx
           // if there is not one already
           if (!state.selectedPendingTransactionId) {
-            const firstPendingTx = payload.find(
-              (tx) => tx.txStatus === BraveWallet.TransactionStatus.Unapproved,
-            )
+            const firstPendingTx = selectPendingTransactions(payload).at(0)
             if (firstPendingTx) {
               state.selectedPendingTransactionId = firstPendingTx.id
             }

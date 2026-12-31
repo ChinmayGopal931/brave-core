@@ -1,0 +1,74 @@
+# Private USDC
+
+The library behind the wallet's "Private balance" page. It keeps a USDC balance
+in [Privacy Pools](https://docs.privacypools.com) and pays from it without a
+public link to the accounts that filled it.
+
+**Experimental, not audited. Don't use it with money that you can't lose.**
+
+- **Shield:** a public account deposits USDC. 0xbow, the company behind the
+  pool, looks at each deposit before it can be spent in private.
+- **Pay:** the library makes a zero-knowledge proof that the money comes from an
+  approved deposit, without saying which one. A relayer sends the transaction
+  and takes its fee in USDC, so the receiver needs no ETH.
+- **Recover:** the secrets come from the recovery phrase, in the same way as in
+  Kohaku, the wallet toolkit of the Ethereum Foundation
+  (`@kohaku-eth/privacy-pools`).
+
+The library never opens a connection, reads a file or starts a thread. It tells
+the wallet which requests it needs and the wallet sends them, through Tor if
+that is on. The lists of deposits come from a server, so they only count if they
+give the Merkle root that the contract has.
+
+[`shield.h`](include/shield.h) describes the C interface. The code behind it is
+in `src`:
+
+| Module                 | What it does                                       |
+| ---------------------- | -------------------------------------------------- |
+| `wallet/`              | Sync, balance, deposit, quote and payment          |
+| `pool.rs`, `note.rs`   | What a sync finds out and what of it is the user's |
+| `keys.rs`              | The secrets of each deposit and of each payment    |
+| `tree.rs`              | The Merkle trees of all and of approved deposits   |
+| `prove/`               | The Groth16 proof with the circuit files of 0xbow  |
+| `abi.rs`, `request.rs` | Contract calls and HTTP requests                   |
+| `ffi.rs`               | The C interface                                    |
+
+## Build and use it
+
+The library isn't part of the browser: it needs a review first, and the files of
+the circuit are built with circomlib, which is GPL-3.0. Development builds of
+the browser (`enable_brave_wallet_private_balance`) can load it from a folder.
+`build.py` needs Rust and makes that folder:
+
+```sh
+python3 build.py ~/shield
+```
+
+Then start the browser with `--wallet-shield-library-dir=$HOME/shield`. A
+`config.json` in the folder can replace the servers or the pool, see
+`shield_new` in `shield.h`.
+
+## Test
+
+```sh
+cargo test --release
+SHIELD_LIBRARY_DIR=~/shield cargo test --release -- --ignored
+```
+
+The first command compares the secrets with those of Kohaku and the Merkle tree
+with roots of the real contract, and runs the wallet against a pretend pool. The
+second one makes real proofs with the files of `build.py`.
+
+## Limits
+
+- The proofs use the curve BN254. In December 2026 the Ethereum Foundation
+  [said](https://blog.ethereum.org/2026/12/06/bn254-security-warning) that it
+  "should now be treated as insecure". Whoever breaks it can make false proofs
+  and take money that others put into the pool.
+- 0xbow decides which deposits are approved. The contract lets the depositor
+  take back one that isn't, in public, but the page can't do that yet.
+- One payment can be at most as large as what is left of the largest approved
+  deposit.
+- The amounts and times of deposits and payments are public. Unusual ones can be
+  matched.
+- The relayer sees the receiver and the amount, and can refuse a payment.

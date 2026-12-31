@@ -22,7 +22,10 @@ import {
 } from '../../common/hooks/use_portfolio_accounts'
 
 // Utils
-import { isPrivacyPageAvailable } from '$wallet/utils/feature_utils'
+import {
+  isPrivacyPageAvailable,
+  isPrivateBalanceEnabled,
+} from '$wallet/utils/feature_utils'
 
 // Styles
 import { DefaultPageWrapper } from '../../components/shared/style'
@@ -62,6 +65,9 @@ import { AccountDetails } from '../screens/account_details/account_details'
 import { Swap } from '../screens/swap/swap'
 import { Privacy } from '../screens/privacy/privacy'
 import { Approvals } from '../screens/approvals/approvals'
+import {
+  PrivateBalance, //
+} from '../screens/private_balance/private_balance'
 import { SendScreen } from '../screens/send/send_screen/send_screen'
 
 export const UnlockedWalletRoutes = () => {
@@ -235,6 +241,12 @@ export const UnlockedWalletRoutes = () => {
         {isPrivacyPageAvailable() && (
           <Route path={WalletRoutes.Privacy}>
             <Privacy />
+          </Route>
+        )}
+
+        {isPrivateBalanceEnabled() && (
+          <Route path={WalletRoutes.PrivateBalance}>
+            <PrivateBalance />
           </Route>
         )}
 

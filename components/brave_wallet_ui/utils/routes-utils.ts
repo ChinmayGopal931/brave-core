@@ -16,7 +16,10 @@ import {
 } from '../constants/types'
 import { LOCAL_STORAGE_KEYS } from '../common/constants/local-storage-keys'
 import { SUPPORT_LINKS } from '../common/constants/support_links'
-import { isPrivacyPageAvailable } from './feature_utils'
+import {
+  isPrivacyPageAvailable,
+  isPrivateBalanceEnabled,
+} from './feature_utils'
 
 // Proxy
 import getWalletPageApiProxy from '../page/wallet_page_api_proxy'
@@ -147,6 +150,7 @@ export function isPersistableSessionRoute(
     /**
      * These pages only exist while their feature is available.
      */
+    || (isPrivateBalanceEnabled() && routePath === WalletRoutes.PrivateBalance)
     || (isPrivacyPageAvailable() && routePath === WalletRoutes.Privacy)
   )
 }

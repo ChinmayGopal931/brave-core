@@ -12,6 +12,9 @@ import {
   SerializableTransactionInfo,
 } from '$wallet/constants/types'
 import type {
+  TokenSpending, //
+} from '$wallet/common/hooks/use_is_approval_missing'
+import type {
   Props as ConfirmRejectButtonsProps, //
 } from '../confirm_reject_buttons/confirm_reject_buttons'
 
@@ -58,6 +61,8 @@ jest.mock('../confirm_reject_buttons/confirm_reject_buttons', () => ({
   ),
 }))
 
+const TOKEN = '0x1111111111111111111111111111111111111111'
+
 const contractCall = createMockContractCall({
   to: '0x2222222222222222222222222222222222222222',
   value: '0x0',
@@ -67,9 +72,13 @@ const contractCall = createMockContractCall({
 const renderLayout = async ({
   transaction = contractCall,
   etherBalance = '1000000000000000000',
+  allowance = '0x0',
+  spending,
 }: {
   transaction?: SerializableTransactionInfo
   etherBalance?: string
+  allowance?: string
+  spending?: TokenSpending
 } = {}) => {
   const store = createMockStore(
     {},
@@ -84,7 +93,12 @@ const renderLayout = async ({
       transactionInfos: [deserializeTransaction(transaction)],
     },
   )
-  const { txService } = getAPIProxy()
+  const { jsonRpcService, txService } = getAPIProxy()
+  jsonRpcService.getERC20TokenAllowance = jest.fn().mockResolvedValue({
+    allowance,
+    error: BraveWallet.ProviderError.kSuccess,
+    errorMessage: '',
+  })
   txService.approveTransaction = jest.fn().mockResolvedValue({ status: true })
   txService.rejectTransaction = jest.fn().mockResolvedValue({ status: true })
   render(
@@ -92,6 +106,7 @@ const renderLayout = async ({
       title=''
       heading=''
       description=''
+      spending={spending}
     />,
     renderComponentOptionsWithMockStore(store),
   )
@@ -121,6 +136,25 @@ describe('ConfirmationLayout', () => {
     await renderLayout({ etherBalance: '0' })
     expect(screen.getByText('Confirm')).toBeDisabled()
   })
+
+  it.each([
+    ['0x63', 1],
+    ['0x64', 0],
+  ])(
+    'asks for the approval first if the allowance is too low: %s',
+    async (allowance, errorCount) => {
+      await renderLayout({
+        allowance,
+        spending: { tokenAddress: TOKEN, amount: '100' },
+      })
+      expect(
+        screen.queryAllByText(S.BRAVE_WALLET_APPROVAL_MISSING_ERROR),
+      ).toHaveLength(errorCount)
+      expect(screen.getByText<HTMLButtonElement>('Confirm').disabled).toBe(
+        errorCount === 1,
+      )
+    },
+  )
 
   it.each([
     ['Ethereum', contractCall, 1],

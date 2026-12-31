@@ -1,0 +1,173 @@
+// Copyright (c) 2026 The Brave Authors. All rights reserved.
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import * as React from 'react'
+import Alert from '@brave/nala/react/alert'
+import ProgressRing from '@brave/nala/react/progressRing'
+import SegmentedControl from '@brave/nala/react/segmentedControl'
+import SegmentedControlItem from '@brave/nala/react/segmentedControlItem'
+
+// types
+import { BraveWallet, WalletRoutes } from '$wallet/constants/types'
+
+// queries
+import { useGetTransactionsQuery } from '$wallet/common/slices/api.slice'
+
+// hooks
+import { useShieldedBalance } from '$wallet/common/hooks/use_shielded_balance'
+
+// utils
+import { formatLocale, getLocale } from '$web-common/locale'
+import { formatUsdc, getShieldDeposit } from '$wallet/utils/shield_utils'
+import { isTransactionInProgress } from '$wallet/utils/tx-utils'
+
+// components
+import {
+  PageTitleHeader, //
+} from '$wallet/page/components/card_headers/page_title_header'
+import {
+  WalletPageWrapper, //
+} from '$wallet/page/components/wallet_page_wrapper/wallet_page_wrapper'
+import { SendForm } from './components/send_form/send_form'
+import { ShieldForm } from './components/shield_form/shield_form'
+
+// styles
+import { Column, Row, Text } from '$wallet/components/shared/style'
+import {
+  BalanceCard, //
+} from '../shared-screen-components/balance_card/balance_card.style'
+import { ShieldIcon, WaitingRow } from './private_balance.style'
+
+type View = 'shield' | 'send'
+
+/** Moves USDC into a private balance and pays from it. */
+export const PrivateBalance = () => {
+  // state
+  const [view, setView] = React.useState<View>('shield')
+
+  // queries
+  const { data: transactions } = useGetTransactionsQuery({
+    accountId: null,
+    chainId: BraveWallet.MAINNET_CHAIN_ID,
+    coinType: BraveWallet.CoinType.ETH,
+  })
+
+  // computed
+  const deposits = transactions?.filter(getShieldDeposit) ?? []
+  const needsConfirmation = deposits.some(
+    ({ txStatus }) => txStatus === BraveWallet.TransactionStatus.Unapproved,
+  )
+  const isShielding =
+    needsConfirmation || deposits.some(isTransactionInProgress)
+
+  // hooks
+  const { balance, isUnavailable, refresh } = useShieldedBalance(isShielding)
+
+  // computed
+  const isWaiting = !!balance && balance.waiting !== '0'
+
+  // render
+  return (
+    <WalletPageWrapper
+      wrapContentInBox
+      useCardInPanel
+      cardHeader={
+        <PageTitleHeader
+          title={getLocale(S.BRAVE_WALLET_TOP_NAV_PRIVATE_BALANCE)}
+          expandRoute={WalletRoutes.PrivateBalance}
+        />
+      }
+    >
+      <BalanceCard>
+        <Row
+          gap='8px'
+          justifyContent='flex-start'
+        >
+          <ShieldIcon name='shield-done-filled' />
+          <Text
+            variant='default.semibold'
+            textColor='primary'
+          >
+            {getLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_CARD_TITLE)}
+          </Text>
+        </Row>
+        {balance ? (
+          <Text
+            variant='heading.h1'
+            textColor='primary'
+          >
+            {formatUsdc(balance.ready)}
+          </Text>
+        ) : (
+          !isUnavailable && <ProgressRing />
+        )}
+        {(isShielding || isWaiting) && (
+          <WaitingRow>
+            <ProgressRing />
+            <Text
+              variant='small.regular'
+              textColor='secondary'
+              textAlign='left'
+            >
+              {isWaiting
+                ? formatLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_WAITING, {
+                    $1: formatUsdc(balance.waiting),
+                  })
+                : getLocale(
+                    needsConfirmation
+                      ? S.BRAVE_WALLET_PRIVATE_BALANCE_UNCONFIRMED_DEPOSIT
+                      : S.BRAVE_WALLET_PRIVATE_BALANCE_SENDING_DEPOSIT,
+                  )}
+            </Text>
+          </WaitingRow>
+        )}
+      </BalanceCard>
+
+      <Column
+        alignItems='stretch'
+        gap='16px'
+        margin='0px 0px 24px 0px'
+        width='100%'
+      >
+        {isUnavailable && (
+          <Alert type='error'>
+            {getLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_UNAVAILABLE_ERROR)}
+          </Alert>
+        )}
+        <Alert type='warning'>
+          {getLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_RISK_WARNING)}
+        </Alert>
+      </Column>
+      {balance && (
+        <>
+          <SegmentedControl
+            value={view}
+            onChange={({ value }) =>
+              setView(value === 'send' ? 'send' : 'shield')
+            }
+          >
+            <SegmentedControlItem value='shield'>
+              {getLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_SHIELD_TAB)}
+            </SegmentedControlItem>
+            <SegmentedControlItem value='send'>
+              {getLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_SEND_TAB)}
+            </SegmentedControlItem>
+          </SegmentedControl>
+          {view === 'shield' ? (
+            <ShieldForm
+              balance={balance}
+              isShielding={isShielding}
+            />
+          ) : (
+            <SendForm
+              balance={balance}
+              onSent={refresh}
+            />
+          )}
+        </>
+      )}
+    </WalletPageWrapper>
+  )
+}

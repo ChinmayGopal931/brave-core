@@ -30,6 +30,7 @@ import {
   isBridgeTransaction,
   isRevokeTransaction,
 } from '$wallet/utils/tx-utils'
+import { getShieldDeposit } from '$wallet/utils/shield_utils'
 import {
   accountInfoEntityAdaptorInitialState, //
 } from '$wallet/common/slices/entities/account-info.entity'
@@ -131,11 +132,13 @@ const AssetIconWithPlaceholder = withPlaceholderIcon(
 const SwapIconWithPlaceholder = withPlaceholderIcon(SwapIcon, ICON_SWAP_CONFIG)
 const NftIconWithPlaceholder = withPlaceholderIcon(NftIcon, ICON_ASSET_CONFIG)
 
-/** Labels transactions of the approvals page. */
-const getActionLocale = (transaction: Props['transaction']) =>
-  isRevokeTransaction(transaction)
-    ? S.BRAVE_WALLET_TRANSACTION_TYPE_NAME_REVOKE_ACCESS
-    : undefined
+/** Labels transactions of the approvals and private balance pages. */
+const getActionLocale = (transaction: Props['transaction']) => {
+  if (isRevokeTransaction(transaction)) {
+    return S.BRAVE_WALLET_TRANSACTION_TYPE_NAME_REVOKE_ACCESS
+  }
+  return getShieldDeposit(transaction) ? S.BRAVE_WALLET_SHIELDED : undefined
+}
 
 export const PortfolioTransactionItem = React.forwardRef<HTMLDivElement, Props>(
   ({ transaction, isFocused, onClick }: Props, forwardedRef) => {

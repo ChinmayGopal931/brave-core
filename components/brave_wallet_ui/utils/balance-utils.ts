@@ -37,6 +37,20 @@ export const formatTokenBalanceWithSymbol = (
     .format(decimalPlace ?? 6, true)} ${symbol}`
 }
 
+/** Returns undefined for a text that isn't a positive amount of the token. */
+export const parseTokenBalance = (
+  text: string,
+  decimals: number,
+): string | undefined => {
+  const amountText = text.trim()
+  // `Amount` also reads "0x10" and "1e3".
+  if (!/^\d*\.?\d*$/.test(amountText)) {
+    return undefined
+  }
+  const balance = new Amount(amountText).multiplyByDecimals(decimals).format()
+  return /^[1-9]\d*$/.test(balance) ? balance : undefined
+}
+
 export const getAccountBalancesKey = (
   accountId: Pick<BraveWallet.AccountId, 'uniqueKey'>,
 ) => {

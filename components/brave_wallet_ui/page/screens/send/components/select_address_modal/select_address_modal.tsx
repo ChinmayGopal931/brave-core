@@ -822,7 +822,10 @@ function getAddressMessageInfo({
   return AddressValidationMessages.find((message) => message.id === messageId)
 }
 
-const validateETHAddress = (address: string, checksumAddress: string) => {
+export const validateETHAddress = (
+  address: string,
+  checksumAddress: string,
+) => {
   if (!isValidEVMAddress(address)) {
     return AddressMessageInfoIds.invalidAddressError
   }

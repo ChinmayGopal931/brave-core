@@ -7,6 +7,10 @@ import * as React from 'react'
 
 // Hooks
 import {
+  TokenSpending,
+  useIsApprovalMissing,
+} from '$wallet/common/hooks/use_is_approval_missing'
+import {
   usePendingTransactions, //
 } from '$wallet/common/hooks/use-pending-transaction'
 
@@ -51,6 +55,8 @@ interface Props {
   title: string
   heading: string
   description: string
+  /** Only possible with an approval for these tokens. */
+  spending?: TokenSpending
   onConfirm?: () => Promise<void>
   /** Rows that describe the transaction. */
   children?: React.ReactNode
@@ -64,6 +70,7 @@ export const ConfirmationLayout = ({
   title,
   heading,
   description,
+  spending,
   onConfirm,
   children,
 }: Props) => {
@@ -90,6 +97,10 @@ export const ConfirmationLayout = ({
     transactionsNetwork,
     transactionsQueueLength,
   } = usePendingTransactions()
+  const isApprovalMissing = useIsApprovalMissing(
+    selectedPendingTransaction,
+    spending,
+  )
 
   if (!selectedPendingTransaction || !transactionDetails) {
     return <LoadingPanel />
@@ -169,6 +180,7 @@ export const ConfirmationLayout = ({
                   <ConfirmationError
                     insufficientFundsError={insufficientFundsError}
                     insufficientFundsForGasError={insufficientFundsForGasError}
+                    isApprovalMissing={isApprovalMissing}
                     transactionDetails={transactionDetails}
                     transactionsNetwork={transactionsNetwork}
                     account={fromAccount}
@@ -182,7 +194,9 @@ export const ConfirmationLayout = ({
             <ConfirmRejectButtons
               onConfirm={onConfirm ?? onConfirmTransaction}
               onReject={onReject}
-              isConfirmButtonDisabled={isConfirmButtonDisabled}
+              isConfirmButtonDisabled={
+                isConfirmButtonDisabled || isApprovalMissing
+              }
               confirmationId={selectedPendingTransaction.id}
             />
           </Card>

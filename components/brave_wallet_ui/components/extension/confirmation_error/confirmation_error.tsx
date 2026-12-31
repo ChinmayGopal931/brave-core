@@ -28,6 +28,7 @@ import { Row } from '../../shared/style'
 export interface Props {
   insufficientFundsError?: boolean
   insufficientFundsForGasError?: boolean
+  isApprovalMissing?: boolean
   transactionDetails?: ParsedTransaction
   transactionsNetwork?: BraveWallet.NetworkInfo
   account?: BraveWallet.AccountInfo
@@ -37,6 +38,7 @@ export const ConfirmationError = (props: Props) => {
   const {
     insufficientFundsError,
     insufficientFundsForGasError,
+    isApprovalMissing,
     transactionDetails,
     transactionsNetwork,
     account,
@@ -54,8 +56,16 @@ export const ConfirmationError = (props: Props) => {
       !insufficientFundsForGasError && insufficientFundsError
         ? getLocale(S.BRAVE_WALLET_SWAP_INSUFFICIENT_BALANCE)
         : undefined,
+      isApprovalMissing
+        ? getLocale(S.BRAVE_WALLET_APPROVAL_MISSING_ERROR)
+        : undefined,
     ].filter((error): error is string => Boolean(error))
-  }, [transactionDetails, insufficientFundsForGasError, insufficientFundsError])
+  }, [
+    transactionDetails,
+    insufficientFundsForGasError,
+    insufficientFundsError,
+    isApprovalMissing,
+  ])
 
   // Computed
   const nativeAsset = makeNetworkAsset(transactionsNetwork)

@@ -1,0 +1,203 @@
+// Copyright (c) 2026 The Brave Authors. All rights reserved.
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import * as React from 'react'
+import { MemoryRouter } from 'react-router'
+import { act, render, screen } from '@testing-library/react'
+
+// types
+import { BraveWallet } from '$wallet/constants/types'
+
+// hooks
+import {
+  getWalletShieldHandler,
+  useShieldedBalance,
+} from '$wallet/common/hooks/use_shielded_balance'
+
+// utils
+import {
+  deserializeTransaction, //
+} from '$wallet/utils/model-serialization-utils'
+import { clickButton, getButton, typeText } from '$wallet/utils/nala_test_utils'
+import {
+  createMockStore,
+  renderComponentOptionsWithMockStore,
+} from '$wallet/utils/test-utils'
+
+// mocks
+import { mockAccount } from '$wallet/common/constants/mocks'
+import { mockEthMainnet } from '$wallet/stories/mock-data/mock-networks'
+import {
+  mockShieldDepositTransaction,
+  mockShieldedBalance,
+} from '$wallet/stories/mock-data/mock-shielded-balance'
+
+// components
+import { PrivateBalance } from './private_balance'
+
+jest.mock('$wallet/common/hooks/use_shielded_balance')
+
+jest.mock('$web-common/locale', () =>
+  jest.requireActual('$wallet/stories/mock-data/mock-locale'),
+)
+
+const { TransactionStatus } = BraveWallet
+
+const RECEIVER = '0x2222222222222222222222222222222222222222'
+
+const renderPage = async (props: {
+  balance?: BraveWallet.ShieldedBalance
+  isUnavailable?: boolean
+  depositStatus?: BraveWallet.TransactionStatus
+}) => {
+  const { balance, depositStatus, isUnavailable = false } = props
+  const refresh = jest.fn()
+  jest
+    .mocked(useShieldedBalance)
+    .mockReturnValue({ balance, isUnavailable, refresh })
+  const store = createMockStore(
+    {},
+    {
+      accountInfos: [mockAccount],
+      networks: [mockEthMainnet],
+      nativeBalanceRegistry: {
+        [mockAccount.address]: { [mockEthMainnet.chainId]: '1' },
+      },
+      transactionInfos:
+        depositStatus === undefined
+          ? []
+          : [
+              deserializeTransaction({
+                ...mockShieldDepositTransaction,
+                txStatus: depositStatus,
+              }),
+            ],
+    },
+  )
+  const { container } = await act(async () =>
+    render(
+      <MemoryRouter>
+        <PrivateBalance />
+      </MemoryRouter>,
+      renderComponentOptionsWithMockStore(store),
+    ),
+  )
+  return { container, refresh }
+}
+
+describe('PrivateBalance', () => {
+  it('tells the risk before it offers to move money', async () => {
+    await renderPage({ balance: mockShieldedBalance })
+    const warning = screen.getByText(
+      S.BRAVE_WALLET_PRIVATE_BALANCE_RISK_WARNING,
+    )
+    const tab = screen.getByText(S.BRAVE_WALLET_PRIVATE_BALANCE_SHIELD_TAB)
+    expect(warning.compareDocumentPosition(tab)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+  })
+
+  it('shows no amount before the balance is known', async () => {
+    const { container } = await renderPage({})
+    expect(container).not.toHaveTextContent('USDC')
+    expect(container.querySelector('leo-segmentedcontrol')).toBeNull()
+  })
+
+  it('shows no error while it can read the balance', async () => {
+    const { container } = await renderPage({ balance: mockShieldedBalance })
+    expect(container).toHaveTextContent('99.5 USDC')
+    expect(container).not.toHaveTextContent(
+      S.BRAVE_WALLET_PRIVATE_BALANCE_UNAVAILABLE_ERROR,
+    )
+  })
+
+  it('keeps the last balance if there is no new one', async () => {
+    const { container } = await renderPage({
+      balance: mockShieldedBalance,
+      isUnavailable: true,
+    })
+    expect(container).toHaveTextContent('99.5 USDC')
+    expect(container).toHaveTextContent(
+      S.BRAVE_WALLET_PRIVATE_BALANCE_UNAVAILABLE_ERROR,
+    )
+  })
+
+  it('shows a deposit that the pool has not checked yet', async () => {
+    const { container } = await renderPage({
+      balance: { ...mockShieldedBalance, waiting: '24875000' },
+    })
+    expect(container).toHaveTextContent(
+      `${S.BRAVE_WALLET_PRIVATE_BALANCE_WAITING} 24.875 USDC`,
+    )
+  })
+
+  it.each([
+    [
+      TransactionStatus.Unapproved,
+      S.BRAVE_WALLET_PRIVATE_BALANCE_UNCONFIRMED_DEPOSIT,
+    ],
+    [
+      TransactionStatus.Submitted,
+      S.BRAVE_WALLET_PRIVATE_BALANCE_SENDING_DEPOSIT,
+    ],
+  ])(
+    'expects the balance to change with a deposit of status %s',
+    async (depositStatus, text) => {
+      const { container } = await renderPage({
+        balance: mockShieldedBalance,
+        depositStatus,
+      })
+      expect(container).toHaveTextContent(text)
+      expect(useShieldedBalance).toHaveBeenLastCalledWith(true)
+    },
+  )
+
+  it('expects no change after the deposit is confirmed', async () => {
+    const { container } = await renderPage({
+      balance: mockShieldedBalance,
+      depositStatus: TransactionStatus.Confirmed,
+    })
+    expect(container).not.toHaveTextContent(
+      S.BRAVE_WALLET_PRIVATE_BALANCE_SENDING_DEPOSIT,
+    )
+    expect(useShieldedBalance).toHaveBeenLastCalledWith(false)
+  })
+
+  it.each([
+    [TransactionStatus.Unapproved, true],
+    [TransactionStatus.Submitted, true],
+    [TransactionStatus.Confirmed, false],
+  ])(
+    'blocks the next deposit after one of status %s: %s',
+    async (depositStatus, isBlocked) => {
+      await renderPage({ balance: mockShieldedBalance, depositStatus })
+      await typeText(S.BRAVE_WALLET_SWAP_FROM, '25')
+      const { disabled } = getButton(
+        `${S.BRAVE_WALLET_PRIVATE_BALANCE_SHIELD_AMOUNT} 25 USDC`,
+      )
+      expect(disabled).toBe(isBlocked)
+    },
+  )
+
+  it('reads the balance again after a payment', async () => {
+    jest.mocked(getWalletShieldHandler).mockReturnValue({
+      preparePayment: async () => ({
+        payment: { receives: '24500000', fee: '500000' },
+      }),
+      sendPayment: async () => ({ success: true }),
+    } as unknown as BraveWallet.WalletShieldHandlerRemote)
+    const { refresh } = await renderPage({ balance: mockShieldedBalance })
+    await act(async () =>
+      screen.getByText(S.BRAVE_WALLET_PRIVATE_BALANCE_SEND_TAB).click(),
+    )
+    await typeText(S.BRAVE_WALLET_SWAP_TO, RECEIVER)
+    await typeText(S.BRAVE_WALLET_SWAP_FROM, '25')
+    await clickButton(S.BRAVE_WALLET_PRIVATE_BALANCE_REVIEW)
+    expect(refresh).not.toHaveBeenCalled()
+
+    await clickButton(`${S.BRAVE_WALLET_PRIVATE_BALANCE_SEND_AMOUNT} 25 USDC`)
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+})

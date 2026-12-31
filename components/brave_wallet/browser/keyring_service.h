@@ -225,6 +225,11 @@ class KeyringService : public mojom::KeyringService {
                                   size_t number);
 
   bool IsLockedSync();
+  // Controls the private balance in Privacy Pools. Empty while the wallet is
+  // locked or if the private balance isn't enabled.
+  const std::vector<uint8_t>& privacy_pools_key() const {
+    return privacy_pools_key_;
+  }
   bool HasPendingUnlockRequest() const;
   void RequestUnlock();
 
@@ -546,6 +551,8 @@ class KeyringService : public mojom::KeyringService {
   std::unique_ptr<PolkadotKeyring> polkadot_testnet_keyring_;
   std::unique_ptr<PolkadotImportKeyring> polkadot_import_mainnet_keyring_;
   std::unique_ptr<PolkadotImportKeyring> polkadot_import_testnet_keyring_;
+
+  std::vector<uint8_t> privacy_pools_key_;
 
   std::unique_ptr<PasswordEncryptor> encryptor_;
 

@@ -21,6 +21,7 @@ import {
 } from '../confirm-transaction-panel/confirm-transaction-panel'
 import { AllowSpendPanel } from '../allow_spend_panel/allow_spend_panel'
 import { ConfirmRevokePanel } from '../confirm_revoke_panel/confirm_revoke_panel'
+import { ConfirmShieldPanel } from '../confirm_shield_panel/confirm_shield_panel'
 import {
   ConfirmSendTransaction, //
 } from '../confirm_send_transaction/confirm_send_transaction'
@@ -30,6 +31,7 @@ import {
 
 // Utils
 import { getCoinFromTxDataUnion } from '../../../utils/network-utils'
+import { getShieldDeposit } from '$wallet/utils/shield_utils'
 import {
   isCancelTransaction,
   isRevokeTransaction,
@@ -86,6 +88,11 @@ export const PendingTransactionPanel: React.FC<Props> = ({
   if (isRevokeTransaction(selectedPendingTransaction)) {
     // The key drops what is known about the previous transaction.
     return <ConfirmRevokePanel key={selectedPendingTransaction.id} />
+  }
+
+  // Shield
+  if (getShieldDeposit(selectedPendingTransaction)) {
+    return <ConfirmShieldPanel />
   }
 
   // Allow spend

@@ -409,6 +409,7 @@ using extensions::ChromeContentBrowserClientExtensionsPart;
 #if BUILDFLAG(ENABLE_BRAVE_WALLET)
 #include "brave/browser/ui/webui/brave_wallet/wallet_page/wallet_page_ui.h"
 #include "brave/components/brave_wallet/common/wallet_privacy.mojom.h"
+#include "brave/components/brave_wallet/common/wallet_shield.mojom.h"
 #include "brave/components/brave_wallet/common/wallet_site.mojom.h"
 #include "brave/components/brave_wallet/common/wallet_touch_id.mojom.h"
 #if !BUILDFLAG(IS_ANDROID)
@@ -832,6 +833,9 @@ void BraveContentBrowserClient::RegisterTrustedWebUIInterfaceBrokers(
 #if BUILDFLAG(IS_MAC)
       .Add<brave_wallet::mojom::WalletTouchIdHandler>()
 #endif  // BUILDFLAG(IS_MAC)
+#if BUILDFLAG(ENABLE_BRAVE_WALLET_PRIVATE_BALANCE)
+      .Add<brave_wallet::mojom::WalletShieldHandler>()
+#endif  // BUILDFLAG(ENABLE_BRAVE_WALLET_PRIVATE_BALANCE)
 #if !BUILDFLAG(IS_ANDROID)
       .Add<brave_wallet::mojom::LedgerBridgeService>()
 #endif  // !BUILDFLAG(IS_ANDROID)
@@ -853,6 +857,9 @@ void BraveContentBrowserClient::RegisterTrustedWebUIInterfaceBrokers(
 #if BUILDFLAG(IS_MAC)
       .Add<brave_wallet::mojom::WalletTouchIdHandler>()
 #endif  // BUILDFLAG(IS_MAC)
+#if BUILDFLAG(ENABLE_BRAVE_WALLET_PRIVATE_BALANCE)
+      .Add<brave_wallet::mojom::WalletShieldHandler>()
+#endif  // BUILDFLAG(ENABLE_BRAVE_WALLET_PRIVATE_BALANCE)
       .Add<brave_wallet::mojom::LedgerBridgeService>()
 #if BUILDFLAG(ENABLE_BRAVE_REWARDS)
       .Add<brave_rewards::mojom::RewardsPageHandler>()

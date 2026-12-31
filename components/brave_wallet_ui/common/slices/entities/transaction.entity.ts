@@ -12,6 +12,7 @@ import {
 import { getEntitiesListFromEntityState } from '../../../utils/entities.utils'
 import {
   ParsedTransactionWithoutFiatValues,
+  sortTransactionByDate,
   transactionSortByDateComparer,
 } from '../../../utils/tx-utils'
 import {
@@ -85,13 +86,16 @@ export const combineTransactionRegistries = (
 const selectTransactions = (transactions: SerializableTransactionInfo[]) =>
   transactions
 
+/** Oldest first, because a transaction can depend on the ones before it. */
 export const selectPendingTransactions = createSelector(
   // input
   [selectTransactions],
   // output
   (transactions) => {
-    return transactions.filter(
-      (tx) => tx.txStatus === BraveWallet.TransactionStatus.Unapproved,
+    return sortTransactionByDate(
+      transactions.filter(
+        (tx) => tx.txStatus === BraveWallet.TransactionStatus.Unapproved,
+      ),
     )
   },
 )

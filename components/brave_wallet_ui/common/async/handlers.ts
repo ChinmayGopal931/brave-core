@@ -6,6 +6,7 @@
 import { ListenerEffectAPI } from '@reduxjs/toolkit'
 
 import * as WalletActions from '../actions/wallet_actions'
+import { LOCAL_STORAGE_KEYS } from '../constants/local-storage-keys'
 import getAPIProxy from './bridge'
 import { interactionNotifier } from './interactionNotifier'
 import { walletApi } from '../slices/api.slice'
@@ -69,7 +70,11 @@ startAppListening({
       walletHandler.getWalletInfo(),
       keyringService.getAllAccounts(),
     ])
-    const { isWalletLocked } = walletInfo
+    const { isWalletCreated, isWalletLocked } = walletInfo
+    if (!isWalletCreated) {
+      // It could be from a wallet that was reset.
+      window.localStorage.removeItem(LOCAL_STORAGE_KEYS.HAS_PRIVATE_BALANCE)
+    }
     if (!isWalletLocked) {
       keyringService.notifyUserInteraction()
     }

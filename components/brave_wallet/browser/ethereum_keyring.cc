@@ -14,6 +14,7 @@
 #include "base/containers/to_vector.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
+#include "brave/components/brave_wallet/browser/eip7702_transaction.h"
 #include "brave/components/brave_wallet/browser/eth_transaction.h"
 #include "brave/components/brave_wallet/browser/internal/hd_key_common.h"
 #include "brave/components/brave_wallet/common/eth_address.h"
@@ -103,6 +104,22 @@ std::optional<std::string> EthereumKeyring::RecoverAddress(
   return addr.ToChecksumAddress();
 }
 
+// static
+std::vector<uint8_t> EthereumKeyring::DerivePrivacyPoolsKey(
+    base::span<const uint8_t> seed) {
+  const auto root = HDKey::GenerateFromSeed(seed);
+  if (!root) {
+    return {};
+  }
+
+  // m/28784'/1'/0' is the default of Kohaku's Privacy Pools plugin, so wallets
+  // that use it find the same balance.
+  const auto key = root->DeriveChildFromPath({DerivationIndex::Hardened(28784),
+                                              DerivationIndex::Hardened(1),
+                                              DerivationIndex::Hardened(0)});
+  return key ? key->GetPrivateKeyBytes() : std::vector<uint8_t>();
+}
+
 std::optional<std::vector<uint8_t>> EthereumKeyring::SignMessage(
     const std::string& address,
     base::span<const uint8_t> message,
@@ -144,6 +161,16 @@ void EthereumKeyring::SignTransaction(const std::string& address,
   HDKey* hd_key = GetHDKeyFromAddress(address);
   if (!hd_key || !tx) {
     return;
+  }
+
+  if (tx->type() == EthTransactionType::kEip7702) {
+    auto* tx7702 = static_cast<Eip7702Transaction*>(tx);
+    auto authorization_signature =
+        hd_key->SignCompact(tx7702->GetHashedAuthorizationToSign());
+    if (!authorization_signature) {
+      return;
+    }
+    tx7702->ProcessAuthorizationSignature(*authorization_signature);
   }
 
   auto signature = hd_key->SignCompact(tx->GetHashedMessageToSign());

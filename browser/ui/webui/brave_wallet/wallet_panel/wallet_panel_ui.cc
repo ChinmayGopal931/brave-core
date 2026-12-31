@@ -49,6 +49,10 @@
 #include "brave/components/brave_wallet/browser/touch_id/wallet_touch_id_handler.h"
 #endif
 
+#if BUILDFLAG(ENABLE_BRAVE_WALLET_PRIVATE_BALANCE)
+#include "brave/browser/ui/webui/brave_wallet/wallet_shield_handler.h"
+#endif
+
 #if BUILDFLAG(ENABLE_BRAVE_ADS)
 #include "brave/browser/brave_ads/ads_service_factory.h"
 #endif  // BUILDFLAG(ENABLE_BRAVE_ADS)
@@ -213,6 +217,14 @@ void WalletPanelUI::BindInterface(
   }
 }
 #endif  // BUILDFLAG(IS_MAC)
+
+#if BUILDFLAG(ENABLE_BRAVE_WALLET_PRIVATE_BALANCE)
+void WalletPanelUI::BindInterface(
+    mojo::PendingReceiver<brave_wallet::mojom::WalletShieldHandler> receiver) {
+  shield_handler_ = std::make_unique<brave_wallet::WalletShieldHandler>(
+      std::move(receiver), Profile::FromWebUI(web_ui()));
+}
+#endif  // BUILDFLAG(ENABLE_BRAVE_WALLET_PRIVATE_BALANCE)
 
 void WalletPanelUI::CreatePanelHandler(
     mojo::PendingReceiver<brave_wallet::mojom::PanelHandler> panel_receiver,

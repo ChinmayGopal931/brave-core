@@ -72,6 +72,7 @@
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
 #include "crypto/random.h"
+#include "crypto/secure_util.h"
 #include "ui/base/l10n/l10n_util.h"
 
 namespace brave_wallet {
@@ -1371,6 +1372,11 @@ void KeyringService::CreateKeyrings(const KeyringSeed& keyring_seed) {
     polkadot_import_testnet_keyring_ = std::make_unique<PolkadotImportKeyring>(
         KeyringId::kPolkadotImportTestnet, is_address_allowed);
   }
+
+  if (IsPrivateBalanceEnabled()) {
+    privacy_pools_key_ =
+        EthereumKeyring::DerivePrivacyPoolsKey(keyring_seed.seed);
+  }
 }
 
 void KeyringService::ClearKeyrings() {
@@ -1398,6 +1404,9 @@ void KeyringService::ClearKeyrings() {
   polkadot_testnet_keyring_.reset();
   polkadot_import_mainnet_keyring_.reset();
   polkadot_import_testnet_keyring_.reset();
+
+  crypto::SecureZeroBuffer(privacy_pools_key_);
+  privacy_pools_key_.clear();
 }
 
 bool KeyringService::CreateDefaultAccounts() {

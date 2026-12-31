@@ -18,9 +18,11 @@
 #include "brave/components/brave_rewards/core/buildflags/buildflags.h"
 #include "brave/components/brave_wallet/browser/wallet_handler.h"
 #include "brave/components/brave_wallet/common/brave_wallet.mojom.h"
+#include "brave/components/brave_wallet/common/buildflags/buildflags.h"
 #include "brave/components/brave_wallet/common/ledger_bridge.mojom.h"
 #include "brave/components/brave_wallet/common/polkadot_bridge.mojom.h"
 #include "brave/components/brave_wallet/common/wallet_privacy.mojom-forward.h"
+#include "brave/components/brave_wallet/common/wallet_shield.mojom-forward.h"
 #include "brave/components/brave_wallet/common/wallet_site.mojom-forward.h"
 #include "brave/components/brave_wallet/common/wallet_touch_id.mojom-forward.h"
 #include "build/build_config.h"
@@ -44,6 +46,7 @@ class WebContents;
 namespace brave_wallet {
 class PolkadotWalletPanelUIBrowserTest;
 class WalletPrivacyHandler;
+class WalletShieldHandler;
 class WalletSiteHandler;
 class WalletTouchIdHandler;
 }  // namespace brave_wallet
@@ -101,6 +104,11 @@ class WalletPanelUI : public TopChromeWebUIController,
   void BindInterface(
       mojo::PendingReceiver<brave_wallet::mojom::WalletTouchIdHandler>
           receiver);
+#endif
+
+#if BUILDFLAG(ENABLE_BRAVE_WALLET_PRIVATE_BALANCE)
+  void BindInterface(
+      mojo::PendingReceiver<brave_wallet::mojom::WalletShieldHandler> receiver);
 #endif
 
   // The bubble disappears by default when Trezor opens a popup window
@@ -181,6 +189,9 @@ class WalletPanelUI : public TopChromeWebUIController,
   std::unique_ptr<brave_wallet::WalletSiteHandler> site_handler_;
 #if BUILDFLAG(IS_MAC)
   std::unique_ptr<brave_wallet::WalletTouchIdHandler> touch_id_handler_;
+#endif
+#if BUILDFLAG(ENABLE_BRAVE_WALLET_PRIVATE_BALANCE)
+  std::unique_ptr<brave_wallet::WalletShieldHandler> shield_handler_;
 #endif
   base::WeakPtr<content::WebContents> tab_web_contents_;
   // Held until `tab_web_contents_` is set.

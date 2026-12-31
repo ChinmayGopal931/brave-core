@@ -1,0 +1,96 @@
+# Copyright (c) 2026 The Brave Authors. All rights reserved.
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this file,
+# You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import("//brave/components/brave_wallet/common/buildflags/buildflags.gni")
+import("//tools/json_schema_compiler/json_schema_api.gni")
+
+assert(enable_brave_wallet_private_balance)
+
+source_set("shielded_balance") {
+  sources = [
+    "shielded_balance_manager.cc",
+    "shielded_balance_manager.h",
+    "shielded_request_sender.cc",
+    "shielded_request_sender.h",
+    "shielded_sync_task.cc",
+    "shielded_sync_task.h",
+    "shielded_wallet.cc",
+    "shielded_wallet.h",
+    "shielded_wallet_json.cc",
+    "shielded_wallet_json.h",
+    "shielded_wallet_library.cc",
+    "shielded_wallet_library.h",
+  ]
+
+  public_deps = [
+    "//base",
+    "//brave/components/brave_wallet/browser",
+    "//brave/components/brave_wallet/common:mojom",
+    "//mojo/public/cpp/bindings",
+    "//url",
+  ]
+
+  deps = [
+    ":generated_shielded_wallet_responses",
+    "//brave/components/brave_wallet/browser:utils",
+    "//brave/components/brave_wallet/common",
+    "//brave/extras/private-usdc",
+    "//crypto",
+    "//net",
+    "//net/traffic_annotation",
+    "//services/network/public/cpp",
+  ]
+}
+
+generated_types("generated_shielded_wallet_responses") {
+  sources = [ "shielded_wallet_responses.webidl" ]
+  root_namespace = "brave_wallet::%(namespace)s"
+  deps = [ "//base" ]
+  visibility = [ ":shielded_balance" ]
+}
+
+source_set("unit_tests") {
+  testonly = true
+  sources = [
+    "shielded_balance_manager_unittest.cc",
+    "shielded_request_sender_unittest.cc",
+    "shielded_wallet_json_unittest.cc",
+  ]
+
+  deps = [
+    ":shielded_balance",
+    "//base",
+    "//base/test:test_support",
+    "//brave/components/brave_wallet/browser",
+    "//brave/components/brave_wallet/browser:pref_names",
+    "//brave/components/brave_wallet/browser:test_support",
+    "//brave/components/brave_wallet/browser:utils",
+    "//brave/components/brave_wallet/common",
+    "//brave/components/brave_wallet/common:common_constants",
+    "//brave/components/brave_wallet/common:mojom",
+    "//brave/components/brave_wallet/common:test_support",
+    "//components/sync_preferences:test_support",
+    "//net",
+    "//services/network:test_support",
+    "//services/network/public/cpp",
+    "//testing/gmock",
+    "//testing/gtest",
+    "//url",
+  ]
+
+  # Windows doesn't export the functions of the test library.
+  if (is_mac || is_linux) {
+    sources += [ "shielded_wallet_library_unittest.cc" ]
+    data_deps = [ ":test_shield_library" ]
+  }
+}
+
+if (is_mac || is_linux) {
+  shared_library("test_shield_library") {
+    testonly = true
+    sources = [ "test_shield_library.cc" ]
+    deps = [ "//brave/extras/private-usdc" ]
+  }
+}

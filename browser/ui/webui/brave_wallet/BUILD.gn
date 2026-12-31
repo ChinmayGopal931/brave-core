@@ -111,6 +111,29 @@ if (enable_tor) {
   }
 }
 
+if (enable_brave_wallet_private_balance) {
+  source_set("wallet_shield_handler") {
+    sources = [
+      "wallet_shield_handler.cc",
+      "wallet_shield_handler.h",
+    ]
+
+    public_deps = [
+      "//brave/components/brave_wallet/common:mojom",
+      "//mojo/public/cpp/bindings",
+    ]
+
+    deps = [
+      "//base",
+      "//brave/browser/brave_wallet",
+      "//brave/components/brave_wallet/browser",
+      "//brave/components/brave_wallet/browser/shielded_balance",
+      "//brave/components/brave_wallet/common",
+      "//chrome/browser/profiles:profile",
+    ]
+  }
+}
+
 if (!is_android) {
   source_set("wallet_tab_navigator") {
     sources = [

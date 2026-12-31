@@ -16,6 +16,7 @@ import {
   ParsedSwapInfo,
 } from '../constants/types'
 import {
+  MAINNET_USDC_CONTRACT_ADDRESS,
   MAX_UINT256,
   NATIVE_EVM_ASSET_CONTRACT_ADDRESS,
   UNKNOWN_TOKEN_COINGECKO_ID,
@@ -47,6 +48,7 @@ import {
   networkSelectors,
 } from '../common/slices/entities/network.entity'
 import { Uint128ToBigInt } from './polkadot-utils'
+import { formatUsdc, getShieldDeposit } from './shield_utils'
 
 type TxDataUnionAllUndefined = {
   ethTxData: undefined
@@ -536,6 +538,17 @@ export const findTransactionToken = <
     )
   }
 
+  // Shield
+  const shieldDeposit = getShieldDeposit(tx)
+  if (shieldDeposit) {
+    return findTokenByChainAndContractAddress(
+      MAINNET_USDC_CONTRACT_ADDRESS,
+      tx.chainId,
+      tx.fromAccountId.coin,
+      tokensList,
+    )
+  }
+
   // Native Asset Send
   if (
     tx.txType === BraveWallet.TransactionType.SolanaSystemTransfer
@@ -831,13 +844,16 @@ export function getTransactionTransferredValue(
     }
   }
 
+  // Shield
   // ERC20 Approvals
   // ERC20 Transfers
+  const shieldDeposit = getShieldDeposit(tx)
   if (
-    tx.txType === BraveWallet.TransactionType.ERC20Approve
+    shieldDeposit
+    || tx.txType === BraveWallet.TransactionType.ERC20Approve
     || tx.txType === BraveWallet.TransactionType.ERC20Transfer
   ) {
-    const [, amount] = tx.txArgs
+    const amount = shieldDeposit ?? tx.txArgs[1]
     const wei = new Amount(amount)
     return {
       wei,
@@ -1429,6 +1445,15 @@ export const accountHasInsufficientFundsForTransaction = ({
     return sourceTokenBalance !== '' && sourceAmount.gt(sourceTokenBalance)
   }
 
+  // Shield
+  const shieldDeposit = getShieldDeposit(tx)
+  if (shieldDeposit) {
+    return (
+      accountTokenBalance !== ''
+      && new Amount(shieldDeposit).gt(accountTokenBalance)
+    )
+  }
+
   if (
     tx.chainId === BraveWallet.Z_CASH_MAINNET
     || tx.chainId === BraveWallet.Z_CASH_TESTNET
@@ -1468,7 +1493,8 @@ export function getTransactionTransferredToken({
   }
 
   if (
-    tx.txType === BraveWallet.TransactionType.ERC20Approve
+    getShieldDeposit(tx)
+    || tx.txType === BraveWallet.TransactionType.ERC20Approve
     || tx.txType === BraveWallet.TransactionType.ERC20Transfer
     || tx.txType === BraveWallet.TransactionType.ERC721TransferFrom
     || tx.txType === BraveWallet.TransactionType.ERC721SafeTransferFrom
@@ -1539,6 +1565,14 @@ export const getTransactionIntent = ({
   transactionNetwork?: BraveWallet.NetworkInfo
   tx: TransactionInfo
 }): string => {
+  // Shield
+  const shieldDeposit = getShieldDeposit(tx)
+  if (shieldDeposit) {
+    return formatLocale(S.BRAVE_WALLET_TRANSACTION_INTENT_SHIELD, {
+      $1: formatUsdc(shieldDeposit),
+    })
+  }
+
   // Revoke
   if (tx.txType === BraveWallet.TransactionType.EthRemoveDelegation) {
     return getLocale(S.BRAVE_WALLET_TRANSACTION_INTENT_REMOVE_DELEGATION)
@@ -2139,6 +2173,16 @@ export const isCancelTransaction = (
     hasZeroValue && hasEmptyData && isSelfSend && hasSubmittedTxWithSameNonce
   )
 }
+
+/** Tells if the user has agreed and the network can still confirm it. */
+export const isTransactionInProgress = ({
+  txStatus,
+}: Pick<SerializableTransactionInfo, 'txStatus'>) =>
+  [
+    BraveWallet.TransactionStatus.Approved,
+    BraveWallet.TransactionStatus.Signed,
+    BraveWallet.TransactionStatus.Submitted,
+  ].includes(txStatus)
 
 /**
  * Detects ERC-721/ERC-1155 `setApprovalForAll(operator, approved)` transactions

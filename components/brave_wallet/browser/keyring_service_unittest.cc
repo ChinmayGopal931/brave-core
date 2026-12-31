@@ -28,6 +28,7 @@
 #include "base/test/metrics/histogram_tester.h"
 #include "base/test/mock_callback.h"
 #include "base/test/run_until.h"
+#include "base/test/scoped_command_line.h"
 #include "base/test/scoped_feature_list.h"
 #include "base/test/task_environment.h"
 #include "base/test/test_future.h"
@@ -60,6 +61,7 @@
 #include "brave/components/brave_wallet/common/encoding_utils.h"
 #include "brave/components/brave_wallet/common/features.h"
 #include "brave/components/brave_wallet/common/hex_utils.h"
+#include "brave/components/brave_wallet/common/switches.h"
 #include "brave/components/brave_wallet/common/test_utils.h"  // IWYU pragma: keep
 #include "components/grit/brave_components_strings.h"
 #include "components/prefs/pref_service.h"
@@ -5914,6 +5916,34 @@ TEST_F(KeyringServiceUnitTest, UpdateNextUnusedAddressForZCashAccount) {
   EXPECT_EQ(mojom::ZCashKeyId::New(0, 1, 9),
             service.GetZCashAccountInfo(zec_acc->account_id)
                 ->next_transparent_change_address->key_id);
+}
+
+#if BUILDFLAG(ENABLE_BRAVE_WALLET_PRIVATE_BALANCE)
+TEST_F(KeyringServiceUnitTest, PrivacyPoolsKeyIsEmptyWhileLocked) {
+  base::test::ScopedFeatureList feature_list{
+      features::kBraveWalletPrivateBalanceFeature};
+  base::test::ScopedCommandLine command_line;
+  command_line.GetProcessCommandLine()->AppendSwitch(
+      switches::kShieldLibraryDir);
+
+  KeyringService service(json_rpc_service(), GetPrefs(), GetLocalState());
+  EXPECT_TRUE(service.privacy_pools_key().empty());
+
+  ASSERT_TRUE(RestoreWallet(&service, kMnemonicAbandonAbandon, "brave", false));
+  EXPECT_FALSE(service.privacy_pools_key().empty());
+
+  service.Lock();
+  EXPECT_TRUE(service.privacy_pools_key().empty());
+
+  EXPECT_TRUE(service.UnlockSync("brave"));
+  EXPECT_FALSE(service.privacy_pools_key().empty());
+}
+#endif  // BUILDFLAG(ENABLE_BRAVE_WALLET_PRIVATE_BALANCE)
+
+TEST_F(KeyringServiceUnitTest, PrivacyPoolsKeyIsEmptyWithoutPrivateBalance) {
+  KeyringService service(json_rpc_service(), GetPrefs(), GetLocalState());
+  ASSERT_TRUE(RestoreWallet(&service, kMnemonicAbandonAbandon, "brave", false));
+  EXPECT_TRUE(service.privacy_pools_key().empty());
 }
 
 TEST_F(KeyringServiceUnitTest, ZCashIronwoodSyncStateResetPref) {

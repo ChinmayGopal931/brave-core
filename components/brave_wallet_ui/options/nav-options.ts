@@ -4,7 +4,10 @@
 // you can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Utils
-import { isPrivacyPageAvailable } from '../utils/feature_utils'
+import {
+  isPrivacyPageAvailable,
+  isPrivateBalanceEnabled,
+} from '../utils/feature_utils'
 import { isPersistanceOfPanelProhibited } from '../utils/local-storage-utils'
 
 // Types
@@ -125,6 +128,13 @@ const ExploreNavOption: NavOption = {
   route: WalletRoutes.Explore,
 }
 
+const PrivateBalanceNavOption: NavOption = {
+  id: 'private-balance',
+  name: S.BRAVE_WALLET_TOP_NAV_PRIVATE_BALANCE,
+  icon: 'shield-done',
+  route: WalletRoutes.PrivateBalance,
+}
+
 const PrivacyNavOption: NavOption = {
   id: 'privacy',
   name: S.BRAVE_WALLET_TOP_NAV_PRIVACY,
@@ -168,6 +178,7 @@ export const NavOptions: NavOption[] = [
     route: WalletRoutes.Accounts,
   },
   ExploreNavOption,
+  ...(isPrivateBalanceEnabled() ? [PrivateBalanceNavOption] : []),
   {
     id: 'approvals',
     name: S.BRAVE_WALLET_TOP_NAV_APPROVALS,

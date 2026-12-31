@@ -142,6 +142,7 @@ export const Container = () => {
     WalletRoutes.Swap,
     WalletRoutes.Bridge,
     WalletRoutes.Approvals,
+    WalletRoutes.PrivateBalance,
   ].some((route) => pathname.includes(route))
 
   // Methods
