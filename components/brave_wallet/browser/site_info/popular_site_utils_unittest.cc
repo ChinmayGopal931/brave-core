@@ -83,11 +83,30 @@ TEST_F(PopularSiteUtilsTest, LettersLookTheSame) {
 
 TEST_F(PopularSiteUtilsTest, NameIsPartOfAnotherName) {
   for (const char* host :
-       {"uniswap.com", "uniswap-airdrop.com", "claim.uniswap-airdrop.com",
-        "uniswap.org.example.com", "uniswap.vercel.app"}) {
+       {"uniswap-airdrop.com", "claim.uniswap-airdrop.com"}) {
     SCOPED_TRACE(host);
     EXPECT_EQ(FindSimilar(host), "app.uniswap.org");
   }
+}
+
+TEST_F(PopularSiteUtilsTest, DomainIsPartOfAnotherHost) {
+  for (const char* host : {"uniswap.org.example.com", "uniswap.org-claim.com",
+                           "app.uniswap-org.example.com"}) {
+    SCOPED_TRACE(host);
+    EXPECT_EQ(FindSimilar(host), "app.uniswap.org");
+  }
+  EXPECT_EQ(FindSimilar("aave.com.example.com"), "app.aave.com");
+  // The name alone is often an everyday word or a partner.
+  EXPECT_FALSE(FindSimilar("honey.example.com"));
+  EXPECT_FALSE(FindSimilar("uniswap.example.com"));
+}
+
+TEST_F(PopularSiteUtilsTest, SameNameWithAnotherEnding) {
+  EXPECT_FALSE(FindSimilar("uniswap.com"));
+  EXPECT_FALSE(FindSimilar("app.uniswap.finance"));
+  // Anyone can get these.
+  EXPECT_EQ(FindSimilar("uniswap.vercel.app"), "app.uniswap.org");
+  EXPECT_EQ(FindSimilar("uniswap.pages.dev"), "app.uniswap.org");
 }
 
 TEST_F(PopularSiteUtilsTest, ShortNamesAreNotCompared) {
@@ -102,7 +121,9 @@ TEST_F(PopularSiteUtilsTest, NoSimilarHost) {
     SCOPED_TRACE(host);
     EXPECT_FALSE(FindSimilar(host));
   }
-  EXPECT_FALSE(FindSimilarPopularHost("uniswap.com", {}));
+  EXPECT_FALSE(FindSimilarPopularHost("unisvap.org", {}));
+  EXPECT_FALSE(FindSimilarPopularHost("xn--unswp-7ve7x.org",
+                                      std::vector<std::string>{"127.0.0.1"}));
 }
 
 }  // namespace brave_wallet

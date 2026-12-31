@@ -21,7 +21,7 @@ bool IsPopularHost(std::string_view host,
 
 // Returns the first of `popular_hosts` whose name `host` imitates, for example
 // "app.uniswap.org" for "unisvap.org" and for "uniswap-airdrop.com". Returns
-// nothing for a popular host.
+// nothing for a popular host, and for the same name with another ending.
 std::optional<std::string> FindSimilarPopularHost(
     std::string_view host,
     base::span<const std::string> popular_hosts);
