@@ -1040,22 +1040,50 @@ std::optional<NativeTotals> GetNativeTotals(base::span<const Log> logs,
   return NativeTotals{incoming.ValueOrDie(), outgoing.ValueOrDie()};
 }
 
-// The account's balance of `asset` from a balance probe's result. For ERC-721
-// it is 1 if the account owns the token, else 0. Returns nullopt if the token
-// didn't answer.
+// ownerOf reverts before minting and after burning. Only the first and
+// last transfer of this token tell us if it existed at those two points.
+bool IsAbsentNft(const EvmSimulationAsset& asset,
+                 base::span<const Log> logs,
+                 bool before) {
+  const auto zero = EthAddress::ZeroAddress().ToHex();
+  bool burned = false;
+  for (const auto& log : logs) {
+    if (!base::EqualsCaseInsensitiveASCII(log.address,
+                                          asset.contract_address)) {
+      continue;
+    }
+    auto transfer = Erc721TransferEvent::FromLog(log);
+    if (transfer && transfer->token_id == asset.token_id) {
+      if (before) {
+        return transfer->from == zero;
+      }
+      burned = transfer->to == zero;
+    }
+  }
+  return burned;
+}
+
 std::optional<uint256_t> GetProbedBalance(const EvmSimulationAsset& asset,
                                           const EthSimulateV1CallResult& probe,
-                                          const std::string& account) {
-  const bool answered =
-      probe.success && probe.return_data.size() >= kWordLength;
-  std::string_view word =
-      answered ? std::string_view(probe.return_data).substr(0, kWordLength)
-               : std::string_view();
-  if (asset.kind == AssetKind::kErc721) {
-    // ownerOf reverts for tokens that don't exist, such as burned ones.
-    return answered && WordToAddress(word) == account ? 1 : 0;
+                                          const std::string& account,
+                                          base::span<const Log> logs,
+                                          bool before) {
+  if (!probe.success && asset.kind == AssetKind::kErc721 &&
+      IsAbsentNft(asset, logs, before)) {
+    return 0;
   }
-  return answered ? HexValueToUint256(word) : std::nullopt;
+  if (!probe.success || probe.return_data.size() < kWordLength) {
+    return std::nullopt;
+  }
+  const auto word = std::string_view(probe.return_data).substr(0, kWordLength);
+  if (asset.kind == AssetKind::kErc721) {
+    const auto owner = WordToAddress(word);
+    if (!owner) {
+      return std::nullopt;
+    }
+    return *owner == account ? 1 : 0;
+  }
+  return HexValueToUint256(word);
 }
 
 // An ERC-721 token has one approved address, so its key leaves out the
@@ -1220,11 +1248,13 @@ mojom::EvmSimulationResultPtr ParseEthSimulateV1Result(
   Approvals approvals = GetLoggedApprovals(tx_call.logs, account);
   for (size_t i = 0; i < asset_count; ++i) {
     const auto& asset = assets[i];
-    auto before = GetProbedBalance(asset, before_probes[i], account);
-    auto after = GetProbedBalance(asset, after_probes[i], account);
-    // Real tokens always answer, so one that doesn't is left out.
+    auto before = GetProbedBalance(asset, before_probes[i], account,
+                                   tx_call.logs, /*before=*/true);
+    auto after = GetProbedBalance(asset, after_probes[i], account, tx_call.logs,
+                                  /*before=*/false);
+    // A partial result can look like a complete trade or no changes at all.
     if (!before || !after) {
-      continue;
+      return nullptr;
     }
     if (asset.spender) {
       // Spending lowers an allowance too, so only a raise, or a drop to zero

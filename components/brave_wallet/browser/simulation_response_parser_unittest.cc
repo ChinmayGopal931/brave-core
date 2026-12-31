@@ -2247,12 +2247,9 @@ std::vector<EvmSimulationAsset> GetAssets(std::vector<Log> logs) {
   return evm::GetEthSimulateV1Assets(Call(std::move(logs)), kAccount);
 }
 
-// The result of `logs` with every probe failing, which leaves native changes
-// and the approvals that come from logs.
+// For native transfers and approvals that need no balance probes.
 mojom::EvmSimulationResultPtr GetResult(std::vector<Log> logs) {
-  auto assets = GetAssets(logs);
-  const std::vector<ProbeAnswer> failed(assets.size(), std::nullopt);
-  return GetProbedResult(std::move(logs), assets, failed, failed);
+  return GetProbedResult(std::move(logs), {}, {}, {});
 }
 
 template <typename... Ts>
@@ -2379,28 +2376,21 @@ TEST(SimulationResponseParserUnitTest, EthSimulateV1UnchangedBalanceHidden) {
   EXPECT_TRUE(result->balance_changes.empty());
 }
 
-// Real tokens always answer balanceOf, so one that doesn't is left out.
-TEST(SimulationResponseParserUnitTest, EthSimulateV1FailedProbeHidesAsset) {
-  constexpr char kToken3[] = "0xdac17f958d2ee523a2206206994597c13d831ec7";
-  auto result = GetProbedResult({},
-                                {{AssetKind::kErc20, kToken},
-                                 {AssetKind::kErc20, kToken2},
-                                 {AssetKind::kErc20, kToken3}},
-                                {std::nullopt, "0x5", "0x5"},
-                                {"0x5", std::nullopt, "0x3"});
-  ASSERT_TRUE(result);
-  EXPECT_EQ(result->balance_changes,
-            Changes(BalanceChange::New(AssetKind::kErc20, kToken3, "", "0x2",
-                                       false)));
+TEST(SimulationResponseParserUnitTest, EthSimulateV1RequiresAllProbes) {
+  const std::vector<Log> logs = {TransferLog(kToken, kAccount, kOther, "0x2"),
+                                 ApprovalLog(kToken2, kAccount, kOther, "0x5")};
+  const auto assets = GetAssets(logs);
+  ASSERT_EQ(assets.size(), 2u);
+  EXPECT_FALSE(
+      GetProbedResult(logs, assets, {std::nullopt, "0x0"}, {"0x3", "0x5"}));
+  EXPECT_FALSE(
+      GetProbedResult(logs, assets, {"0x5", "0x0"}, {"0x3", std::nullopt}));
 
-  // Return data shorter than a word is no answer either.
   std::vector<EthSimulateV1CallResult> calls = {Probe("0x1"), Call({}),
                                                 Probe("0x2")};
   calls[2].return_data = "0x02";
-  result = evm::ParseEthSimulateV1Result(calls, {{AssetKind::kErc20, kToken}},
-                                         kAccount);
-  ASSERT_TRUE(result);
-  EXPECT_TRUE(result->balance_changes.empty());
+  EXPECT_FALSE(evm::ParseEthSimulateV1Result(
+      calls, {{AssetKind::kErc20, kToken}}, kAccount));
 }
 
 TEST(SimulationResponseParserUnitTest, EthSimulateV1IgnoresOtherAccounts) {
@@ -2431,6 +2421,9 @@ TEST(SimulationResponseParserUnitTest, EthSimulateV1Erc721) {
       {AssetKind::kErc721, kNft, 0x7}};
   EXPECT_EQ(GetAssets(logs), assets);
 
+  // The third NFT changes hands without being minted or burned.
+  EXPECT_FALSE(GetProbedResult(logs, assets, {std::nullopt, kAccount, kAccount},
+                               {kAccount, std::nullopt, std::nullopt}));
   auto result =
       GetProbedResult(logs, assets, {std::nullopt, kAccount, kAccount},
                       {kAccount, std::nullopt, kOther});
@@ -2496,10 +2489,8 @@ TEST(SimulationResponseParserUnitTest, EthSimulateV1Erc20Approval) {
   ASSERT_TRUE(result);
   EXPECT_TRUE(result->approvals.empty());
 
-  // Nor does an allowance that can't be read.
-  result = GetProbedResult(logs, assets, {std::nullopt}, {kMaxUint256});
-  ASSERT_TRUE(result);
-  EXPECT_TRUE(result->approvals.empty());
+  // An unreadable allowance cannot establish that nothing changed.
+  EXPECT_FALSE(GetProbedResult(logs, assets, {std::nullopt}, {kMaxUint256}));
 }
 
 // Tokens such as OpenZeppelin v4 log Approval with the remaining allowance
@@ -2561,7 +2552,7 @@ TEST(SimulationResponseParserUnitTest, EthSimulateV1Erc20Revoke) {
 // clears, and so does a transfer, which not every token logs.
 TEST(SimulationResponseParserUnitTest, EthSimulateV1Erc721ApprovalFinalState) {
   const std::string topic = Topic("Approval(address,address,uint256)");
-  auto result = GetResult({
+  const std::vector<Log> logs = {
       MakeLog(kNft, {topic, Word(kAccount), Word(kOther), Word("0x8")}),
       MakeLog(kNft, {topic, Word(kAccount), Word(kToken2), Word("0x8")}),
       MakeLog(kNft, {topic, Word(kAccount), Word(kOther), Word("0x9")}),
@@ -2571,7 +2562,9 @@ TEST(SimulationResponseParserUnitTest, EthSimulateV1Erc721ApprovalFinalState) {
       MakeLog(kNft, {topic, Word(kAccount), Word(kOther), Word("0xa")}),
       MakeLog(kNft, {Topic("Transfer(address,address,uint256)"), Word(kAccount),
                      Word(kOther), Word("0xa")}),
-  });
+  };
+  auto result = GetProbedResult(logs, GetAssets(logs), {kAccount, kAccount},
+                                {kToken2, kOther});
 
   ASSERT_TRUE(result);
   ASSERT_EQ(result->approvals.size(), 1u);

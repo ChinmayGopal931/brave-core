@@ -67,6 +67,7 @@ const approval = (
 const renderPreview = async (
   result: Partial<BraveWallet.EvmSimulationResult> | null,
   fromAccountId = mockAccount.accountId,
+  error = result ? ProviderError.kSuccess : ProviderError.kMethodNotFound,
 ) => {
   const store = createMockStore(
     {},
@@ -85,7 +86,7 @@ const renderPreview = async (
       approvals: [],
       ...result,
     },
-    error: result ? ProviderError.kSuccess : ProviderError.kMethodNotFound,
+    error,
     errorMessage: '',
   })
   getAPIProxy().simulationService.simulateEvmTransaction = simulate
@@ -214,6 +215,25 @@ describe('TransactionPreview', () => {
     expect(container).not.toHaveTextContent('x'.repeat(121))
     expect(container).not.toHaveTextContent(
       S.BRAVE_WALLET_TRANSACTION_PREVIEW_NO_CHANGES,
+    )
+  })
+
+  it('never values a partial result after a failed probe', async () => {
+    const { container } = await renderPreview(
+      {
+        balanceChanges: [change({ amount: '0x1' })],
+      },
+      mockAccount.accountId,
+      ProviderError.kParsingError,
+    )
+    expect(container).toHaveTextContent(
+      S.BRAVE_WALLET_TRANSACTION_PREVIEW_UNAVAILABLE,
+    )
+    expect(container).not.toHaveTextContent(
+      S.BRAVE_WALLET_TRANSACTION_PREVIEW_NO_CHANGES,
+    )
+    expect(container).not.toHaveTextContent(
+      S.BRAVE_WALLET_TRANSACTION_PREVIEW_ESTIMATE,
     )
   })
 

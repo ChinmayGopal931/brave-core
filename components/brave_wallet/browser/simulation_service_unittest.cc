@@ -1011,6 +1011,16 @@ TEST_F(SimulationServiceUnitTest, SimulateEvmTransactionProbesBalances) {
   EXPECT_TRUE(second_block->FindDict("stateOverrides"));
   EXPECT_FALSE(first_block->FindDict("stateOverrides"));
 
+  // The node answered, but couldn't read the token's final balance.
+  requests.clear();
+  responses[1] = absl::StrFormat(
+      R"({"jsonrpc":"2.0","id":1,"result":[{"calls":[
+          {"status":"0x1","returnData":"%s"}, %s, {"status":"0x0"}]}]})",
+      Word("0x0"), tx_call);
+  std::tie(result, error, error_message) = SimulateEvmTransaction();
+  EXPECT_FALSE(result);
+  EXPECT_EQ(error, mojom::ProviderError::kParsingError);
+
   // The second request failing fails the simulation.
   requests.clear();
   responses[1] = R"({"jsonrpc":"2.0","id":1,
