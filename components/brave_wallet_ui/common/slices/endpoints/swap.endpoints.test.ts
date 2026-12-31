@@ -18,6 +18,7 @@ import {
 import { getAPIProxy } from '../../async/bridge'
 
 // mocks
+import { MAINNET_USDC_CONTRACT_ADDRESS } from '$wallet/common/constants/magics'
 import { mockAccount } from '$wallet/common/constants/mocks'
 
 // hooks
@@ -30,6 +31,7 @@ const getQuote = async (
   isGaslessSwapEnabled: boolean,
   kind: BraveWallet.AccountKind,
   answer = {},
+  params: Partial<BraveWallet.SwapQuoteParams> = {},
 ) => {
   jest
     .spyOn(loadTimeData, 'getBoolean')
@@ -54,6 +56,10 @@ const getQuote = async (
   return await act(() =>
     generateSwapQuote({
       fromAccountId: { ...mockAccount.accountId, kind },
+      fromToken: MAINNET_USDC_CONTRACT_ADDRESS,
+      fromChainId: BraveWallet.MAINNET_CHAIN_ID,
+      toChainId: BraveWallet.MAINNET_CHAIN_ID,
+      ...params,
     } as BraveWallet.SwapQuoteParams).unwrap(),
   )
 }
@@ -74,6 +80,20 @@ describe('swap endpoints', () => {
     ])
     expect(await getQuotedProviders(false, kDerived)).toEqual([kZeroEx])
   })
+
+  it.each([
+    { fromToken: '' },
+    { fromChainId: BraveWallet.BASE_MAINNET_CHAIN_ID },
+    { toChainId: BraveWallet.BASE_MAINNET_CHAIN_ID },
+  ])(
+    'filters unsupported gasless routes from automatic quotes %s',
+    async (params) => {
+      const { response } = await getQuote(true, kDerived, {}, params)
+      expect(
+        response?.gate3Quote?.routes.map(({ provider }) => provider),
+      ).toEqual([kZeroEx])
+    },
+  )
 
   it('returns no gasless routes for hardware accounts', async () => {
     expect(await getQuotedProviders(true, kHardware)).toEqual([kZeroEx])

@@ -36,6 +36,7 @@ import { isHardwareAccount } from '$wallet/utils/account-utils'
 import Amount from '../../../../utils/amount'
 // FIXME(onyb): move makeNetworkAsset to utils/assets-utils
 import {
+  isGaslessSwapPair,
   isLegacyShieldedToken,
   isNativeAsset,
   isShieldedToken,
@@ -1045,12 +1046,16 @@ export const useSwap = () => {
     for (const [provider, coins] of providerCoins) {
       const fromSupported = fromToken ? coins.includes(fromToken.coin) : true
       const toSupported = toToken ? coins.includes(toToken.coin) : true
-      // The browser signs gasless swaps itself, so it needs the key.
-      const canSign =
+      const canSwap =
         provider !== BraveWallet.SwapProvider.kGasless
-        || !fromAccount
-        || !isHardwareAccount(fromAccount.accountId)
-      if (fromSupported && toSupported && canSign) {
+        || (fromToken
+          && (!fromAccount || !isHardwareAccount(fromAccount.accountId))
+          && isGaslessSwapPair({
+            fromChainId: fromToken.chainId,
+            fromToken: fromToken.contractAddress,
+            toChainId: toToken?.chainId ?? fromToken.chainId,
+          }))
+      if (fromSupported && toSupported && canSwap) {
         providers.push(provider)
       }
     }

@@ -4,9 +4,10 @@
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import * as React from 'react'
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 
 // Types
+import { LOCAL_STORAGE_KEYS } from '$wallet/common/constants/local-storage-keys'
 import { BraveWallet } from '$wallet/constants/types'
 
 // Utils
@@ -24,8 +25,23 @@ import {
 } from '$wallet/stories/mock-data/mock-gasless-swap'
 import { mockEthMainnet } from '$wallet/stories/mock-data/mock-networks'
 
+import { useSwap } from '$wallet/page/screens/swap/hooks/useSwap'
+import { Swap } from '$wallet/page/screens/swap/swap'
+
 // Components
-import { GaslessSwapReview } from './gasless_swap_review'
+import { GaslessSwapReview, PendingGaslessSwaps } from './gasless_swap_review'
+
+// Only mount the review and its real containing modal.
+jest.mock('$wallet/page/screens/swap/hooks/useSwap', () => ({
+  useSwap: jest.fn(),
+}))
+jest.mock(
+  '$wallet/page/components/wallet_page_wrapper/wallet_page_wrapper',
+  () => ({
+    __esModule: true,
+    default: () => null,
+  }),
+)
 
 jest.mock('$web-common/locale', () =>
   jest.requireActual('$wallet/stories/mock-data/mock-locale'),
@@ -45,7 +61,7 @@ const renderReview = (
     .mockResolvedValue({ response: { status }, error: null, errorString: '' })
   const onSign = jest.fn()
   const onClose = jest.fn()
-  const { container } = render(
+  const { container, unmount } = render(
     <GaslessSwapReview
       swap={swap}
       onSign={onSign}
@@ -53,7 +69,7 @@ const renderReview = (
     />,
     renderComponentOptionsWithMockStore(store),
   )
-  return { container, dispatch, onSign, onClose }
+  return { container, dispatch, onSign, onClose, unmount }
 }
 
 const submitSuccessfully = () =>
@@ -70,7 +86,15 @@ const expectTexts = (container: HTMLElement, texts: string[]) => {
   }
 }
 
+const receiptsKey = LOCAL_STORAGE_KEYS.PENDING_GASLESS_SWAPS
+const getReceipts = () =>
+  JSON.parse(window.localStorage.getItem(receiptsKey) ?? '[]')
+
 describe('GaslessSwapReview', () => {
+  beforeEach(() => {
+    window.localStorage.removeItem(receiptsKey)
+  })
+
   it('shows exactly what the user signs', async () => {
     const submitGaslessSwap = submitSuccessfully()
     const { container, onSign } = renderReview(submitGaslessSwap)
@@ -113,6 +137,60 @@ describe('GaslessSwapReview', () => {
     await clickButton(S.BRAVE_WALLET_BUTTON_CANCEL)
     expect(onClose).not.toHaveBeenCalled()
   })
+
+  it.each([
+    ['Escape', false],
+    ['the panel backdrop', true],
+  ] as const)(
+    'keeps the order open on %s while the relay response is pending',
+    async (_, isPanel) => {
+      const store = createMockStore({ uiStateOverride: { isPanel } })
+      const { swapService } = getAPIProxy()
+      let finish!: (result: { txHash: string }) => void
+      swapService.submitGaslessSwap = jest.fn().mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve
+          }),
+      )
+      swapService.getStatus = jest.fn().mockResolvedValue({
+        response: { status: BraveWallet.Gate3SwapStatusCode.kPending },
+        error: null,
+        errorString: '',
+      })
+      const onCloseGaslessSwap = jest.fn()
+      jest.mocked(useSwap).mockReturnValue({
+        gaslessSwap: createMockGaslessSwap(),
+        onSignGaslessSwap: jest.fn(),
+        onCloseGaslessSwap,
+        quoteOptions: [],
+        availableProvidersForSwap: [BraveWallet.SwapProvider.kAuto],
+        selectedProvider: BraveWallet.SwapProvider.kAuto,
+      } as unknown as ReturnType<typeof useSwap>)
+      const { container } = render(
+        <Swap />,
+        renderComponentOptionsWithMockStore(store),
+      )
+      const dismiss = () => {
+        if (isPanel) {
+          // The backdrop is the element just before the sheet.
+          const sheet = Array.from(container.children).find((child) =>
+            child.querySelector('leo-progressring'),
+          )
+          fireEvent.click(sheet!.previousElementSibling!)
+        } else {
+          fireEvent.keyDown(document, { key: 'Escape' })
+        }
+      }
+      await clickButton(S.BRAVE_WALLET_SIGN_AND_SWAP)
+      expect(swapService.submitGaslessSwap).toHaveBeenCalledTimes(1)
+      dismiss()
+      expect(onCloseGaslessSwap).not.toHaveBeenCalled()
+      await act(async () => finish({ txHash: '0x1' }))
+      dismiss()
+      expect(onCloseGaslessSwap).toHaveBeenCalledTimes(1)
+    },
+  )
 
   it("doesn't call an order expired while it is being sent", async () => {
     jest.useFakeTimers()
@@ -188,18 +266,32 @@ describe('GaslessSwapReview', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it('shows an error if the swap could not be sent', async () => {
-    jest.spyOn(console, 'log').mockImplementation()
-    jest.spyOn(console, 'error').mockImplementation()
-    const submitGaslessSwap = jest
-      .fn()
-      .mockRejectedValueOnce(new Error('offline'))
-      .mockResolvedValueOnce({ txHash: '', error: null, errorString: 'late' })
-    const { container, dispatch } = renderReview(submitGaslessSwap)
+  it.each(['network error', 'missing hash'])(
+    'checks the route before allowing a retry after a %s',
+    async (failure) => {
+      const submitGaslessSwap =
+        failure === 'network error'
+          ? jest.fn().mockRejectedValue(new Error('offline'))
+          : jest.fn().mockResolvedValue({
+              txHash: '',
+              error: null,
+              errorString: 'late',
+            })
+      jest.spyOn(console, 'log').mockImplementation()
+      jest.spyOn(console, 'error').mockImplementation()
+      const { container, dispatch } = renderReview(submitGaslessSwap)
+      const { swapService } = getAPIProxy()
+      swapService.getStatus = jest.fn().mockResolvedValue({
+        response: null,
+        error: null,
+        errorString: 'unknown',
+      })
 
-    for (const attempts of [1, 2]) {
       await clickButton(S.BRAVE_WALLET_SIGN_AND_SWAP)
-      expect(submitGaslessSwap).toHaveBeenCalledTimes(attempts)
+      expect(submitGaslessSwap).toHaveBeenCalledTimes(1)
+      expect(swapService.getStatus).toHaveBeenCalledWith(
+        expect.objectContaining({ routeId: 'route', txHash: '' }),
+      )
       expectTexts(container, [
         S.BRAVE_WALLET_REVIEW_SWAP,
         S.BRAVE_WALLET_GASLESS_SWAP_FAILED,
@@ -207,8 +299,96 @@ describe('GaslessSwapReview', () => {
       expect(
         container.querySelector('leo-icon[name="warning-triangle-filled"]'),
       ).not.toBeNull()
+      expect(container).not.toHaveTextContent(S.BRAVE_WALLET_SIGN_AND_SWAP)
       expect(dispatch).toHaveBeenCalledWith(refreshBalances)
-    }
+    },
+  )
+
+  it('cannot sign a restored order again after it completes', async () => {
+    window.localStorage.setItem(
+      receiptsKey,
+      JSON.stringify([{ routeId: 'route', txHash: '0x1' }]),
+    )
+    const submit = submitSuccessfully()
+    const { container } = renderReview(submit)
+    expect(
+      await screen.findByText(S.BRAVE_WALLET_SWAP_COMPLETE),
+    ).toBeInTheDocument()
+    expect(container).not.toHaveTextContent(S.BRAVE_WALLET_SIGN_AND_SWAP)
+    expect(submit).not.toHaveBeenCalled()
+    expect(getReceipts()).toEqual([])
+  })
+
+  it('resumes a pending order by hash in a new popup and refreshes balances', async () => {
+    const submit = submitSuccessfully()
+    const { unmount } = renderReview(
+      submit,
+      createMockGaslessSwap(),
+      BraveWallet.Gate3SwapStatusCode.kPending,
+    )
+    await clickButton(S.BRAVE_WALLET_SIGN_AND_SWAP)
+    unmount()
+    expect(getReceipts()).toEqual([{ routeId: 'route', txHash: '0x1' }])
+
+    const nextStore = createMockStore({})
+    const dispatch = jest.spyOn(nextStore, 'dispatch')
+    const { swapService } = getAPIProxy()
+    swapService.getStatus = jest.fn().mockResolvedValue({
+      response: { status: BraveWallet.Gate3SwapStatusCode.kSuccess },
+      error: null,
+      errorString: '',
+    })
+    const { container } = render(
+      <PendingGaslessSwaps />,
+      renderComponentOptionsWithMockStore(nextStore),
+    )
+
+    expect(
+      await screen.findByText(S.BRAVE_WALLET_SWAP_COMPLETE),
+    ).toBeInTheDocument()
+    expect(container).toHaveTextContent('0x1')
+    expect(swapService.getStatus).toHaveBeenCalledWith(
+      expect.objectContaining({ routeId: 'route', txHash: '0x1' }),
+    )
+    expect(dispatch).toHaveBeenCalledWith(refreshBalances)
+    expect(submit).toHaveBeenCalledTimes(1)
+    await clickButton(S.BRAVE_WALLET_BUTTON_CLOSE)
+    expect(getReceipts()).toEqual([])
+  })
+
+  it('retains the route if the popup closes before the relay answers', async () => {
+    let finish!: (result: { txHash: string }) => void
+    const submit = jest.fn().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+    )
+    const { unmount } = renderReview(submit)
+    await clickButton(S.BRAVE_WALLET_SIGN_AND_SWAP)
+    unmount()
+    expect(getReceipts()).toEqual([{ routeId: 'route', txHash: '' }])
+    const store = createMockStore({})
+    const { swapService } = getAPIProxy()
+    swapService.getStatus = jest.fn().mockResolvedValue({
+      response: { status: BraveWallet.Gate3SwapStatusCode.kPending },
+      error: null,
+      errorString: '',
+    })
+    await act(async () => {
+      render(
+        <PendingGaslessSwaps />,
+        renderComponentOptionsWithMockStore(store),
+      )
+    })
+    expect(swapService.getStatus).toHaveBeenCalledWith(
+      expect.objectContaining({ routeId: 'route', txHash: '' }),
+    )
+    await act(async () => finish({ txHash: '0x123' }))
+    expect(getReceipts()).toEqual([{ routeId: 'route', txHash: '0x123' }])
+    expect(swapService.getStatus).toHaveBeenCalledWith(
+      expect.objectContaining({ routeId: 'route', txHash: '0x123' }),
+    )
   })
 
   it.each([

@@ -17,6 +17,7 @@ import {
 // utils
 import Amount from './amount'
 import { getNetworkLogo, makeNativeAssetLogo } from '../options/asset-options'
+import { MAINNET_USDC_CONTRACT_ADDRESS } from '../common/constants/magics'
 import { LOCAL_STORAGE_KEYS } from '../common/constants/local-storage-keys'
 import { getBalance } from './balance-utils'
 
@@ -31,6 +32,19 @@ export const isValidPolkadotAssetId = (assetId: string) => {
     && Number(assetId) <= kMaxPolkadotAssetId
   )
 }
+
+// Gasless orders can only sell USDC on Ethereum mainnet.
+export const isGaslessSwapPair = ({
+  fromChainId,
+  fromToken,
+  toChainId,
+}: Pick<
+  BraveWallet.SwapQuoteParams,
+  'fromChainId' | 'fromToken' | 'toChainId'
+>) =>
+  fromChainId === BraveWallet.MAINNET_CHAIN_ID
+  && toChainId === BraveWallet.MAINNET_CHAIN_ID
+  && fromToken.toLowerCase() === MAINNET_USDC_CONTRACT_ADDRESS.toLowerCase()
 
 export const isSelectedAssetInAssetOptions = (
   selectedAsset: BraveWallet.BlockchainToken,

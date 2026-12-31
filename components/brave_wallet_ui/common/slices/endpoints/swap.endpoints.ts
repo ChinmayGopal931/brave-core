@@ -8,6 +8,7 @@ import { BraveWallet } from '../../../constants/types'
 import { WalletApiEndpointBuilderParams } from '../api-base.slice'
 
 // utils
+import { isGaslessSwapPair } from '$wallet/utils/asset-utils'
 import { isHardwareAccount } from '$wallet/utils/account-utils'
 import { isGaslessSwapEnabled } from '$wallet/utils/feature_utils'
 import { handleEndpointError } from '../../../utils/api-utils'
@@ -37,7 +38,9 @@ export const swapEndpoints = ({
 
           // The browser signs gasless swaps itself, so it needs the key.
           const canSwapGasless =
-            isGaslessSwapEnabled() && !isHardwareAccount(params.fromAccountId)
+            isGaslessSwapEnabled()
+            && !isHardwareAccount(params.fromAccountId)
+            && isGaslessSwapPair(params)
           const gate3Quote = result.response?.gate3Quote
           if (gate3Quote && !canSwapGasless) {
             gate3Quote.routes = gate3Quote.routes.filter(

@@ -32,6 +32,7 @@ import {
   mockUSDCoin,
   mockZecToken,
 } from '$wallet/stories/mock-data/mock-asset-options'
+import { MAINNET_USDC_CONTRACT_ADDRESS } from '$wallet/common/constants/magics'
 import { mockNetworks } from '$wallet/stories/mock-data/mock-networks'
 import {
   mockShieldedZCashAccountInfo, //
@@ -39,6 +40,11 @@ import {
 
 // Hooks
 import { useSwap } from './useSwap'
+
+const mainnetUsdc = {
+  ...mockUSDCoin,
+  contractAddress: MAINNET_USDC_CONTRACT_ADDRESS.toLowerCase(),
+}
 
 const mockRoute = {
   id: 'route',
@@ -67,7 +73,7 @@ const shieldedZecToken = {
 
 const renderSwap = async ({
   path = makeSwapOrBridgeRoute({
-    fromToken: mockUSDCoin,
+    fromToken: mainnetUsdc,
     fromAccount: mockAccount,
     toToken: mockDaiToken,
   }),
@@ -91,7 +97,7 @@ const renderSwap = async ({
     {
       accountInfos: [account, mockZecAccount],
       networks: [...mockNetworks, mockZecMainnetNetwork],
-      userAssets: [...mockAccountAssetOptions, shieldedZecToken],
+      userAssets: [...mockAccountAssetOptions, mainnetUsdc, shieldedZecToken],
     },
   )
   const { jsonRpcService, swapService, zcashWalletService } = getAPIProxy()
@@ -108,7 +114,7 @@ const renderSwap = async ({
       balances: contracts.map((contractAddress) => ({
         contractAddress,
         balance:
-          contractAddress === mockUSDCoin.contractAddress
+          contractAddress.toLowerCase() === mainnetUsdc.contractAddress
             ? '25000000'
             : nativeBalance,
       })),
@@ -235,6 +241,34 @@ describe('useSwap', () => {
     )
   })
 
+  it('leaves out the USDC-only gasless provider when selling DAI', async () => {
+    const { result } = await renderSwap({
+      path: makeSwapOrBridgeRoute({
+        fromToken: mockDaiToken,
+        fromAccount: mockAccount,
+        toToken: mockUSDCoin,
+      }),
+    })
+    expect(result.current.fromToken?.symbol).toBe('DAI')
+    expect(result.current.availableProvidersForSwap).not.toContain(
+      BraveWallet.SwapProvider.kGasless,
+    )
+  })
+
+  it('matches USDC by contract, not by symbol', async () => {
+    const { result } = await renderSwap({
+      path: makeSwapOrBridgeRoute({
+        fromToken: mockUSDCoin,
+        fromAccount: mockAccount,
+        toToken: mockDaiToken,
+      }),
+    })
+    expect(result.current.fromToken?.symbol).toBe('USDC')
+    expect(result.current.availableProvidersForSwap).not.toContain(
+      BraveWallet.SwapProvider.kGasless,
+    )
+  })
+
   it('offers no gasless swaps to hardware accounts', async () => {
     const { kGasless, kLiFi } = BraveWallet.SwapProvider
     const { result } = await renderSwap()
@@ -251,7 +285,7 @@ describe('useSwap', () => {
   it('offers gasless swaps before an account is selected', async () => {
     const { result } = await renderSwap({
       path: makeSwapOrBridgeRoute({
-        fromToken: mockUSDCoin,
+        fromToken: mainnetUsdc,
         toToken: mockDaiToken,
         toAccountId: mockAccount.accountId,
       }),

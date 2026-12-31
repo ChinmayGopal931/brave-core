@@ -74,6 +74,7 @@ startAppListening({
     if (!isWalletCreated) {
       // It could be from a wallet that was reset.
       window.localStorage.removeItem(LOCAL_STORAGE_KEYS.HAS_PRIVATE_BALANCE)
+      window.localStorage.removeItem(LOCAL_STORAGE_KEYS.PENDING_GASLESS_SWAPS)
     }
     if (!isWalletLocked) {
       keyringService.notifyUserInteraction()

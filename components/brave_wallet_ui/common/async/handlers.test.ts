@@ -45,8 +45,10 @@ const initializeWallet = async (isWalletCreated: boolean) => {
 }
 
 describe('initialize', () => {
-  it('forgets the private balance of a wallet that was reset', async () => {
-    const key = LOCAL_STORAGE_KEYS.HAS_PRIVATE_BALANCE
+  it.each([
+    LOCAL_STORAGE_KEYS.HAS_PRIVATE_BALANCE,
+    LOCAL_STORAGE_KEYS.PENDING_GASLESS_SWAPS,
+  ])('clears %s when the wallet was reset', async (key) => {
     window.localStorage.setItem(key, 'true')
 
     await initializeWallet(true)

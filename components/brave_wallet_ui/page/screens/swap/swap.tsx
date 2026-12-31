@@ -26,6 +26,7 @@ import {
 
 // Utils
 import { formatLocale, getLocale } from '$web-common/locale'
+import { isGaslessSwapEnabled } from '$wallet/utils/feature_utils'
 import { getDominantColorFromImageURL } from '../../../utils/style.utils'
 
 // Components
@@ -40,7 +41,8 @@ import { DefaultPanelHeader } from '$wallet/page/components/card_headers/default
 import { PanelActionHeader } from '$wallet/page/components/card_headers/panel_action_header'
 import { SwapProviders } from './components/swap/swap_providers/swap_providers'
 import {
-  GaslessSwapReview, //
+  GaslessSwapReview,
+  PendingGaslessSwaps,
 } from './components/swap/gasless_swap_review/gasless_swap_review'
 import {
   BottomSheet, //
@@ -110,6 +112,7 @@ export const Swap = () => {
   const [showSwapProviders, setShowSwapProviders] =
     React.useState<boolean>(false)
   const [showPrivacyModal, setShowPrivacyModal] = React.useState<boolean>(false)
+  const [isSubmittingGasless, setIsSubmittingGasless] = React.useState(false)
 
   // Selectors
   const isPanel = useSafeUISelector(UISelectors.isPanel)
@@ -151,7 +154,9 @@ export const Swap = () => {
 
   const gaslessReview = gaslessSwap && (
     <GaslessSwapReview
+      key={gaslessSwap.route.id}
       swap={gaslessSwap}
+      onSubmittingChange={setIsSubmittingGasless}
       onSign={onSignGaslessSwap}
       onClose={onCloseGaslessSwap}
     />
@@ -184,6 +189,9 @@ export const Swap = () => {
           ) : undefined
         }
       >
+        {!isBridge && isGaslessSwapEnabled() && (
+          <PendingGaslessSwaps activeRouteId={gaslessSwap?.route.id} />
+        )}
         <FromAsset
           onInputChange={handleOnSetFromAmount}
           inputValue={fromAmount}
@@ -349,7 +357,10 @@ export const Swap = () => {
       {!isMobileOrPanel && gaslessReview && (
         <PopupModal
           title=''
-          onClose={onCloseGaslessSwap}
+          hideHeader={isSubmittingGasless}
+          onClose={() => {
+            if (!isSubmittingGasless) onCloseGaslessSwap()
+          }}
           width='480px'
           showDivider={false}
           height='unset'
@@ -359,7 +370,7 @@ export const Swap = () => {
       )}
       {isMobileOrPanel && (
         <BottomSheet
-          onClose={onCloseGaslessSwap}
+          onClose={isSubmittingGasless ? undefined : onCloseGaslessSwap}
           isOpen={!!gaslessReview}
         >
           {gaslessReview}
