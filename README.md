@@ -1,4 +1,4 @@
-# Brave Wallet with 11 new features
+# Brave Wallet with 13 new features
 
 Swap without owning ETH. Pay from a private balance. Hide your IP address behind
 Tor. See who may take your tokens, and stop them. All of it is built into Brave
@@ -13,12 +13,12 @@ and one Solidity contract.
 
 <table>
   <tr>
-    <td width="50%"><b>Swap without ETH</b><br>One signature. The network fee is paid in USDC.<br><br><img src="https://raw.githubusercontent.com/ChinmayGopal931/brave-core/f03ba5b03cfd728e6fc855035f26d011aa3578b9/swap-without-eth.gif" alt="100 USDC become ETH in an account that has no ETH"></td>
-    <td width="50%"><b>Private USDC</b><br>They get the money, but not the account it came from.<br><br><img src="https://raw.githubusercontent.com/ChinmayGopal931/brave-core/f03ba5b03cfd728e6fc855035f26d011aa3578b9/private-usdc-send.gif" alt="40 USDC are sent from the private balance"></td>
+    <td width="50%"><b>Swap without ETH</b><br>One signature. The network fee is paid in USDC.<br><br><img src="https://raw.githubusercontent.com/ChinmayGopal931/brave-core/add0e19dbcffa0aea8e13bc4ec9edd99822d5167/swap-without-eth.gif" alt="100 USDC become ETH in an account that has no ETH"></td>
+    <td width="50%"><b>Private USDC</b><br>They get the money, but not the account it came from.<br><br><img src="https://raw.githubusercontent.com/ChinmayGopal931/brave-core/add0e19dbcffa0aea8e13bc4ec9edd99822d5167/private-usdc-send.gif" alt="40 USDC are sent from the private balance"></td>
   </tr>
   <tr>
-    <td><b>Approvals</b><br>See who may take your tokens. Take it back.<br><br><img src="https://raw.githubusercontent.com/ChinmayGopal931/brave-core/f03ba5b03cfd728e6fc855035f26d011aa3578b9/revoke-approval.gif" alt="An approval of 300 DAI is revoked"></td>
-    <td><b>Tor</b><br>One switch hides your IP address from the servers that the wallet asks.<br><br><img src="https://raw.githubusercontent.com/ChinmayGopal931/brave-core/f03ba5b03cfd728e6fc855035f26d011aa3578b9/tor.gif" alt="Tor is turned on and every account gets another IP address"></td>
+    <td><b>Approvals</b><br>See who may take your tokens. Take it back.<br><br><img src="https://raw.githubusercontent.com/ChinmayGopal931/brave-core/add0e19dbcffa0aea8e13bc4ec9edd99822d5167/revoke-approval.gif" alt="An approval of 300 DAI is revoked"></td>
+    <td><b>Tor</b><br>One switch hides your IP address from the servers that the wallet asks.<br><br><img src="https://raw.githubusercontent.com/ChinmayGopal931/brave-core/add0e19dbcffa0aea8e13bc4ec9edd99822d5167/tor.gif" alt="Tor is turned on and every account gets another IP address"></td>
   </tr>
 </table>
 
@@ -27,19 +27,21 @@ mainnet.
 
 ## What's new
 
-| Feature                                           | What you get                                                                                   | Who asked for it                                                                                                                              |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Swap without ETH](#swap-without-eth)             | Money that was stuck without ETH moves again                                                   | [#47028](https://github.com/brave/brave-browser/issues/47028), [forum](https://community.brave.app/t/351367)                                  |
-| [Private USDC](#private-usdc)                     | A balance to pay from without a public link to your accounts                                   |                                                                                                                                               |
-| [Tor](#tor)                                       | Servers see an address of the Tor network instead of yours                                     |                                                                                                                                               |
-| [Privacy page](#privacy-page)                     | Which server got which of your addresses                                                       |                                                                                                                                               |
-| [Approvals](#approvals)                           | Apps that may take your tokens, on Ethereum networks and Solana, with a "Revoke" button        | [#26361](https://github.com/brave/brave-browser/issues/26361), open since 2022                                                                |
-| [Warnings](#warnings-before-you-sign)             | New websites, copied names, contracts from yesterday, addresses that only look like known ones |                                                                                                                                               |
-| [Touch ID](#touch-id)                             | Unlock with your finger instead of the password                                                | [#26360](https://github.com/brave/brave-browser/issues/26360), open since 2022                                                                |
-| [Earn](#earn)                                     | Staking and savings for ETH, SOL, USDC, USDT, DAI and USDS                                     | [#43216](https://github.com/brave/brave-browser/issues/43216), [forum](https://community.brave.app/t/staking-sol-held-in-brave-wallet/454680) |
-| [Stocks](#stocks)                                 | Tokenized shares, bought with USDC                                                             | [#52302](https://github.com/brave/brave-browser/issues/52302)                                                                                 |
-| [Zcash](#zcash)                                   | A progress bar, a faster sync and a new address each time                                      |                                                                                                                                               |
-| [Everything in the dropdown](#the-dropdown-stays) | Swap, send and deposit without a new tab                                                       |                                                                                                                                               |
+| Feature                                           | What you get                                                                                         | Who asked for it                                                                                                                              |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Swap without ETH](#swap-without-eth)             | Money that was stuck without ETH moves again                                                         | [#47028](https://github.com/brave/brave-browser/issues/47028), [forum](https://community.brave.app/t/351367)                                  |
+| [Preview](#what-changes-in-your-wallet)           | What you lose and what you get, before you sign                                                      | [#62671](https://github.com/brave/brave-browser/issues/62671)                                                                                 |
+| [Private USDC](#private-usdc)                     | A balance to pay from without a public link to your accounts                                         |                                                                                                                                               |
+| [Earn privately](#earn-privately)                 | Interest on an account that nobody can connect to your others                                        |                                                                                                                                               |
+| [Tor](#tor)                                       | Servers see an address of the Tor network instead of yours                                           |                                                                                                                                               |
+| [Privacy page](#privacy-page)                     | Which server got which of your addresses                                                             |                                                                                                                                               |
+| [Approvals](#approvals)                           | Apps that may take your tokens, on Ethereum networks and Solana, with a "Revoke" button              | [#26361](https://github.com/brave/brave-browser/issues/26361), open since 2022                                                                |
+| [Warnings](#warnings-before-you-sign)             | New websites, copied names, contracts from yesterday, addresses that only look like known ones       |                                                                                                                                               |
+| [Touch ID](#touch-id)                             | Unlock with your finger instead of the password                                                      | [#26360](https://github.com/brave/brave-browser/issues/26360), open since 2022                                                                |
+| [Earn](#earn)                                     | Staking and savings for ETH, SOL, USDC, USDT, DAI and USDS                                           | [#43216](https://github.com/brave/brave-browser/issues/43216), [forum](https://community.brave.app/t/staking-sol-held-in-brave-wallet/454680) |
+| [Stocks](#stocks)                                 | Tokenized shares, bought with USDC                                                                   | [#52302](https://github.com/brave/brave-browser/issues/52302)                                                                                 |
+| [Zcash](#zcash)                                   | A progress bar, a faster sync, a new address each time and a private way to ask if a payment arrived |                                                                                                                                               |
+| [Everything in the dropdown](#the-dropdown-stays) | Swap, send and deposit without a new tab                                                             |                                                                                                                                               |
 
 And [five bug fixes](#fixes), three of them sent to Brave.
 
@@ -59,6 +61,26 @@ You have USDC but no ETH, so you can't pay a network fee and the money is stuck.
   [the contract](extras/gasless-swap) is neither deployed nor audited. In the
   clip both run on a private copy of Ethereum.
 
+## What changes in your wallet
+
+<img src="https://raw.githubusercontent.com/ChinmayGopal931/brave-core/add0e19dbcffa0aea8e13bc4ec9edd99822d5167/preview.png" width="45%" alt="The confirmation says: minus 0.1 ETH, plus 163.746 USDC, difference in value minus 95 cents">
+
+Before you sign, the wallet runs the transaction on the newest block and shows
+the result.
+
+- The network node that the wallet uses anyway does this with `eth_simulateV1`.
+  No other company sees your transaction before you send it.
+- It says so when a transaction would fail, and why, when an app gets access to
+  your tokens, and when you would lose 10% or more of the value.
+- If you have to confirm two transactions in a row, the second one is tried
+  after the first. Otherwise it would seem to fail.
+- When the node can't tell, the wallet says that instead of guessing.
+- **Credit:** the engine is onyb's
+  [open pull request for Brave](https://github.com/brave/brave-core/pull/42833).
+  New here are the box, the warnings, the transactions that wait and the full
+  page. The idea of running those first, and the limits for a bad trade, come
+  from [Rabby](https://github.com/rabbyHub/Rabby).
+
 ## Private USDC
 
 You move USDC into [Privacy Pools](https://docs.privacypools.com) and pay from
@@ -72,6 +94,8 @@ amount or the time gives it away.
   component of its own. Its tests need no browser, no server and no library.
 - The page warns you when a payment gives you away: to one of your own accounts,
   or with exactly the amount that you moved in.
+- A deposit that the pool hasn't approved can be taken back with one button,
+  also if the pool never answers. The pool keeps its fee.
 - Locking the wallet makes it forget the key, the balance and a payment that
   isn't sent yet.
 - The secrets come from the recovery phrase, in the same way as in Kohaku, the
@@ -83,6 +107,21 @@ amount or the time gives it away.
   library from a folder.
 - **Slow at first:** after each unlock it reads the whole history of the pool,
   about 2,300 requests.
+
+## Earn privately
+
+<img src="https://raw.githubusercontent.com/ChinmayGopal931/brave-core/add0e19dbcffa0aea8e13bc4ec9edd99822d5167/private-earn.gif" width="60%" alt="A new account is paid from the private balance, swaps USDC for ETH and deposits with Aave">
+
+1. The wallet makes a new account from your recovery phrase.
+2. Your private balance pays it. Others see USDC arrive, but not from whom.
+3. The account swaps a little USDC for ETH without owning any, see
+   [above](#swap-without-eth). ETH from another account would give it away.
+4. It deposits the rest with Aave.
+
+What the account does is public, only its owner isn't. Unusual amounts or steps
+that follow each other quickly still let others guess, and the page says so. It
+also warns you if Tor is off. It needs both features above, so it has their
+limits too.
 
 ## Tor
 
@@ -144,7 +183,7 @@ wallet asks anyway.
 
 ## Earn
 
-<img src="https://raw.githubusercontent.com/ChinmayGopal931/brave-core/f03ba5b03cfd728e6fc855035f26d011aa3578b9/earn.gif" width="60%" alt="100 USDC are deposited with Aave on the Earn page">
+<img src="https://raw.githubusercontent.com/ChinmayGopal931/brave-core/add0e19dbcffa0aea8e13bc4ec9edd99822d5167/earn.gif" width="60%" alt="100 USDC are deposited with Aave on the Earn page">
 
 - Six coins, and one place for each: Lido, Aave, Sky and Solana's own staking.
   On 30 December 2026 they passed the five rules that the page shows: two years
@@ -171,12 +210,18 @@ wallet asks anyway.
 
 ## Zcash
 
-<img src="https://raw.githubusercontent.com/ChinmayGopal931/brave-core/f03ba5b03cfd728e6fc855035f26d011aa3578b9/zcash-sync.gif" width="60%" alt="A bar shows the progress while a Zcash account syncs">
+<img src="https://raw.githubusercontent.com/ChinmayGopal931/brave-core/add0e19dbcffa0aea8e13bc4ec9edd99822d5167/zcash-sync.gif" width="60%" alt="A bar shows the progress while a Zcash account syncs">
 
 - A bar shows how far the sync is, with a button to pause it. Before, there was
   a dialog that told you to wait.
 - Blocks come in groups of 100 instead of 10. A sync of 7,300 blocks took 30
   seconds instead of 77 (average of three runs each).
+- After a payment, a wallet normally asks a server about it again and again. The
+  server learns which payment is yours. Here the question is encrypted so that
+  the server can answer without knowing which payment it is about (PIR), and Tor
+  hides who asks. [`zcash-pir`](extras/zcash-pir) uses the library and the
+  server of Valar Group. It covers the last 28 hours, and it only runs in builds
+  that get the library from a folder.
 - "Deposit" and the copy button give out a new shielded address each time. The
   old ones keep working.
 
@@ -209,8 +254,8 @@ flowchart LR
   tor --> servers
 ```
 
-- **Size:** about 530 files, 317 of them new. 5,600 lines of C++, 13,800 of
-  TypeScript, 2,100 of Rust, 116 of Solidity, and 18,400 lines of tests.
+- **Size:** about 585 files, 343 of them new. 7,500 lines of C++, 15,000 of
+  TypeScript, 2,600 of Rust, 116 of Solidity, and 20,900 lines of tests.
 - **Switches:** Earn, Stocks, swaps without ETH and the private balance have
   their own entries in `brave://flags`. When one is off, nothing of it is shown
   and no server is asked.
@@ -221,13 +266,16 @@ flowchart LR
   saw, the list of private deposits with the contract, proof files with their
   hashes.
 - **Texts** are in Brave's string files, so they can be translated.
-- **Tests:** 674 new ones: 151 in C++, 489 for the pages, 25 in Rust and 9 for
-  the contract. They pass, and so do the wallet's other tests, 2,389 in C++ and
-  1,636 for the pages in all. To test the tests, I broke the new code in about
-  1,400 small ways, one at a time. They noticed almost nine out of ten, and I
-  looked at the rest one by one. Scripts also clicked through the finished
-  browser on a private copy of Ethereum mainnet. They can't press a finger on
-  Touch ID.
+- **Tests:** 749 new ones: 193 in C++, 513 for the pages, 34 in Rust and 9 for
+  the contract. They pass, except that three of the Rust ones need extra files
+  or a live server and are skipped unless asked for. So do the wallet's other
+  tests, 2,431 in C++ and 1,670 for the pages in all. To test the tests of the
+  first 11 features, I broke that code in about 1,400 small ways, one at a time.
+  They noticed almost nine out of ten, and I looked at the rest one by one.
+  Scripts also clicked through the finished browser on a private copy of
+  Ethereum mainnet. They can't press a finger on Touch ID, and the private Zcash
+  question was only tried against the real servers from a test, not in the
+  browser.
 
 ## Speed
 
@@ -266,8 +314,7 @@ with the branch `wallet-showcase` of this fork, then open `brave://wallet`.
 ## What isn't finished
 
 - Swaps without ETH need a relayer in Gate3, and the contract needs an audit.
-- The private balance should wait until Privacy Pools moves away from BN254. It
-  also has no button yet to take back a deposit that the pool doesn't approve.
+- The private balance should wait until Privacy Pools moves away from BN254.
 - Stocks need a location check.
 - It's built and tested on macOS. The iOS files are only checked for types.
 
