@@ -7,12 +7,14 @@
 
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 
 #include "base/containers/span.h"
-#include "base/numerics/safe_conversions.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/strings/string_split.h"
+#include "base/strings/string_util.h"
 #include "base/time/time.h"
 #include "brave/components/brave_wallet/common/brave_wallet.mojom.h"
 #include "brave/components/brave_wallet/common/brave_wallet_types.h"
@@ -52,23 +54,51 @@ std::optional<EthAddress> ParseToken(const std::string& address) {
                          : EthAddress::From0xHex(address);
 }
 
+// Round up only a nonzero fraction of a basis point. Converting through
+// double would turn 0.55% into slightly more than 55 basis points.
+std::optional<uint32_t> ParseSlippageBps(std::string_view percentage) {
+  const auto parts = base::SplitStringOnce(percentage, '.');
+  const auto whole = parts ? parts->first : percentage;
+  const auto fraction = parts ? parts->second : std::string_view();
+  constexpr std::string_view kDigits = "0123456789";
+  uint32_t percent = 0;
+  if ((whole.empty() && fraction.empty()) ||
+      !base::ContainsOnlyChars(whole, kDigits) ||
+      !base::ContainsOnlyChars(fraction, kDigits) ||
+      (!whole.empty() && !base::StringToUint(whole, &percent)) ||
+      percent > 100) {
+    return std::nullopt;
+  }
+
+  uint32_t bps = percent * 100;
+  if (!fraction.empty()) {
+    bps += (fraction[0] - '0') * 10;
+  }
+  if (fraction.size() >= 2) {
+    bps += fraction[1] - '0';
+  }
+  if (fraction.find_first_not_of('0', 2) != std::string_view::npos) {
+    ++bps;
+  }
+  if (bps > kHundredPercentInBps) {
+    return std::nullopt;
+  }
+  return bps;
+}
+
 // Returns the least amount that the user accepts after having seen
 // `route.destination_amount`.
 std::optional<uint256_t> GetLeastAcceptableAmount(
     const mojom::SwapQuoteParams& params,
     const mojom::Gate3SwapRoute& route) {
   const auto amount = Base10ValueToUint256(route.destination_amount);
-  double slippage_percentage = 0;
-  if (!amount ||
-      *amount > std::numeric_limits<uint256_t>::max() / kHundredPercentInBps ||
-      !base::StringToDouble(params.slippage_percentage, &slippage_percentage) ||
-      slippage_percentage < 0 || slippage_percentage > 100) {
+  const auto slippage_bps = ParseSlippageBps(params.slippage_percentage);
+  if (!amount || !slippage_bps ||
+      *amount > std::numeric_limits<uint256_t>::max() / kHundredPercentInBps) {
     return std::nullopt;
   }
-  // Rounded up because servers work with whole basis points.
-  const auto slippage_bps =
-      base::ClampCeil<uint32_t>(slippage_percentage * 100);
-  return *amount * (kHundredPercentInBps - slippage_bps) / kHundredPercentInBps;
+  return *amount * (kHundredPercentInBps - *slippage_bps) /
+         kHundredPercentInBps;
 }
 
 KeccakHashArray GetUsdcDomainHash() {

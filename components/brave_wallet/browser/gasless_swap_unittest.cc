@@ -281,6 +281,12 @@ TEST_F(GaslessSwapUnitTest, RejectsTooMuchSlippage) {
   EXPECT_FALSE(is_accepted("0.5", "100000", "99499"));
   EXPECT_TRUE(is_accepted("0", "100000", "100000"));
   EXPECT_FALSE(is_accepted("0", "100000", "99999"));
+  for (const char* exact : {"0.55", ".55", "0.5500000000000000"}) {
+    EXPECT_TRUE(is_accepted(exact, "100000", "99450")) << exact;
+    EXPECT_FALSE(is_accepted(exact, "100000", "99449")) << exact;
+  }
+  EXPECT_TRUE(is_accepted("0.5500000000000001", "100000", "99440"));
+  EXPECT_FALSE(is_accepted("0.5500000000000001", "100000", "99439"));
   // Servers round to whole basis points.
   EXPECT_TRUE(is_accepted("0.555", "100000", "99440"));
   EXPECT_FALSE(is_accepted("0.555", "100000", "99439"));
@@ -290,7 +296,9 @@ TEST_F(GaslessSwapUnitTest, RejectsTooMuchSlippage) {
   EXPECT_FALSE(is_accepted("100", "100000", "0"));
 
   // The route promises nothing here, so only the slippage can be wrong.
-  for (const char* slippage_percentage : {"", "-1", "101", "one"}) {
+  for (const char* slippage_percentage :
+       {"", ".", "-1", "101", "100.00001", "one", "0.5.5", "1e0", " 1",
+        "1.0 "}) {
     EXPECT_FALSE(is_accepted(slippage_percentage, "0", "1"))
         << slippage_percentage;
   }
