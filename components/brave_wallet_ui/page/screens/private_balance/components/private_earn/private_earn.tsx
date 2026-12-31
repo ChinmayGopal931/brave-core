@@ -37,6 +37,7 @@ import { SummaryRow } from '$wallet/components/shared/summary_row/summary_row'
 import {
   FactList, //
 } from '$wallet/page/screens/shared-screen-components/fact_list/fact_list'
+import type { SentPayment } from '../payment_result/payment_result'
 import { SendForm } from '../send_form/send_form'
 
 // styles
@@ -67,7 +68,7 @@ const FACTS = [
 
 interface Props {
   balance: BraveWallet.ShieldedBalance
-  onSent: () => void
+  onSent: (payment: SentPayment) => void
 }
 
 /** Funds a separate Earn account from the private balance. */
@@ -213,9 +214,9 @@ export const PrivateEarn = ({ balance, onSent }: Props) => {
         <SendForm
           balance={balance}
           receiver={account}
-          onSent={() => {
+          onSent={(payment) => {
             setIsExpectingPayment(true)
-            onSent()
+            onSent(payment)
           }}
         />
       )}

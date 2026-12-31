@@ -26,14 +26,12 @@ import {
 // utils
 import { formatLocale, getLocale } from '$web-common/locale'
 import Amount from '$wallet/utils/amount'
-import { getAddressLabel } from '$wallet/utils/account-utils'
 import { isValidEVMAddress } from '$wallet/utils/address-utils'
 import {
   formatUsdc,
   getMaxShieldedPayment,
   getShieldedPaymentWarning,
   parseUsdc,
-  PRIVACY_POOLS_ADDRESS,
 } from '$wallet/utils/shield_utils'
 import {
   validateETHAddress, //
@@ -47,7 +45,7 @@ import {
 import {
   FieldLabel, //
 } from '$wallet/page/screens/shared-screen-components/form/field_label'
-import { Section } from '$wallet/page/screens/shared-screen-components/section/section'
+import type { SentPayment } from '../payment_result/payment_result'
 import { VisibilityInfo } from '../visibility_info/visibility_info'
 
 // styles
@@ -64,7 +62,7 @@ interface Props {
   balance: BraveWallet.ShieldedBalance
   /** Lets the user pay any address if there is no receiver. */
   receiver?: BraveWallet.AccountInfo
-  onSent: () => void
+  onSent: (payment: SentPayment) => void
 }
 
 /** Pays from the private balance to an Ethereum address. */
@@ -75,11 +73,6 @@ export const SendForm = ({ balance, onSent, receiver }: Props) => {
   const [isBusy, setIsBusy] = React.useState(false)
   const [error, setError] = React.useState<string>()
   const [payment, setPayment] = React.useState<BraveWallet.ShieldedPayment>()
-  const [sentPayment, setSentPayment] = React.useState<{
-    to: string
-    amount: string
-    warning?: string
-  }>()
 
   // computed
   const address = receiver?.address ?? to.trim()
@@ -150,65 +143,19 @@ export const SendForm = ({ balance, onSent, receiver }: Props) => {
       .catch(() => ({ success: false }))
     setIsBusy(false)
     setPayment(undefined)
-    if (!success) {
-      setError(S.BRAVE_WALLET_PRIVATE_BALANCE_UNCONFIRMED_PAYMENT_ERROR)
-      return
+    if (success) {
+      setTo('')
+      setAmountText('')
     }
-    setSentPayment({ to: address, amount: payment.receives, warning })
-    setTo('')
-    setAmountText('')
-    onSent()
+    onSent({
+      to: address,
+      amount: payment.receives,
+      warning,
+      isConfirmed: success,
+    })
   }
 
   // render
-  if (sentPayment) {
-    return (
-      <Form>
-        <Alert type='success'>
-          <div slot='title'>
-            {formatLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_SENT_TITLE, {
-              $1: formatUsdc(sentPayment.amount),
-            })}
-          </div>
-          {getLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_SENT_DESCRIPTION)}
-        </Alert>
-        <Section
-          title={getLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_VISIBILITY_TITLE)}
-        >
-          <Summary>
-            <SummaryRow
-              label={getLocale(S.BRAVE_WALLET_FROM)}
-              value={getAddressLabel(PRIVACY_POOLS_ADDRESS)}
-            />
-            <SummaryRow
-              label={getLocale(S.BRAVE_WALLET_SWAP_TO)}
-              value={getAddressLabel(sentPayment.to)}
-            />
-            <SummaryRow
-              label={getLocale(S.BRAVE_WALLET_SWAP_FROM)}
-              value={formatUsdc(sentPayment.amount)}
-            />
-            {!sentPayment.warning && (
-              <SummaryRow
-                label={getLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_YOUR_ACCOUNT)}
-                value={getLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_NOT_SHOWN)}
-              />
-            )}
-          </Summary>
-          {sentPayment.warning && (
-            <Alert type='warning'>{getLocale(sentPayment.warning)}</Alert>
-          )}
-        </Section>
-        <Button
-          kind='outline'
-          onClick={() => setSentPayment(undefined)}
-        >
-          {getLocale(S.BRAVE_WALLET_BUTTON_DONE)}
-        </Button>
-      </Form>
-    )
-  }
-
   return (
     <Form>
       {!receiver && (

@@ -96,7 +96,7 @@ const getSendButtonText = (amount: string) =>
   `${S.BRAVE_WALLET_PRIVATE_BALANCE_SEND_AMOUNT} ${amount} USDC`
 
 describe('SendForm', () => {
-  it('shows what others can see of a payment', async () => {
+  it('shows the price before it sends a payment', async () => {
     const { container, handler, onSent } = renderForm()
     await preparePayment()
     expect(handler.preparePayment).toHaveBeenCalledWith(RECEIVER, '25000000')
@@ -111,18 +111,12 @@ describe('SendForm', () => {
     await clickButton(getSendButtonText('25'))
     expect(handler.sendPayment).toHaveBeenCalledTimes(1)
     expect(onSent).toHaveBeenCalledTimes(1)
-    expect(container.querySelector('leo-alert')).toHaveTextContent(
-      `${S.BRAVE_WALLET_PRIVATE_BALANCE_SENT_TITLE} 24.5 USDC`,
-    )
-    expect(container.querySelectorAll('leo-alert')).toHaveLength(1)
-    expect(container).toHaveTextContent(
-      [
-        `${S.BRAVE_WALLET_FROM}Privacy Pools`,
-        `${S.BRAVE_WALLET_SWAP_TO}0x5aAe***eAed`,
-        `${S.BRAVE_WALLET_SWAP_FROM}24.5 USDC`,
-        `${S.BRAVE_WALLET_PRIVATE_BALANCE_YOUR_ACCOUNT}${S.BRAVE_WALLET_PRIVATE_BALANCE_NOT_SHOWN}`,
-      ].join(''),
-    )
+    expect(onSent).toHaveBeenCalledWith({
+      to: RECEIVER,
+      amount: '24500000',
+      warning: undefined,
+      isConfirmed: true,
+    })
   })
 
   it.each([
@@ -144,30 +138,20 @@ describe('SendForm', () => {
       '99.5',
       S.BRAVE_WALLET_PRIVATE_BALANCE_SAME_AMOUNT_WARNING,
     ],
-  ])(
-    "warns before a payment %s and doesn't call it hidden",
-    async (_, to, amount, warning) => {
-      const { container } = renderForm({ receiver: to })
-      await enterPayment(to, amount)
-      expect(container).toHaveTextContent(warning)
+  ])('warns before a payment %s', async (_, to, amount, warning) => {
+    const { container, onSent } = renderForm({ receiver: to })
+    await enterPayment(to, amount)
+    expect(container).toHaveTextContent(warning)
 
-      await clickButton(S.BRAVE_WALLET_PRIVATE_BALANCE_REVIEW)
-      await clickButton(getSendButtonText(amount))
-      expect(container).toHaveTextContent(
-        S.BRAVE_WALLET_PRIVATE_BALANCE_SENT_TITLE,
-      )
-      expect(container).toHaveTextContent(warning)
-      expect(container).not.toHaveTextContent(
-        S.BRAVE_WALLET_PRIVATE_BALANCE_NOT_SHOWN,
-      )
-    },
-  )
+    await clickButton(S.BRAVE_WALLET_PRIVATE_BALANCE_REVIEW)
+    await clickButton(getSendButtonText(amount))
+    expect(onSent).toHaveBeenCalledWith(expect.objectContaining({ warning }))
+  })
 
   it('starts with an empty form after a payment', async () => {
     renderForm()
     await preparePayment()
     await clickButton(getSendButtonText('25'))
-    await clickButton(S.BRAVE_WALLET_BUTTON_DONE)
     expect(getInput(S.BRAVE_WALLET_SWAP_TO)).toHaveValue('')
     expect(getInput(S.BRAVE_WALLET_SWAP_FROM)).toHaveValue('')
     expect(
@@ -227,20 +211,17 @@ describe('SendForm', () => {
   it.each([
     ['does not confirm it', async () => ({ success: false })],
     ['is offline', () => Promise.reject(new Error('offline'))],
-  ])(
-    'warns that a sent payment can still arrive if the service %s',
-    async (_, answer) => {
-      const { container, handler, onSent } = renderForm()
-      handler.sendPayment.mockImplementation(answer)
-      await preparePayment()
-      await clickButton(getSendButtonText('25'))
-      expect(onSent).not.toHaveBeenCalled()
-      expect(container).toHaveTextContent(
-        S.BRAVE_WALLET_PRIVATE_BALANCE_UNCONFIRMED_PAYMENT_ERROR,
-      )
-      expect(container).toHaveTextContent(S.BRAVE_WALLET_PRIVATE_BALANCE_REVIEW)
-    },
-  )
+  ])('keeps the form if the service %s', async (_, answer) => {
+    const { handler, onSent } = renderForm()
+    handler.sendPayment.mockImplementation(answer)
+    await preparePayment()
+    await clickButton(getSendButtonText('25'))
+    expect(onSent).toHaveBeenCalledWith(
+      expect.objectContaining({ isConfirmed: false }),
+    )
+    expect(getInput(S.BRAVE_WALLET_SWAP_TO)).toHaveValue(RECEIVER)
+    expect(getButton(S.BRAVE_WALLET_PRIVATE_BALANCE_REVIEW)).toBeEnabled()
+  })
 
   it('takes no payment above the largest deposit', async () => {
     const { container } = renderForm()

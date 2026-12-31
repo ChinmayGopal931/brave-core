@@ -39,6 +39,10 @@ import {
 import {
   WalletPageWrapper, //
 } from '$wallet/page/components/wallet_page_wrapper/wallet_page_wrapper'
+import {
+  PaymentResult,
+  SentPayment,
+} from './components/payment_result/payment_result'
 import { PrivateEarn } from './components/private_earn/private_earn'
 import { SendForm } from './components/send_form/send_form'
 import { ShieldForm } from './components/shield_form/shield_form'
@@ -59,6 +63,8 @@ type View = 'shield' | 'send' | 'earn'
 export const PrivateBalance = () => {
   // state
   const [view, setView] = React.useState<View>('shield')
+  // Not in the form, which can disappear while a payment is on its way.
+  const [sentPayment, setSentPayment] = React.useState<SentPayment>()
 
   // queries
   const { data: transactions } = useGetTransactionsQuery({
@@ -92,6 +98,12 @@ export const PrivateBalance = () => {
   const isWaiting = totals && totals.waiting !== '0'
   const recoverableNotes =
     balance && !isUnavailable ? getRecoverableNotes(balance) : []
+
+  // methods
+  const onSent = (payment: SentPayment) => {
+    setSentPayment(payment)
+    refresh()
+  }
 
   // render
   return (
@@ -176,6 +188,12 @@ export const PrivateBalance = () => {
         <Alert type='warning'>
           {getLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_RISK_WARNING)}
         </Alert>
+        {sentPayment && (
+          <PaymentResult
+            payment={sentPayment}
+            onClose={() => setSentPayment(undefined)}
+          />
+        )}
       </Column>
       {balance && totals && !isUnavailable && (
         <>
@@ -205,12 +223,12 @@ export const PrivateBalance = () => {
           ) : view === 'earn' ? (
             <PrivateEarn
               balance={balance}
-              onSent={refresh}
+              onSent={onSent}
             />
           ) : (
             <SendForm
               balance={balance}
-              onSent={refresh}
+              onSent={onSent}
             />
           )}
         </>

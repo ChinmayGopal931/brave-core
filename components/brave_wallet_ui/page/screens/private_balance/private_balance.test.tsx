@@ -49,6 +49,9 @@ const { TransactionStatus } = BraveWallet
 
 const RECEIVER = '0x2222222222222222222222222222222222222222'
 
+const selectTab = (name: string) =>
+  act(async () => screen.getByText(name).click())
+
 const renderPage = async (props: {
   balance?: BraveWallet.ShieldedBalance
   isUnavailable?: boolean
@@ -94,7 +97,28 @@ const renderPage = async (props: {
   return { container, refresh, sendTransaction }
 }
 
+/** Sends 25 USDC, and returns how the service answers. */
+const sendPayment = async () => {
+  let answer = (_: { success: boolean }) => {}
+  jest.mocked(getWalletShieldHandler).mockReturnValue({
+    preparePayment: async () => ({
+      payment: { receives: '24500000', fee: '500000' },
+    }),
+    sendPayment: () => new Promise((resolve) => (answer = resolve)),
+  } as unknown as BraveWallet.WalletShieldHandlerRemote)
+  await selectTab(S.BRAVE_WALLET_PRIVATE_BALANCE_SEND_TAB)
+  await typeText(S.BRAVE_WALLET_SWAP_TO, RECEIVER)
+  await typeText(S.BRAVE_WALLET_SWAP_FROM, '25')
+  await clickButton(S.BRAVE_WALLET_PRIVATE_BALANCE_REVIEW)
+  await clickButton(`${S.BRAVE_WALLET_PRIVATE_BALANCE_SEND_AMOUNT} 25 USDC`)
+  return (success: boolean) => act(async () => answer({ success }))
+}
+
 describe('PrivateBalance', () => {
+  beforeAll(() => {
+    Element.prototype.scrollIntoView = jest.fn()
+  })
+
   it('tells the risk before it offers to move money', async () => {
     await renderPage({ balance: mockShieldedBalance })
     const warning = screen.getByText(
@@ -192,24 +216,38 @@ describe('PrivateBalance', () => {
   )
 
   it('reads the balance again after a payment', async () => {
-    jest.mocked(getWalletShieldHandler).mockReturnValue({
-      preparePayment: async () => ({
-        payment: { receives: '24500000', fee: '500000' },
-      }),
-      sendPayment: async () => ({ success: true }),
-    } as unknown as BraveWallet.WalletShieldHandlerRemote)
     const { refresh } = await renderPage({ balance: mockShieldedBalance })
-    await act(async () =>
-      screen.getByText(S.BRAVE_WALLET_PRIVATE_BALANCE_SEND_TAB).click(),
-    )
-    await typeText(S.BRAVE_WALLET_SWAP_TO, RECEIVER)
-    await typeText(S.BRAVE_WALLET_SWAP_FROM, '25')
-    await clickButton(S.BRAVE_WALLET_PRIVATE_BALANCE_REVIEW)
+    const answer = await sendPayment()
     expect(refresh).not.toHaveBeenCalled()
 
-    await clickButton(`${S.BRAVE_WALLET_PRIVATE_BALANCE_SEND_AMOUNT} 25 USDC`)
+    await answer(true)
     expect(refresh).toHaveBeenCalledTimes(1)
   })
+
+  it.each([
+    [true, S.BRAVE_WALLET_PRIVATE_BALANCE_SENT_TITLE],
+    [false, S.BRAVE_WALLET_PRIVATE_BALANCE_UNCONFIRMED_PAYMENT_ERROR],
+  ])(
+    'shows the result of a payment without the form (success: %s)',
+    async (success, text) => {
+      const { container, refresh } = await renderPage({
+        balance: mockShieldedBalance,
+      })
+      const answer = await sendPayment()
+      await selectTab(S.BRAVE_WALLET_PRIVATE_BALANCE_SHIELD_TAB)
+      jest
+        .mocked(useShieldedBalance)
+        .mockReturnValue({ balance: undefined, isUnavailable: true, refresh })
+      await answer(success)
+      expect(container).not.toHaveTextContent(
+        S.BRAVE_WALLET_PRIVATE_BALANCE_SEND_TAB,
+      )
+      expect(container).toHaveTextContent(text)
+
+      await clickButton(S.BRAVE_WALLET_BUTTON_DONE)
+      expect(container).not.toHaveTextContent(text)
+    },
+  )
 
   describe('with a deposit that the pool has not approved', () => {
     const note = {
