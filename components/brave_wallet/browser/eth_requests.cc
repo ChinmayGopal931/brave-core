@@ -129,7 +129,8 @@ std::string GetLogsPayload(base::DictValue filter_options) {
   return GetJSON(dictionary);
 }
 
-std::string GetSimulateV1Payload(base::DictValue block_state_call) {
+std::string GetSimulateV1Payload(base::DictValue block_state_call,
+                                 std::string_view block) {
   base::ListValue block_state_calls;
   block_state_calls.Append(std::move(block_state_call));
 
@@ -140,7 +141,7 @@ std::string GetSimulateV1Payload(base::DictValue block_state_call) {
                     .Set("blockStateCalls", std::move(block_state_calls))
                     .Set("traceTransfers", true)
                     .Set("validation", false));
-  params.Append(kEthereumBlockTagLatest);
+  params.Append(block);
   return GetJSON(GetJsonRpcDictionary("eth_simulateV1", std::move(params)));
 }
 

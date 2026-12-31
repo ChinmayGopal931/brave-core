@@ -114,11 +114,16 @@ class SimulationServiceUnitTest : public testing::Test {
     return network_manager_->GetNetworkURL(chain_id, coin);
   }
 
-  void SetInterceptor(const std::string& content) {
+  void SetInterceptor(const std::string& content, bool provide_block = true) {
     url_loader_factory_.SetInterceptor(base::BindLambdaForTesting(
-        [&, content](const network::ResourceRequest& request) {
+        [&, content, provide_block](const network::ResourceRequest& request) {
           url_loader_factory_.ClearResponses();
-          url_loader_factory_.AddResponse(request.url.spec(), content);
+          url_loader_factory_.AddResponse(
+              request.url.spec(),
+              provide_block && request.headers.GetHeader("X-Eth-Method") ==
+                                   "eth_blockNumber"
+                  ? R"({"jsonrpc":"2.0","id":1,"result":"0x123"})"
+                  : content);
         }));
   }
 
@@ -131,6 +136,22 @@ class SimulationServiceUnitTest : public testing::Test {
         [this, responses, requests,
          nonce](const network::ResourceRequest& request) {
           const auto method = request.headers.GetHeader("X-Eth-Method");
+          if (method == "eth_blockNumber") {
+            url_loader_factory_.ClearResponses();
+            url_loader_factory_.AddResponse(
+                request.url.spec(),
+                R"({"jsonrpc":"2.0","id":1,"result":"0x123"})");
+            return;
+          }
+          if (method == "eth_getTransactionCount" ||
+              method == "eth_simulateV1") {
+            // Both passes and the nonce lookup must use the same height.
+            const auto body = ParseJson(GetRpcRequestBody(request));
+            const auto* params = body.GetDict().FindList("params");
+            ASSERT_TRUE(params);
+            ASSERT_EQ(params->size(), 2u);
+            EXPECT_EQ((*params)[1].GetString(), "0x123");
+          }
           if (method == "eth_getTransactionCount") {
             url_loader_factory_.ClearResponses();
             url_loader_factory_.AddResponse(
@@ -1140,6 +1161,15 @@ TEST_F(SimulationServiceUnitTest, NoPreviewForAmbiguousPredecessors) {
   EXPECT_FALSE(std::get<0>(SimulateEvmTransaction("0x9")));
   EXPECT_FALSE(std::get<0>(SimulateEvmTransaction()));
   EXPECT_TRUE(requests.empty());
+}
+
+TEST_F(SimulationServiceUnitTest, NoPreviewWithoutSnapshot) {
+  SetInterceptor(R"({"jsonrpc":"2.0","id":1,
+      "error":{"code":-32005,"message":"Limit exceeded"}})",
+                 /*provide_block=*/false);
+  auto [result, error, message] = SimulateEvmTransaction();
+  EXPECT_FALSE(result);
+  EXPECT_EQ(error, mojom::ProviderError::kLimitExceeded);
 }
 
 TEST_F(SimulationServiceUnitTest, SimulateEvmTransactionErrors) {

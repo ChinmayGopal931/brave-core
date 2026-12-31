@@ -24,6 +24,7 @@
 #include "brave/components/brave_wallet/browser/tx_service.h"
 #include "brave/components/brave_wallet/common/brave_wallet.mojom.h"
 #include "brave/components/brave_wallet/common/common_utils.h"
+#include "brave/components/brave_wallet/common/hex_utils.h"
 #include "net/base/url_util.h"
 #include "net/http/http_request_headers.h"
 #include "services/network/public/cpp/shared_url_loader_factory.h"
@@ -218,24 +219,48 @@ void SimulationService::OnGetEarlierTransactions(
     return transaction->id == tx_info->id ||
            transaction->tx_status != mojom::TransactionStatus::Submitted;
   });
+  // If a pending payment is mined between the nonce read and the two
+  // simulations, replaying it on a newer block would count it twice.
+  const auto chain_id = tx_info->chain_id;
+  brave_wallet_service_->json_rpc_service()->GetBlockNumber(
+      chain_id, base::BindOnce(&SimulationService::OnGetSimulationBlock,
+                               weak_ptr_factory_.GetWeakPtr(),
+                               std::move(tx_info), std::move(tx_call),
+                               std::move(callback), std::move(transactions)));
+}
+
+void SimulationService::OnGetSimulationBlock(
+    mojom::TransactionInfoPtr tx_info,
+    base::DictValue tx_call,
+    SimulateEvmTransactionCallback callback,
+    std::vector<mojom::TransactionInfoPtr> transactions,
+    uint256_t block_number,
+    mojom::ProviderError error,
+    const std::string& error_message) {
+  if (error != mojom::ProviderError::kSuccess) {
+    std::move(callback).Run(nullptr, error, error_message);
+    return;
+  }
+  const auto block = Uint256ValueToHex(block_number);
   if (transactions.empty() && !evm::HasAssignedNonce(*tx_info)) {
-    SimulateEvmCall(tx_info->chain_id, tx_info->from_account_id->address,
+    SimulateEvmCall(tx_info->chain_id, block, tx_info->from_account_id->address,
                     base::ListValue(), std::move(tx_call), std::move(callback));
     return;
   }
 
   const auto chain_id = tx_info->chain_id;
   const auto address = tx_info->from_account_id->address;
-  brave_wallet_service_->json_rpc_service()->GetEthTransactionCount(
-      chain_id, address,
+  brave_wallet_service_->json_rpc_service()->GetEthTransactionCountAtBlock(
+      chain_id, address, block,
       base::BindOnce(&SimulationService::OnGetSimulationNonce,
-                     weak_ptr_factory_.GetWeakPtr(), std::move(tx_info),
+                     weak_ptr_factory_.GetWeakPtr(), std::move(tx_info), block,
                      std::move(tx_call), std::move(callback),
                      std::move(transactions)));
 }
 
 void SimulationService::OnGetSimulationNonce(
     mojom::TransactionInfoPtr tx_info,
+    const std::string& block,
     base::DictValue tx_call,
     SimulateEvmTransactionCallback callback,
     std::vector<mojom::TransactionInfoPtr> submitted,
@@ -254,13 +279,14 @@ void SimulationService::OnGetSimulationNonce(
         l10n_util::GetStringUTF8(IDS_WALLET_INTERNAL_ERROR));
     return;
   }
-  SimulateEvmCall(tx_info->chain_id, tx_info->from_account_id->address,
+  SimulateEvmCall(tx_info->chain_id, block, tx_info->from_account_id->address,
                   std::move(*earlier_calls), std::move(tx_call),
                   std::move(callback));
 }
 
 void SimulationService::SimulateEvmCall(
     const std::string& chain_id,
+    const std::string& block,
     const std::string& account_address,
     base::ListValue earlier_calls,
     base::DictValue tx_call,
@@ -270,15 +296,16 @@ void SimulationService::SimulateEvmCall(
   auto calls = earlier_calls.Clone();
   calls.Append(tx_call.Clone());
   brave_wallet_service_->json_rpc_service()->EthSimulateV1(
-      chain_id, base::DictValue().Set("calls", std::move(calls)),
+      chain_id, block, base::DictValue().Set("calls", std::move(calls)),
       base::BindOnce(&SimulationService::OnEthSimulateV1Transaction,
-                     weak_ptr_factory_.GetWeakPtr(), std::move(callback),
+                     weak_ptr_factory_.GetWeakPtr(), std::move(callback), block,
                      chain_id, account_address, std::move(earlier_calls),
                      std::move(tx_call)));
 }
 
 void SimulationService::OnEthSimulateV1Transaction(
     SimulateEvmTransactionCallback callback,
+    const std::string& block,
     const std::string& chain_id,
     const std::string& account_address,
     base::ListValue earlier_calls,
@@ -313,7 +340,7 @@ void SimulationService::OnEthSimulateV1Transaction(
   }
   *probed_calls = std::move(earlier_calls);
   brave_wallet_service_->json_rpc_service()->EthSimulateV1(
-      chain_id, std::move(*probed_block),
+      chain_id, block, std::move(*probed_block),
       base::BindOnce(&SimulationService::OnEthSimulateV1BalanceProbes,
                      weak_ptr_factory_.GetWeakPtr(), std::move(callback),
                      account_address, earlier_call_count, std::move(assets)));

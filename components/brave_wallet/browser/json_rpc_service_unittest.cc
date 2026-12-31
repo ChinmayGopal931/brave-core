@@ -2902,7 +2902,7 @@ TEST_F(JsonRpcServiceUnitTest, EthSimulateV1) {
                const std::string&>
         future;
     json_rpc_service_->EthSimulateV1(
-        chain_id, base::DictValue().Set("calls", std::move(calls)),
+        chain_id, "0x123", base::DictValue().Set("calls", std::move(calls)),
         future.GetCallback());
     return future.Take();
   };
@@ -2921,7 +2921,7 @@ TEST_F(JsonRpcServiceUnitTest, EthSimulateV1) {
         "blockStateCalls":[{"calls":[{
           "from":"0xd8da6bf26964af9d7eed9e03e53415d37aa96045",
           "to":"0x7a250d5630b4cf539739df2c5dacb4c659f2488d","value":"0x1"}]}],
-        "traceTransfers":true,"validation":false},"latest"]})"));
+        "traceTransfers":true,"validation":false},"0x123"]})"));
 
   // Other JSON-RPC errors pass through.
   set_response(R"({"jsonrpc":"2.0","id":1,

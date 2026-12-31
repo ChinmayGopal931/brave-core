@@ -162,6 +162,10 @@ class JsonRpcService : public mojom::JsonRpcService {
   void GetEthTransactionCount(const std::string& chain_id,
                               const std::string& address,
                               GetTxCountCallback callback);
+  void GetEthTransactionCountAtBlock(const std::string& chain_id,
+                                     const std::string& address,
+                                     const std::string& block,
+                                     GetTxCountCallback callback);
   void GetFilTransactionCount(const std::string& chain_id,
                               const std::string& address,
                               GetFilTxCountCallback callback);
@@ -368,10 +372,11 @@ class JsonRpcService : public mojom::JsonRpcService {
                     APIRequestResult api_request_result);
 
   // Simulates `block_state_call`, an eth_simulateV1 block of calls and state
-  // overrides, on top of the latest block. Returns kMethodNotFound, without
+  // overrides, on top of the selected block. Returns kMethodNotFound, without
   // asking again for a while, once the network's RPC reports eth_simulateV1 as
   // unsupported.
   void EthSimulateV1(const std::string& chain_id,
+                     const std::string& block,
                      base::DictValue block_state_call,
                      EthSimulateV1Callback callback);
 

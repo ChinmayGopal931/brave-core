@@ -1095,6 +1095,15 @@ void JsonRpcService::GetFilTransactionCount(const std::string& chain_id,
 void JsonRpcService::GetEthTransactionCount(const std::string& chain_id,
                                             const std::string& address,
                                             GetTxCountCallback callback) {
+  GetEthTransactionCountAtBlock(chain_id, address, kEthereumBlockTagLatest,
+                                std::move(callback));
+}
+
+void JsonRpcService::GetEthTransactionCountAtBlock(
+    const std::string& chain_id,
+    const std::string& address,
+    const std::string& block,
+    GetTxCountCallback callback) {
   auto network_url = GetNetworkURL(chain_id, mojom::CoinType::ETH);
   if (!network_url.is_valid()) {
     std::move(callback).Run(
@@ -1106,9 +1115,8 @@ void JsonRpcService::GetEthTransactionCount(const std::string& chain_id,
       base::BindOnce(&JsonRpcService::OnEthGetTransactionCount,
                      weak_ptr_factory_.GetWeakPtr(), std::move(callback));
 
-  RequestInternal(
-      eth::GetTransactionCountPayload(address, kEthereumBlockTagLatest), true,
-      network_url, std::move(internal_callback));
+  RequestInternal(eth::GetTransactionCountPayload(address, block), true,
+                  network_url, std::move(internal_callback));
 }
 
 void JsonRpcService::OnFilGetTransactionCount(
@@ -2376,6 +2384,7 @@ void JsonRpcService::OnEthGetLogs(EthGetLogsCallback callback,
 }
 
 void JsonRpcService::EthSimulateV1(const std::string& chain_id,
+                                   const std::string& block,
                                    base::DictValue block_state_call,
                                    EthSimulateV1Callback callback) {
   auto network_url = GetNetworkURL(chain_id, mojom::CoinType::ETH);
@@ -2405,8 +2414,8 @@ void JsonRpcService::EthSimulateV1(const std::string& chain_id,
   auto internal_callback = base::BindOnce(&JsonRpcService::OnEthSimulateV1,
                                           weak_ptr_factory_.GetWeakPtr(),
                                           network_url, std::move(callback));
-  RequestInternal(eth::GetSimulateV1Payload(std::move(block_state_call)), true,
-                  network_url, std::move(internal_callback));
+  RequestInternal(eth::GetSimulateV1Payload(std::move(block_state_call), block),
+                  true, network_url, std::move(internal_callback));
 }
 
 void JsonRpcService::OnEthSimulateV1(const GURL& network_url,
