@@ -36,16 +36,17 @@ import {
   networkSupportsAccount,
 } from '../../../../utils/network-utils'
 import Amount from '../../../../utils/amount'
-import { getBalance } from '../../../../utils/balance-utils'
 import {
-  computeFiatAmount,
+  getBalance,
+  sortTokensByBalance,
+} from '../../../../utils/balance-utils'
+import {
   getTokenPriceFromRegistry,
   getPriceRequestsForTokens,
 } from '../../../../utils/pricing-utils'
 import {
   getAssetIdKey,
   isLegacyShieldedToken,
-  isNativeAsset,
 } from '../../../../utils/asset-utils'
 import {
   getEntitiesListFromEntityState, //
@@ -398,49 +399,15 @@ export const SelectTokenModal = React.forwardRef<HTMLDivElement, Props>(
         querySubscriptionOptions60s,
       )
 
-    const tokensSortedByValue = React.useMemo(() => {
-      return [...tokensBySelectedComposerOption].sort(function (a, b) {
-        const aBalance = userTokenBalances[getAssetIdKey(a)]
-        const bBalance = userTokenBalances[getAssetIdKey(b)]
-
-        const bFiatBalance = computeFiatAmount({
+    const tokensSortedByValue = React.useMemo(
+      () =>
+        sortTokensByBalance(
+          tokensBySelectedComposerOption,
+          userTokenBalances,
           spotPrices,
-          value: bBalance,
-          token: b,
-        })
-
-        const aFiatBalance = computeFiatAmount({
-          spotPrices,
-          value: aBalance,
-          token: a,
-        })
-
-        // Primary order: higher owned fiat value first.
-        const fiatCompare = bFiatBalance.minus(aFiatBalance).toNumber()
-        if (fiatCompare !== 0) {
-          return fiatCompare
-        }
-
-        // When fiat ties (often $0 for zero balance), put native chain assets
-        // (e.g. ETH, SOL) above other tokens that also have zero balance so
-        // users still see gas / network currency first in the list.
-        const aBalanceIsZero = new Amount(aBalance).isZero()
-        const bBalanceIsZero = new Amount(bBalance).isZero()
-        if (aBalanceIsZero && bBalanceIsZero) {
-          const aIsNative = isNativeAsset(a)
-          const bIsNative = isNativeAsset(b)
-          if (aIsNative && !bIsNative) {
-            return -1
-          }
-          if (!aIsNative && bIsNative) {
-            return 1
-          }
-        }
-
-        // Same fiat tier and no native-vs-non-native tie to break.
-        return 0
-      })
-    }, [tokensBySelectedComposerOption, userTokenBalances, spotPrices])
+        ),
+      [tokensBySelectedComposerOption, userTokenBalances, spotPrices],
+    )
 
     const tokensFilteredByNetwork = React.useMemo(() => {
       if (selectedNetworkFilter.chainId === AllNetworksOption.chainId) {

@@ -9,7 +9,9 @@ import {
   getPercentAmount,
   parseTokenBalance,
   setBalance,
+  sortTokensByBalance,
 } from './balance-utils'
+import { getAssetIdKey } from './asset-utils'
 
 // types
 import { BraveWallet } from '../constants/types'
@@ -17,9 +19,13 @@ import { BraveWallet } from '../constants/types'
 // mocks
 import { mockAccount } from '../common/constants/mocks'
 import {
+  mockAlgorandErc20Token,
   mockBasicAttentionToken,
   mockBinanceCoinErc20Token,
   mockERC20Token,
+  mockEthToken,
+  mockUSDCoin,
+  mockZrxErc20Token,
 } from '../stories/mock-data/mock-asset-options'
 
 describe('getBalance', () => {
@@ -133,6 +139,52 @@ describe('parseTokenBalance', () => {
     ['', undefined],
   ])('parses "%s"', (text, balance) => {
     expect(parseTokenBalance(text, 6)).toBe(balance)
+  })
+})
+
+describe('sortTokensByBalance', () => {
+  const makePrice = (
+    { coin, chainId, contractAddress }: BraveWallet.BlockchainToken,
+    price: string,
+  ): BraveWallet.AssetPrice => ({
+    coin,
+    chainId,
+    address: contractAddress,
+    price,
+    percentageChange24h: '0',
+    vsCurrency: 'usd',
+    cacheStatus: BraveWallet.Gate3CacheStatus.kHit,
+    source: BraveWallet.AssetPriceSource.kCoingecko,
+  })
+
+  it('puts owned tokens first, the most valuable on top', () => {
+    const sortedTokens = [
+      mockUSDCoin, // $20
+      mockBasicAttentionToken, // $10
+      mockAlgorandErc20Token, // 7, no price
+      mockZrxErc20Token, // 5, no price
+      mockEthToken, // native, not owned
+      mockBinanceCoinErc20Token, // not owned
+    ]
+    const balances = {
+      [getAssetIdKey(mockUSDCoin)]: '20000000',
+      [getAssetIdKey(mockBasicAttentionToken)]: '100000000000000000000',
+      [getAssetIdKey(mockAlgorandErc20Token)]: '7',
+      [getAssetIdKey(mockZrxErc20Token)]: '5000',
+      [getAssetIdKey(mockEthToken)]: '0',
+    }
+    const tokens = sortedTokens.map((token) => ({
+      ...token,
+      ...(token === mockAlgorandErc20Token && { decimals: 0 }),
+      ...(token === mockZrxErc20Token && { decimals: 3 }),
+    }))
+    expect(
+      sortTokensByBalance(tokens.toReversed(), balances, [
+        makePrice(mockUSDCoin, '1'),
+        makePrice(mockBasicAttentionToken, '0.1'),
+        makePrice(mockEthToken, '4000'),
+      ]),
+    ).toEqual(tokens)
   })
 })
 

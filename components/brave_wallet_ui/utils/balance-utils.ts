@@ -9,7 +9,8 @@ import { BraveWallet } from '../constants/types'
 
 // utils
 import Amount from './amount'
-import { getAssetIdKey } from './asset-utils'
+import { getAssetIdKey, isNativeAsset } from './asset-utils'
+import { computeFiatAmount } from './pricing-utils'
 
 export interface BalanceResult {
   accountId: Pick<BraveWallet.AccountId, 'uniqueKey'>
@@ -129,6 +130,44 @@ export const getRichestAccount = (
     }))
     .sort((a, b) => b.balance.minus(a.balance).toNumber())
   return richest?.account
+}
+
+/**
+ * Puts the tokens that the user owns first, the most valuable one on top. Those
+ * without a price follow by amount. Of the other tokens, native assets come
+ * first.
+ */
+export const sortTokensByBalance = (
+  tokens: BraveWallet.BlockchainToken[],
+  balances: Record<string, string>,
+  spotPrices: BraveWallet.AssetPrice[],
+): BraveWallet.BlockchainToken[] => {
+  const isOwned = (token: BraveWallet.BlockchainToken) =>
+    new Amount(balances[getAssetIdKey(token)] ?? '').gt(0)
+
+  const owned = tokens
+    .filter(isOwned)
+    .map((token) => {
+      const value = balances[getAssetIdKey(token)]
+      return {
+        token,
+        amount: new Amount(value).divideByDecimals(token.decimals),
+        fiatAmount: computeFiatAmount({ spotPrices, value, token }),
+      }
+    })
+    .sort(
+      (a, b) =>
+        b.fiatAmount.minus(a.fiatAmount).toNumber()
+        || b.amount.minus(a.amount).toNumber(),
+    )
+    .map(({ token }) => token)
+  const notOwned = tokens.filter((token) => !isOwned(token))
+
+  return [
+    ...owned,
+    ...notOwned.filter((token) => isNativeAsset(token)),
+    ...notOwned.filter((token) => !isNativeAsset(token)),
+  ]
 }
 
 export function setBalance({
