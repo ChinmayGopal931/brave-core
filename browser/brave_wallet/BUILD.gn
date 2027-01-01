@@ -71,7 +71,14 @@ source_set("brave_wallet") {
   }
 
   if (enable_tor) {
-    deps += [ "//brave/browser/tor" ]
+    sources += [
+      "tor_request_queue.cc",
+      "tor_request_queue.h",
+    ]
+    deps += [
+      "//brave/browser/tor",
+      "//brave/components/tor",
+    ]
   }
 }
 
@@ -280,6 +287,8 @@ source_set("unit_tests") {
     deps += [
       "//brave/browser/tor",
       "//brave/browser/ui/webui/brave_wallet:unit_tests",
+      "//brave/components/tor",
+      "//brave/components/tor:test_support",
     ]
   }
   if (enable_zcash_wasm_core) {

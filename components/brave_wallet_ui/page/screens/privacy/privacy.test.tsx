@@ -159,14 +159,17 @@ describe('Privacy', () => {
     ],
     [
       WalletTorStatus.kConnecting,
-      S.BRAVE_WALLET_PRIVACY_TOR_CONNECTING_DESCRIPTION,
+      S.BRAVE_WALLET_PRIVACY_TOR_CONNECTING_TITLE,
       S.BRAVE_WALLET_PRIVACY_CONNECTING,
     ],
   ])(
     'asks for no address with the Tor status %s',
-    async (torStatus, text, accountText) => {
+    async (torStatus, title, accountText) => {
       const { container } = await renderPrivacy(torStatus)
-      expect(container).toHaveTextContent(text)
+      expect(container).toHaveTextContent(title)
+      expect(container).not.toHaveTextContent(
+        S.BRAVE_WALLET_PRIVACY_IP_ADDRESS_HIDDEN_TITLE,
+      )
       expect(screen.getAllByText(accountText)).toHaveLength(2)
       expect(container.querySelector('leo-toggle')).not.toBeNull()
       expect(container).not.toHaveTextContent(

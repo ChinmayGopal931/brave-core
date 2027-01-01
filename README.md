@@ -171,6 +171,8 @@ Private Earn also shares the limits of Private USDC and swaps without ETH.
   [`wallet_url_loader_factory.cc`](browser/brave_wallet/wallet_url_loader_factory.cc).
   With Tor on, a request goes through Tor or fails. It never falls back to your
   own connection. Only a node on your own computer is asked directly.
+- While Tor connects, a request waits for up to a minute. If you turn Tor off,
+  the waiting requests go out directly.
 - A request with the address of one account uses a circuit of that account, and
   each transaction has its own. So the IP address doesn't show which other
   accounts are yours. A request about several accounts still does, such as the

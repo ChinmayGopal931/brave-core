@@ -42,7 +42,7 @@ const TEXTS = {
     description: S.BRAVE_WALLET_PRIVACY_TOR_BLOCKED_DESCRIPTION,
   },
   [WalletTorStatus.kConnecting]: {
-    title: S.BRAVE_WALLET_PRIVACY_IP_ADDRESS_HIDDEN_TITLE,
+    title: S.BRAVE_WALLET_PRIVACY_TOR_CONNECTING_TITLE,
     description: S.BRAVE_WALLET_PRIVACY_TOR_CONNECTING_DESCRIPTION,
   },
   [WalletTorStatus.kConnected]: {
@@ -69,7 +69,7 @@ export const IpAddressCard = ({
 
   // computed
   const isOn = isTorOn(torStatus)
-  const hasWarning = !isOn || torStatus === WalletTorStatus.kBlocked
+  const hasWarning = torStatus !== WalletTorStatus.kConnected
   const { title, description } = TEXTS[torStatus]
 
   // render

@@ -21,6 +21,7 @@
 #include "brave/components/brave_wallet/browser/privacy/request_account_finder.h"
 #include "brave/components/brave_wallet/common/brave_wallet.mojom.h"
 #include "brave/components/brave_wallet/common/wallet_privacy.mojom-forward.h"
+#include "brave/components/tor/buildflags/buildflags.h"
 #include "mojo/public/cpp/bindings/pending_receiver.h"
 #include "mojo/public/cpp/bindings/pending_remote.h"
 #include "mojo/public/cpp/bindings/receiver.h"
@@ -37,9 +38,14 @@ namespace brave_wallet {
 
 class KeyringService;
 
+#if BUILDFLAG(ENABLE_TOR)
+class TorRequestQueue;
+#endif
+
 // Sends the requests of the wallet's services and loads the images of its
-// pages. While `kBraveWalletUseTor` is on, this goes through Tor or fails. Only
-// requests to this computer don't need Tor.
+// pages. While `kBraveWalletUseTor` is on, this goes through Tor or fails, and
+// waits for the connection to Tor before. Only requests to this computer don't
+// need Tor.
 //
 // Some servers still see the IP address, because their requests don't come
 // here: the browser loads the frame with `kTrezorConnectURL` by itself and
@@ -110,6 +116,9 @@ class WalletURLLoaderFactory : public network::SharedURLLoaderFactory,
   mojo::Receiver<mojom::KeyringServiceObserver> keyring_observer_receiver_{
       this};
   mojo::ReceiverSet<network::mojom::URLLoaderFactory> receivers_;
+#if BUILDFLAG(ENABLE_TOR)
+  std::unique_ptr<TorRequestQueue> tor_request_queue_;
+#endif
 };
 
 }  // namespace brave_wallet

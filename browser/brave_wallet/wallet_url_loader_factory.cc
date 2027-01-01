@@ -9,6 +9,7 @@
 #include <optional>
 
 #include "base/containers/to_vector.h"
+#include "base/functional/bind.h"
 #include "base/supports_user_data.h"
 #include "base/time/time.h"
 #include "brave/browser/brave_wallet/brave_wallet_service_factory.h"
@@ -26,7 +27,9 @@
 #include "services/network/public/mojom/fetch_api.mojom.h"
 
 #if BUILDFLAG(ENABLE_TOR)
+#include "brave/browser/brave_wallet/tor_request_queue.h"
 #include "brave/browser/tor/tor_profile_manager.h"
+#include "brave/components/tor/tor_launcher_factory.h"
 #endif
 
 namespace brave_wallet {
@@ -69,7 +72,11 @@ Profile* WalletURLLoaderFactory::GetTorProfile(Profile* profile) {
 }
 
 WalletURLLoaderFactory::WalletURLLoaderFactory(Profile* profile)
-    : profile_(profile->GetWeakPtr()), isolation_infos_(kMaxIsolationInfos) {}
+    : profile_(profile->GetWeakPtr()), isolation_infos_(kMaxIsolationInfos) {
+#if BUILDFLAG(ENABLE_TOR)
+  tor_request_queue_ = std::make_unique<TorRequestQueue>(profile);
+#endif
+}
 
 WalletURLLoaderFactory::~WalletURLLoaderFactory() = default;
 
@@ -126,6 +133,15 @@ void WalletURLLoaderFactory::CreateLoaderAndStart(
       if (!profile) {
         return;
       }
+#if BUILDFLAG(ENABLE_TOR)
+      if (!TorLauncherFactory::GetInstance()->IsTorConnected()) {
+        tor_request_queue_->Add(base::BindOnce(
+            &WalletURLLoaderFactory::CreateLoaderAndStart,
+            base::Unretained(this), std::move(loader), request_id, options,
+            request, std::move(client), traffic_annotation));
+        return;
+      }
+#endif
       const bool is_isolated =
           request.trusted_params &&
           !request.trusted_params->isolation_info.IsEmpty();

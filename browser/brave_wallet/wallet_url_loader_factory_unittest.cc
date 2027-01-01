@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/functional/bind.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/strings/strcat.h"
@@ -51,6 +52,9 @@
 
 #if BUILDFLAG(ENABLE_TOR)
 #include "brave/browser/tor/tor_profile_service_factory.h"
+#include "brave/components/tor/mock_tor_launcher_factory.h"
+#include "brave/components/tor/tor_launcher_factory.h"
+#include "brave/components/tor/tor_launcher_observer.h"
 #endif
 
 namespace brave_wallet {
@@ -125,11 +129,12 @@ class WalletURLLoaderFactoryUnitTest : public testing::Test {
   const mojom::AccountInfo& account() { return *account_; }
   const mojom::AccountInfo& other_account() { return *other_account_; }
 
-  // Returns whether there was an answer.
-  bool SendRequest(
+  // The request ends with the returned loader.
+  std::unique_ptr<network::SimpleURLLoader> StartRequest(
       std::string_view url,
       std::string_view body,
-      const net::IsolationInfo& isolation_info = net::IsolationInfo()) {
+      const net::IsolationInfo& isolation_info,
+      network::SimpleURLLoader::BodyAsStringCallback callback) {
     auto request = std::make_unique<network::ResourceRequest>();
     request->url = GURL(url);
     request->method = net::HttpRequestHeaders::kPostMethod;
@@ -140,14 +145,29 @@ class WalletURLLoaderFactoryUnitTest : public testing::Test {
     auto loader = network::SimpleURLLoader::Create(
         std::move(request), TRAFFIC_ANNOTATION_FOR_TESTS);
     loader->AttachStringForUpload(body);
-    base::test::TestFuture<std::optional<std::string>> response;
-    loader->DownloadToString(factory_.get(), response.GetCallback(),
+    loader->DownloadToString(factory_.get(), std::move(callback),
                              /*max_body_size=*/1024);
+    return loader;
+  }
+
+  // Returns whether there was an answer.
+  bool SendRequest(
+      std::string_view url,
+      std::string_view body,
+      const net::IsolationInfo& isolation_info = net::IsolationInfo()) {
+    base::test::TestFuture<std::optional<std::string>> response;
+    auto loader =
+        StartRequest(url, body, isolation_info, response.GetCallback());
     return response.Get().has_value();
   }
 
+  content::BrowserTaskEnvironment& task_environment() {
+    return task_environment_;
+  }
+
  private:
-  content::BrowserTaskEnvironment task_environment_;
+  content::BrowserTaskEnvironment task_environment_{
+      base::test::TaskEnvironment::TimeSource::MOCK_TIME};
   // Receives the requests that the wallet sends by itself.
   network::TestURLLoaderFactory service_url_loader_factory_;
   TestingProfileManager profile_manager_{TestingBrowserProcess::GetGlobal()};
@@ -232,13 +252,30 @@ class WalletURLLoaderFactoryTorUnitTest
     : public WalletURLLoaderFactoryUnitTest {
  public:
   void SetUp() override {
+    testing::Mock::AllowLeak(&tor_launcher());
+    EXPECT_CALL(tor_launcher(), IsTorConnected)
+        .WillRepeatedly(testing::ReturnPointee(&is_tor_connected_));
+    TorLauncherFactory::SetTorLauncherFactoryForTesting(&tor_launcher());
     ASSERT_NO_FATAL_FAILURE(WalletURLLoaderFactoryUnitTest::SetUp());
     profile()->GetPrefs()->SetBoolean(kBraveWalletUseTor, true);
     tor_network_ = std::make_unique<FakeProfileNetwork>(
         WalletURLLoaderFactory::GetTorProfile(profile()));
   }
 
+  void TearDown() override {
+    TorLauncherFactory::SetTorLauncherFactoryForTesting(nullptr);
+    testing::Mock::VerifyAndClear(&tor_launcher());
+  }
+
   const FakeProfileNetwork& tor_network() { return *tor_network_; }
+
+  void SetTorConnected(bool is_connected) {
+    is_tor_connected_ = is_connected;
+    tor_launcher().NotifyObservers(
+        base::BindLambdaForTesting([&](TorLauncherObserver& observer) {
+          observer.OnTorCircuitEstablished(is_connected);
+        }));
+  }
 
   // Returns an empty isolation if there is no request with this index or if it
   // isn't isolated.
@@ -251,12 +288,63 @@ class WalletURLLoaderFactoryTorUnitTest
   }
 
  private:
+  static MockTorLauncherFactory& tor_launcher() {
+    return MockTorLauncherFactory::GetInstance();
+  }
+
+  bool is_tor_connected_ = true;
   std::unique_ptr<FakeProfileNetwork> tor_network_;
 };
 
 TEST_F(WalletURLLoaderFactoryTorUnitTest, RequestUsesTor) {
   EXPECT_TRUE(SendRequest(kServerUrl, account().address));
 
+  EXPECT_EQ(tor_network().requests().size(), 1u);
+  EXPECT_TRUE(network().requests().empty());
+}
+
+TEST_F(WalletURLLoaderFactoryTorUnitTest, RequestWaitsForTor) {
+  SetTorConnected(false);
+  base::test::TestFuture<std::optional<std::string>> response;
+  auto loader = StartRequest(kServerUrl, account().address,
+                             net::IsolationInfo(), response.GetCallback());
+  task_environment().FastForwardBy(base::Seconds(30));
+  EXPECT_FALSE(response.IsReady());
+  EXPECT_TRUE(tor_network().requests().empty());
+  EXPECT_TRUE(factory().GetServerLogs().empty());
+
+  SetTorConnected(true);
+  EXPECT_TRUE(response.Get().has_value());
+  EXPECT_EQ(tor_network().requests().size(), 1u);
+  EXPECT_TRUE(network().requests().empty());
+}
+
+TEST_F(WalletURLLoaderFactoryTorUnitTest,
+       WaitingRequestIsDirectOnceTorIsTurnedOff) {
+  SetTorConnected(false);
+  base::test::TestFuture<std::optional<std::string>> response;
+  auto loader = StartRequest(kServerUrl, account().address,
+                             net::IsolationInfo(), response.GetCallback());
+
+  profile()->GetPrefs()->SetBoolean(kBraveWalletUseTor, false);
+  EXPECT_TRUE(response.Get().has_value());
+  EXPECT_EQ(network().requests().size(), 1u);
+  EXPECT_TRUE(tor_network().requests().empty());
+}
+
+TEST_F(WalletURLLoaderFactoryTorUnitTest,
+       WaitingRequestFailsIfTorDoesNotConnect) {
+  SetTorConnected(false);
+  base::test::TestFuture<std::optional<std::string>> response;
+  auto loader = StartRequest(kServerUrl, account().address,
+                             net::IsolationInfo(), response.GetCallback());
+
+  task_environment().FastForwardBy(base::Minutes(1));
+  EXPECT_FALSE(response.Get().has_value());
+
+  // It isn't sent later either.
+  SetTorConnected(true);
+  EXPECT_TRUE(SendRequest(kServerUrl, "no account"));
   EXPECT_EQ(tor_network().requests().size(), 1u);
   EXPECT_TRUE(network().requests().empty());
 }
