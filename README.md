@@ -2,7 +2,7 @@
 
 Swap without owning ETH. Pay from a private balance. Hide your IP address behind
 Tor. See who may take your tokens, and stop them. All of it is built into Brave
-itself, on top of [brave-core](https://github.com/brave/brave-core) 1.104.35:
+itself, on top of [brave-core](https://github.com/brave/brave-core) 1.104.45:
 C++ for keys, signing and network, Rust for proofs, TypeScript for the pages,
 and one Solidity contract.
 
