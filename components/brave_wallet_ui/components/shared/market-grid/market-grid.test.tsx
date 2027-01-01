@@ -81,4 +81,12 @@ describe('MarketGrid', () => {
     fireEvent.click(screen.getByText(coin.name))
     expect(onSelectCoinMarket).toHaveBeenCalledWith(coin)
   })
+
+  it('tells its height before the pictures of the coins have loaded', () => {
+    const scrollHeight = jest
+      .spyOn(Element.prototype, 'scrollHeight', 'get')
+      .mockReturnValue(1040)
+    expect(renderMarketGrid({}).onUpdateIframeHeight).toHaveBeenCalledWith(1040)
+    scrollHeight.mockRestore()
+  })
 })

@@ -167,11 +167,12 @@ export const MarketGrid = ({
     [rows, gridTemplateColumns, headers],
   )
 
-  const onContentLoad = React.useCallback(() => {
-    if (wrapperRef.current) {
+  // Doesn't wait for the pictures of the coins, which are slow through Tor.
+  React.useEffect(() => {
+    if (!showEmptyState && wrapperRef.current) {
       onUpdateIframeHeight(wrapperRef.current.scrollHeight)
     }
-  }, [onUpdateIframeHeight, wrapperRef])
+  }, [showEmptyState, onUpdateIframeHeight])
 
   React.useEffect(() => {
     const handleResize = () => {
@@ -185,10 +186,7 @@ export const MarketGrid = ({
   }, [headers])
 
   return (
-    <StyledWrapper
-      onLoad={onContentLoad}
-      ref={wrapperRef}
-    >
+    <StyledWrapper ref={wrapperRef}>
       <GridContainer>
         <Header templateColumns={gridTemplateColumns}>
           {headers.map((header) => (
