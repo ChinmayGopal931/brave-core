@@ -6,6 +6,7 @@
 #include "brave/browser/ui/webui/brave_wallet/wallet_privacy_handler.h"
 
 #include <memory>
+#include <tuple>
 
 #include "base/functional/bind.h"
 #include "base/memory/raw_ptr.h"
@@ -38,16 +39,22 @@ class TestObserver : public mojom::WalletPrivacyObserver {
     return receiver_.BindNewPipeAndPassRemote();
   }
 
-  // Each change has to be taken before the next one.
-  mojom::WalletTorStatus TakeTorStatus() { return tor_status_.Take(); }
+  // Returns the status of Tor and whether lockdown mode is on. Each change has
+  // to be taken before the next one.
+  std::tuple<mojom::WalletTorStatus, bool> TakeChange() {
+    return change_.Take();
+  }
+
+  mojom::WalletTorStatus TakeTorStatus() { return std::get<0>(TakeChange()); }
 
   // mojom::WalletPrivacyObserver:
-  void OnTorStatusChanged(mojom::WalletTorStatus status) override {
-    tor_status_.SetValue(status);
+  void OnTorStatusChanged(mojom::WalletTorStatus status,
+                          bool is_lockdown_mode_on) override {
+    change_.SetValue(status, is_lockdown_mode_on);
   }
 
  private:
-  base::test::TestFuture<mojom::WalletTorStatus> tor_status_;
+  base::test::TestFuture<mojom::WalletTorStatus, bool> change_;
   mojo::Receiver<mojom::WalletPrivacyObserver> receiver_{this};
 };
 
@@ -82,14 +89,18 @@ class WalletPrivacyHandlerUnitTest : public testing::Test {
 
   bool UsesTor() { return prefs().GetBoolean(kBraveWalletUseTor); }
 
+  bool IsLockdownModeOn() {
+    return prefs().GetBoolean(kBraveWalletLockdownMode);
+  }
+
   bool IsTorStarted() {
     return profile_->HasOffTheRecordProfile(Profile::OTRProfileID::TorID());
   }
 
   mojom::WalletTorStatus GetTorStatus() {
-    base::test::TestFuture<mojom::WalletTorStatus> status;
+    base::test::TestFuture<mojom::WalletTorStatus, bool> status;
     handler_->GetTorStatus(status.GetCallback());
-    return status.Get();
+    return status.Get<0>();
   }
 
   void StopTorWithoutEvent() { is_tor_connected_ = false; }
@@ -199,6 +210,44 @@ TEST_F(WalletPrivacyHandlerUnitTest, TorIsBlockedWhileItIsDisabled) {
 
   TorProfileServiceFactory::SetTorDisabled(false);
   EXPECT_EQ(observer().TakeTorStatus(), mojom::WalletTorStatus::kOff);
+}
+
+TEST_F(WalletPrivacyHandlerUnitTest, LockdownModeTurnsTorOnButNotOffAgain) {
+  handler().SetLockdownMode(true);
+  EXPECT_TRUE(IsLockdownModeOn());
+  EXPECT_TRUE(UsesTor());
+  EXPECT_TRUE(IsTorStarted());
+  EXPECT_EQ(observer().TakeChange(),
+            std::tuple(mojom::WalletTorStatus::kConnecting, true));
+
+  handler().SetLockdownMode(false);
+  EXPECT_FALSE(IsLockdownModeOn());
+  EXPECT_TRUE(UsesTor());
+  EXPECT_EQ(observer().TakeChange(),
+            std::tuple(mojom::WalletTorStatus::kConnecting, false));
+}
+
+TEST_F(WalletPrivacyHandlerUnitTest, LockdownModeNeedsTorThoughItIsTurnedOff) {
+  handler().SetLockdownMode(true);
+  handler().SetUseTor(false);
+  EXPECT_FALSE(UsesTor());
+  EXPECT_EQ(GetTorStatus(), mojom::WalletTorStatus::kConnecting);
+}
+
+TEST_F(WalletPrivacyHandlerUnitTest, LockdownModeOnlyStartsWhileTorIsEnabled) {
+  TorProfileServiceFactory::SetTorDisabled(true);
+  handler().SetLockdownMode(true);
+  EXPECT_FALSE(IsLockdownModeOn());
+  EXPECT_FALSE(UsesTor());
+
+  TorProfileServiceFactory::SetTorDisabled(false);
+  handler().SetLockdownMode(true);
+  EXPECT_TRUE(IsLockdownModeOn());
+
+  TorProfileServiceFactory::SetTorDisabled(true);
+  EXPECT_EQ(GetTorStatus(), mojom::WalletTorStatus::kBlocked);
+  handler().SetLockdownMode(false);
+  EXPECT_FALSE(IsLockdownModeOn());
 }
 
 }  // namespace brave_wallet

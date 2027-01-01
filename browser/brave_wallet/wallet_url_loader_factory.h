@@ -43,14 +43,14 @@ class TorRequestQueue;
 #endif
 
 // Sends the requests of the wallet's services and loads the images of its
-// pages. While `kBraveWalletUseTor` is on, this goes through Tor or fails, and
-// waits for the connection to Tor before. Only requests to this computer don't
-// need Tor.
+// pages. If `IsTorRequired`, this goes through Tor or fails, and waits for the
+// connection to Tor before. Only requests to this computer don't need Tor.
 //
 // Some servers still see the IP address, because their requests don't come
 // here: the browser loads the frame with `kTrezorConnectURL` by itself and
 // updates the wallet's data files like its other components, and Brave Rewards
-// asks for the balance that the pages show.
+// asks for the balance that the pages show. `kBraveWalletLockdownMode` blocks
+// Trezor and Brave Rewards.
 //
 // With Tor, a request with the address of exactly one account uses a circuit of
 // that account, and each transaction has a circuit too. So the IP address

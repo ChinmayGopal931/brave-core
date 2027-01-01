@@ -17,6 +17,9 @@ import { MAX_UINT256 } from '$wallet/common/constants/magics'
 
 // Hooks
 import { useWalletSiteInfo } from '$wallet/common/hooks/use_wallet_site_info'
+import {
+  useWalletTorStatus, //
+} from '$wallet/common/hooks/use_wallet_tor_status'
 
 // Utils
 import { getAPIProxy } from '../../../common/async/bridge'
@@ -46,8 +49,9 @@ import {
 } from './safety_checks'
 
 jest.mock('$wallet/common/hooks/use_wallet_site_info')
+jest.mock('$wallet/common/hooks/use_wallet_tor_status')
 
-const { TransactionStatus, TransactionType } = BraveWallet
+const { TransactionStatus, TransactionType, WalletTorStatus } = BraveWallet
 
 const CONTRACT = '0x1111111111111111111111111111111111111111'
 const FRIEND = '0x1234567890abcdef1234567890abcdef12345678'
@@ -325,6 +329,10 @@ describe('SiteSafetyChecks', () => {
 
   beforeEach(() => {
     jest.mocked(useWalletSiteInfo).mockReturnValue(newSiteInfo)
+    jest.mocked(useWalletTorStatus).mockReturnValue({
+      torStatus: WalletTorStatus.kConnected,
+      isLockdownModeOn: false,
+    })
   })
 
   const renderSite = (isPrivateWindow: Answers['isPrivateWindow']) =>
@@ -344,6 +352,16 @@ describe('SiteSafetyChecks', () => {
     expect(useWalletSiteInfo).toHaveBeenCalledWith(
       mockUniswapOriginInfo.originSpec,
     )
+  })
+
+  it('tells in lockdown mode that the website sees the IP address', async () => {
+    const title = S.BRAVE_WALLET_SAFETY_SITE_SEES_IP_ADDRESS_TITLE
+    expect(await renderSite(false)).not.toHaveTextContent(title)
+    jest.mocked(useWalletTorStatus).mockReturnValue({
+      torStatus: WalletTorStatus.kConnected,
+      isLockdownModeOn: true,
+    })
+    expect(await renderSite(false)).toHaveTextContent(title)
   })
 
   it('knows a popular website', async () => {

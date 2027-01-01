@@ -18,19 +18,24 @@ import {
 } from '../../common/hardware/ledgerjs/ledger_mojo_bridge_keyring'
 import TrezorBridgeKeyring from '../../common/hardware/trezor/trezor_bridge_keyring'
 import {
+  blockedTrezorTransport,
   createTrezorBridge,
   TrezorBridgeTransport,
 } from '../../common/hardware/trezor/trezor-bridge-transport'
 import { kTrezorBridgeUrl } from '../../common/hardware/trezor/trezor-messages'
 import FilecoinLedgerBridgeKeyring from '../../common/hardware/ledgerjs/fil_ledger_bridge_keyring'
 import BitcoinLedgerBridgeKeyring from '../hardware/ledgerjs/btc_ledger_bridge_keyring'
+import {
+  isWalletLockdownModeOn,
+  observeWalletTorState,
+} from '../hooks/use_wallet_privacy'
 
 // Lazy instances for keyrings
 let ethereumHardwareKeyring: EthereumLedgerBridgeKeyring
 let filecoinHardwareKeyring: FilecoinLedgerBridgeKeyring
 let solanaHardwareKeyring: SolanaLedgerBridgeKeyring
 let bitcoinHardwareKeyring: BitcoinLedgerBridgeKeyring
-let trezorHardwareKeyring: TrezorBridgeKeyring
+let trezorHardwareKeyring: TrezorBridgeKeyring | undefined
 
 export async function getHardwareKeyring(
   vendor: BraveWallet.HardwareVendor,
@@ -102,11 +107,20 @@ export function getLedgerBitcoinHardwareKeyring(): BitcoinLedgerBridgeKeyring {
 }
 
 export async function getTrezorHardwareKeyring(): Promise<TrezorBridgeKeyring> {
+  if (await isWalletLockdownModeOn()) {
+    return new TrezorBridgeKeyring(blockedTrezorTransport)
+  }
   if (!trezorHardwareKeyring) {
     const bridge = await createTrezorBridge(kTrezorBridgeUrl)
-    trezorHardwareKeyring = new TrezorBridgeKeyring(
-      new TrezorBridgeTransport(kTrezorBridgeUrl, bridge),
-    )
+    const transport = new TrezorBridgeTransport(kTrezorBridgeUrl, bridge)
+    trezorHardwareKeyring = new TrezorBridgeKeyring(transport)
+    const stopObserving = observeWalletTorState(({ isLockdownModeOn }) => {
+      if (isLockdownModeOn) {
+        stopObserving()
+        transport.closeBridge()
+        trezorHardwareKeyring = undefined
+      }
+    })
   }
   return trezorHardwareKeyring
 }

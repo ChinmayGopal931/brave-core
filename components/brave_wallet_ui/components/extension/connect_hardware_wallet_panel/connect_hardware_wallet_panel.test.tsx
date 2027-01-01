@@ -187,6 +187,29 @@ describe('ConnectHardwareWalletPanel retry', () => {
     expect(approveTransaction).not.toHaveBeenCalled()
   })
 
+  it('tells that lockdown mode blocks the device', async () => {
+    const { store, view } = renderPanel(signOperation)
+
+    await waitForQueues(store)
+
+    view.rerender(
+      <Provider store={store}>
+        <WalletTestThemeProvider>
+          <MemoryRouter>
+            <ConnectHardwareWalletPanel hardwareWalletCode='lockdownMode' />
+          </MemoryRouter>
+        </WalletTestThemeProvider>
+      </Provider>,
+    )
+
+    expect(
+      screen.getByText('BRAVE_WALLET_TREZOR_LOCKDOWN_MODE_ERROR'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('BRAVE_WALLET_CONNECT_HARDWARE_PANEL_DISCONNECTED'),
+    ).toBeInTheDocument()
+  })
+
   it('does not sign or approve other queues for a different hardware transaction', async () => {
     const { store, approveTransaction, view } = renderPanel({
       type: 'transaction',

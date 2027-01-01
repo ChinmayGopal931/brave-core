@@ -173,6 +173,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterBooleanPref(kBraveWalletNftDiscoveryEnabled, false);
   registry->RegisterBooleanPref(kBraveWalletPrivateWindowsEnabled, false);
   registry->RegisterBooleanPref(kBraveWalletUseTor, false);
+  registry->RegisterBooleanPref(kBraveWalletLockdownMode, false);
   registry->RegisterDictionaryPref(kBraveWalletTouchId);
 
   registry->RegisterStringPref(kBraveWalletSelectedWalletAccount, "");

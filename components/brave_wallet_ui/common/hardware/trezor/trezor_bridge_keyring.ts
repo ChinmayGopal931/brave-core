@@ -26,10 +26,7 @@ import {
   SignTypedMessageResponsePayload,
   GetDeviceNameResponsePayload,
 } from './trezor-messages'
-import {
-  TrezorBridgeTransport,
-  closeTrezorBridge,
-} from './trezor-bridge-transport'
+import { TrezorTransport, closeTrezorBridge } from './trezor-bridge-transport'
 import {
   AccountFromDevice,
   HardwareImportScheme,
@@ -48,9 +45,9 @@ import { TrezorKeyring } from '../interfaces'
 
 export default class TrezorBridgeKeyring implements TrezorKeyring {
   private unlocked: boolean = false
-  private readonly transport: TrezorBridgeTransport
+  private readonly transport: TrezorTransport
 
-  constructor(transport: TrezorBridgeTransport) {
+  constructor(transport: TrezorTransport) {
     this.transport = transport
   }
 
@@ -60,10 +57,7 @@ export default class TrezorBridgeKeyring implements TrezorKeyring {
       origin: window.origin,
       command: TrezorCommand.GetDeviceName,
     })
-    if (
-      data === TrezorErrorsCodes.BridgeNotReady
-      || data === TrezorErrorsCodes.CommandInProgress
-    ) {
+    if (typeof data === 'number') {
       return this.createErrorFromCode(data)
     }
     if (!data.payload.success) {
@@ -93,10 +87,7 @@ export default class TrezorBridgeKeyring implements TrezorKeyring {
       origin: window.origin,
       command: TrezorCommand.Unlock,
     })
-    if (
-      data === TrezorErrorsCodes.BridgeNotReady
-      || data === TrezorErrorsCodes.CommandInProgress
-    ) {
+    if (typeof data === 'number') {
       return this.createErrorFromCode(data)
     }
     this.unlocked = data.payload.success
@@ -147,10 +138,7 @@ export default class TrezorBridgeKeyring implements TrezorKeyring {
       payload: this.prepareTransactionPayload(path, ethTxData1559, chainId),
       origin: window.origin,
     })
-    if (
-      data === TrezorErrorsCodes.BridgeNotReady
-      || data === TrezorErrorsCodes.CommandInProgress
-    ) {
+    if (typeof data === 'number') {
       return this.createErrorFromCode(data)
     }
     const response: SignTransactionResponse = data.payload
@@ -193,10 +181,7 @@ export default class TrezorBridgeKeyring implements TrezorKeyring {
       payload: this.prepareSignMessagePayload(path, message),
       origin: window.origin,
     })
-    if (
-      data === TrezorErrorsCodes.BridgeNotReady
-      || data === TrezorErrorsCodes.CommandInProgress
-    ) {
+    if (typeof data === 'number') {
       return this.createErrorFromCode(data)
     }
     const response: SignMessageResponse = data.payload
@@ -253,10 +238,7 @@ export default class TrezorBridgeKeyring implements TrezorKeyring {
       origin: window.origin,
     })
 
-    if (
-      data === TrezorErrorsCodes.BridgeNotReady
-      || data === TrezorErrorsCodes.CommandInProgress
-    ) {
+    if (typeof data === 'number') {
       return this.createErrorFromCode(data)
     }
     const response: SignMessageResponse = data.payload
@@ -377,10 +359,7 @@ export default class TrezorBridgeKeyring implements TrezorKeyring {
       paths: requestedPaths,
       origin: window.origin,
     })
-    if (
-      data === TrezorErrorsCodes.BridgeNotReady
-      || data === TrezorErrorsCodes.CommandInProgress
-    ) {
+    if (typeof data === 'number') {
       return this.createErrorFromCode(data)
     }
 
@@ -427,6 +406,12 @@ export default class TrezorBridgeKeyring implements TrezorKeyring {
           error: getLocale(
             S.BRAVE_WALLET_HARDWARE_COMMAND_IN_PROGRESS_ERROR,
           ).replace('$1', deviceName),
+          code: code,
+        }
+      case TrezorErrorsCodes.LockdownMode:
+        return {
+          success: false,
+          error: getLocale(S.BRAVE_WALLET_TREZOR_LOCKDOWN_MODE_ERROR),
           code: code,
         }
     }

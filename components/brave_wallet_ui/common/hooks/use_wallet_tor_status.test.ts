@@ -50,20 +50,36 @@ jest.mock('$wallet/constants/types', () => {
 
 describe('useWalletTorStatus', () => {
   it('starts with the present status and follows its changes', async () => {
-    mockGetTorStatus.mockResolvedValue({ status: WalletTorStatus.kOff })
+    mockGetTorStatus.mockResolvedValue({
+      status: WalletTorStatus.kOff,
+      isLockdownModeOn: false,
+    })
     const { result, unmount } = renderHook(() => useWalletTorStatus())
-    expect(result.current).toBeUndefined()
-    await waitFor(() => expect(result.current).toBe(WalletTorStatus.kOff))
+    expect(result.current).toEqual({ isLockdownModeOn: false })
+    await waitFor(() =>
+      expect(result.current).toEqual({
+        torStatus: WalletTorStatus.kOff,
+        isLockdownModeOn: false,
+      }),
+    )
 
-    act(() => mockObserver.onTorStatusChanged(WalletTorStatus.kConnecting))
-    expect(result.current).toBe(WalletTorStatus.kConnecting)
+    act(() =>
+      mockObserver.onTorStatusChanged(WalletTorStatus.kConnecting, true),
+    )
+    expect(result.current).toEqual({
+      torStatus: WalletTorStatus.kConnecting,
+      isLockdownModeOn: true,
+    })
 
     unmount()
     expect(mockClose).toHaveBeenCalledTimes(1)
   })
 
   it('ignores an answer that is older than a change', async () => {
-    let answer: (value: { status: BraveWallet.WalletTorStatus }) => void
+    let answer: (value: {
+      status: BraveWallet.WalletTorStatus
+      isLockdownModeOn: boolean
+    }) => void
     mockGetTorStatus.mockReturnValue(
       new Promise((resolve) => {
         answer = resolve
@@ -71,15 +87,23 @@ describe('useWalletTorStatus', () => {
     )
     const { result } = renderHook(() => useWalletTorStatus())
 
-    act(() => mockObserver.onTorStatusChanged(WalletTorStatus.kConnected))
-    await act(async () => answer({ status: WalletTorStatus.kConnecting }))
-    expect(result.current).toBe(WalletTorStatus.kConnected)
+    act(() => mockObserver.onTorStatusChanged(WalletTorStatus.kConnected, true))
+    await act(async () =>
+      answer({ status: WalletTorStatus.kConnecting, isLockdownModeOn: false }),
+    )
+    expect(result.current).toEqual({
+      torStatus: WalletTorStatus.kConnected,
+      isLockdownModeOn: true,
+    })
   })
 
   it("doesn't ask on iOS", () => {
     mockGetBoolean.mockImplementation((key) => key === 'isIOS')
     const { result } = renderHook(() => useWalletTorStatus())
-    expect(result.current).toBe(WalletTorStatus.kUnavailable)
+    expect(result.current).toEqual({
+      torStatus: WalletTorStatus.kUnavailable,
+      isLockdownModeOn: false,
+    })
     expect(mockGetTorStatus).not.toHaveBeenCalled()
   })
 })

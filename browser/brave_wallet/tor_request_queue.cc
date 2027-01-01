@@ -11,6 +11,7 @@
 #include "base/location.h"
 #include "base/time/time.h"
 #include "brave/components/brave_wallet/browser/pref_names.h"
+#include "brave/components/brave_wallet/browser/privacy/wallet_tor_status.h"
 #include "brave/components/tor/tor_launcher_factory.h"
 #include "chrome/browser/profiles/profile.h"
 #include "components/prefs/pref_service.h"
@@ -27,9 +28,10 @@ constexpr base::TimeDelta kMaxWaitTime = base::Minutes(1);
 TorRequestQueue::TorRequestQueue(Profile* profile) {
   profile_observation_.Observe(profile);
   pref_change_registrar_.Init(profile->GetPrefs());
-  pref_change_registrar_.Add(
-      kBraveWalletUseTor, base::BindRepeating(&TorRequestQueue::OnPrefChanged,
-                                              base::Unretained(this)));
+  const auto on_pref_changed = base::BindRepeating(
+      &TorRequestQueue::OnPrefChanged, base::Unretained(this));
+  pref_change_registrar_.Add(kBraveWalletUseTor, on_pref_changed);
+  pref_change_registrar_.Add(kBraveWalletLockdownMode, on_pref_changed);
 }
 
 TorRequestQueue::~TorRequestQueue() = default;
@@ -57,7 +59,7 @@ void TorRequestQueue::OnProfileWillBeDestroyed(Profile* profile) {
 }
 
 void TorRequestQueue::OnPrefChanged() {
-  if (!pref_change_registrar_.prefs()->GetBoolean(kBraveWalletUseTor)) {
+  if (!IsTorRequired(*pref_change_registrar_.prefs())) {
     SendRequests();
   }
 }

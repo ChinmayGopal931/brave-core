@@ -8,49 +8,31 @@ import * as React from 'react'
 // types
 import { BraveWallet } from '$wallet/constants/types'
 
-// utils
-import { loadTimeData } from '$web-common/loadTimeData'
-import { isComponentInStorybook } from '$wallet/utils/string-utils'
-
 // hooks
-import { getWalletPrivacyHandler } from './use_wallet_privacy'
+import {
+  hasWalletPrivacyHandler,
+  observeWalletTorState,
+  WalletTorState,
+} from './use_wallet_privacy'
 
-/**
- * Tells whether the requests of the wallet go through Tor. Undefined until the
- * browser has answered.
- */
+/** Tells whether the requests of the wallet go through Tor. */
 export const useWalletTorStatus = () => {
   // state
-  const [torStatus, setTorStatus] =
-    React.useState<BraveWallet.WalletTorStatus>()
+  const [torState, setTorState] = React.useState<WalletTorState>({
+    isLockdownModeOn: false,
+  })
 
   // effects
   React.useEffect(() => {
-    // Storybook and iOS don't have this interface.
-    if (isComponentInStorybook() || loadTimeData.getBoolean('isIOS')) {
-      setTorStatus(BraveWallet.WalletTorStatus.kUnavailable)
+    if (!hasWalletPrivacyHandler()) {
+      setTorState({
+        torStatus: BraveWallet.WalletTorStatus.kUnavailable,
+        isLockdownModeOn: false,
+      })
       return
     }
-    // A change can come before the answer, which is old then.
-    let isAnswerNeeded = true
-    const observer = new BraveWallet.WalletPrivacyObserverReceiver({
-      onTorStatusChanged: (status: BraveWallet.WalletTorStatus) => {
-        isAnswerNeeded = false
-        setTorStatus(status)
-      },
-    })
-    const handler = getWalletPrivacyHandler()
-    handler.addObserver(observer.$.bindNewPipeAndPassRemote())
-    handler.getTorStatus().then(({ status }) => {
-      if (isAnswerNeeded) {
-        setTorStatus(status)
-      }
-    })
-    return () => {
-      isAnswerNeeded = false
-      observer.$.close()
-    }
+    return observeWalletTorState(setTorState)
   }, [])
 
-  return torStatus
+  return torState
 }

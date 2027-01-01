@@ -5,12 +5,29 @@
 
 #include "brave/components/brave_wallet/browser/privacy/wallet_tor_status.h"
 
+#include "brave/components/brave_wallet/browser/pref_names.h"
 #include "brave/components/brave_wallet/common/wallet_privacy.mojom.h"
+#include "components/prefs/pref_registry_simple.h"
+#include "components/prefs/testing_pref_service.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
 namespace brave_wallet {
 
 using mojom::WalletTorStatus;
+
+TEST(WalletTorStatusTest, LockdownModeRequiresTorThoughItIsTurnedOff) {
+  TestingPrefServiceSimple prefs;
+  prefs.registry()->RegisterBooleanPref(kBraveWalletUseTor, false);
+  prefs.registry()->RegisterBooleanPref(kBraveWalletLockdownMode, false);
+  EXPECT_FALSE(IsTorRequired(prefs));
+
+  prefs.SetBoolean(kBraveWalletUseTor, true);
+  EXPECT_TRUE(IsTorRequired(prefs));
+
+  prefs.SetBoolean(kBraveWalletUseTor, false);
+  prefs.SetBoolean(kBraveWalletLockdownMode, true);
+  EXPECT_TRUE(IsTorRequired(prefs));
+}
 
 TEST(WalletTorStatusTest, IsUnavailableOrBlockedWhileTorIsDisabled) {
   // Disabling Tor doesn't stop it while it is in use.

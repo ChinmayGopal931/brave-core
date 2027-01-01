@@ -113,7 +113,7 @@ describe('isPayment', () => {
 describe('getSiteChecks', () => {
   const getChecks = (
     siteInfo: Partial<BraveWallet.WalletSiteInfo>,
-    isPrivateWindow = false,
+    { isPrivateWindow = false, isLockdownModeOn = false } = {},
   ) =>
     getSiteChecks(
       {
@@ -123,8 +123,7 @@ describe('getSiteChecks', () => {
         firstVisitTime: { msec: NOW },
         ...siteInfo,
       },
-      isPrivateWindow,
-      NOW,
+      { isPrivateWindow, isLockdownModeOn, now: NOW },
     )
   const getLevels = (...args: Parameters<typeof getChecks>) =>
     getChecks(...args).map(({ level }) => level)
@@ -205,11 +204,22 @@ describe('getSiteChecks', () => {
   })
 
   it('says nothing about the history in a private window', () => {
+    const options = { isPrivateWindow: true }
     expect(
-      getLevels({ visitCount: 0, firstVisitTime: undefined }, true),
+      getLevels({ visitCount: 0, firstVisitTime: undefined }, options),
     ).toEqual([])
-    expect(getLevels({ similarHost: 'app.uniswap.org' }, true)).toEqual([
+    expect(getLevels({ similarHost: 'app.uniswap.org' }, options)).toEqual([
       'danger',
+    ])
+  })
+
+  it('tells in lockdown mode that websites see the IP address', () => {
+    const options = { isPrivateWindow: true, isLockdownModeOn: true }
+    expect(getChecks({}, options)).toEqual([
+      {
+        level: 'warning',
+        title: { key: S.BRAVE_WALLET_SAFETY_SITE_SEES_IP_ADDRESS_TITLE },
+      },
     ])
   })
 })

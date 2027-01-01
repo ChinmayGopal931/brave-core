@@ -53,6 +53,7 @@ WalletPrivacyHandler::WalletPrivacyHandler(
       &WalletPrivacyHandler::UpdateTorStatus, base::Unretained(this));
   profile_prefs_registrar_.Init(profile_->GetPrefs());
   profile_prefs_registrar_.Add(kBraveWalletUseTor, update_tor_status);
+  profile_prefs_registrar_.Add(kBraveWalletLockdownMode, update_tor_status);
 #if BUILDFLAG(ENABLE_TOR)
   local_state_registrar_.Init(g_browser_process->local_state());
   local_state_registrar_.Add(tor::prefs::kTorDisabled, update_tor_status);
@@ -75,7 +76,7 @@ void WalletPrivacyHandler::GetTorStatus(GetTorStatusCallback callback) {
     // Otherwise, nothing would connect before the wallet's next request.
     WalletURLLoaderFactory::GetTorProfile(profile_);
   }
-  std::move(callback).Run(tor_status_);
+  std::move(callback).Run(tor_status_, is_lockdown_mode_on_);
 }
 
 void WalletPrivacyHandler::SetUseTor(bool use_tor) {
@@ -86,6 +87,17 @@ void WalletPrivacyHandler::SetUseTor(bool use_tor) {
   if (use_tor) {
     // Starts Tor, so that the next request doesn't have to wait for it.
     WalletURLLoaderFactory::GetTorProfile(profile_);
+  }
+}
+
+void WalletPrivacyHandler::SetLockdownMode(bool is_on) {
+  if (is_on && !IsTorEnabled(profile_)) {
+    return;
+  }
+  profile_->GetPrefs()->SetBoolean(kBraveWalletLockdownMode, is_on);
+  if (is_on) {
+    // So that the end of lockdown mode doesn't show the IP address.
+    SetUseTor(true);
   }
 }
 
@@ -122,15 +134,18 @@ void WalletPrivacyHandler::OnTorCircuitEstablished(bool result) {
 }
 
 void WalletPrivacyHandler::UpdateTorStatus() {
-  const mojom::WalletTorStatus tor_status =
-      GetWalletTorStatus(profile_->GetPrefs()->GetBoolean(kBraveWalletUseTor),
-                         IsTorEnabled(profile_), IsTorConnected());
-  if (tor_status == tor_status_) {
+  const PrefService& prefs = *profile_->GetPrefs();
+  const mojom::WalletTorStatus tor_status = GetWalletTorStatus(
+      IsTorRequired(prefs), IsTorEnabled(profile_), IsTorConnected());
+  const bool is_lockdown_mode_on = prefs.GetBoolean(kBraveWalletLockdownMode);
+  if (tor_status == tor_status_ &&
+      is_lockdown_mode_on == is_lockdown_mode_on_) {
     return;
   }
   tor_status_ = tor_status;
+  is_lockdown_mode_on_ = is_lockdown_mode_on;
   for (const auto& observer : observers_) {
-    observer->OnTorStatusChanged(tor_status_);
+    observer->OnTorStatusChanged(tor_status_, is_lockdown_mode_on_);
   }
 }
 

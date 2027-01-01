@@ -45,7 +45,7 @@ import { List } from '../shared-screen-components/list/list.style'
 /** Shows what the servers of the wallet can learn about the user. */
 export const Privacy = () => {
   // hooks
-  const torStatus = useWalletTorStatus()
+  const { torStatus, isLockdownModeOn } = useWalletTorStatus()
   const serverLogs = useWalletServerLogs()
 
   // queries
@@ -105,6 +105,7 @@ export const Privacy = () => {
         <>
           <IpAddressCard
             torStatus={torStatus}
+            isLockdownModeOn={isLockdownModeOn}
             ipAddress={ownIpAddress}
             onShowIpAddress={async () =>
               setOwnIpAddress(await getWalletIpAddress(null))
@@ -117,6 +118,11 @@ export const Privacy = () => {
                 ? S.BRAVE_WALLET_PRIVACY_ACCOUNTS_TOR_DESCRIPTION
                 : S.BRAVE_WALLET_PRIVACY_ACCOUNTS_DIRECT_DESCRIPTION,
             )}
+            info={
+              isHidden
+                ? getLocale(S.BRAVE_WALLET_PRIVACY_ACCOUNTS_TOR_INFO)
+                : undefined
+            }
           >
             <List>
               {accounts.map((account) => (
@@ -139,6 +145,7 @@ export const Privacy = () => {
       <Section
         title={getLocale(S.BRAVE_WALLET_PRIVACY_SERVERS_TITLE)}
         description={getLocale(S.BRAVE_WALLET_PRIVACY_SERVERS_DESCRIPTION)}
+        info={getLocale(S.BRAVE_WALLET_PRIVACY_SERVERS_INFO)}
       >
         {operators.length > 0 && (
           <List>

@@ -7,6 +7,7 @@
 
 #include <utility>
 
+#include "brave/components/tor/buildflags/buildflags.h"
 #include "content/public/browser/page_navigator.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
@@ -15,6 +16,10 @@
 #include "ui/base/mojom/window_open_disposition.mojom.h"
 #include "ui/base/page_transition_types.h"
 #include "url/gurl.h"
+
+#if BUILDFLAG(ENABLE_TOR)
+#include "brave/browser/ui/webui/brave_wallet/wallet_tor_window.h"
+#endif
 
 namespace brave_wallet {
 
@@ -32,6 +37,12 @@ void WalletPageHandler::OpenCrossSiteUrl(const GURL& url) {
   if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS()) {
     return;
   }
+
+#if BUILDFLAG(ENABLE_TOR)
+  if (MaybeOpenInTorWindow(profile_, url)) {
+    return;
+  }
+#endif
 
   auto* wc = webui_controller_->web_ui()->GetWebContents();
   if (!wc) {

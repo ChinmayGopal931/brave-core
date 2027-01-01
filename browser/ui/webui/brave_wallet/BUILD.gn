@@ -86,12 +86,32 @@ source_set("wallet_privacy_handler") {
 }
 
 if (enable_tor) {
+  source_set("wallet_tor_window") {
+    sources = [
+      "wallet_tor_window.cc",
+      "wallet_tor_window.h",
+    ]
+
+    deps = [
+      "//brave/browser/brave_wallet",
+      "//brave/browser/tor",
+      "//brave/components/brave_wallet/browser:pref_names",
+      "//chrome/browser/profiles:profile",
+      "//components/prefs",
+      "//url",
+    ]
+  }
+
   source_set("unit_tests") {
     testonly = true
-    sources = [ "wallet_privacy_handler_unittest.cc" ]
+    sources = [
+      "wallet_privacy_handler_unittest.cc",
+      "wallet_tor_window_unittest.cc",
+    ]
 
     deps = [
       ":wallet_privacy_handler",
+      ":wallet_tor_window",
       "//base",
       "//base/test:test_support",
       "//brave/browser/tor",
@@ -107,6 +127,7 @@ if (enable_tor) {
       "//mojo/public/cpp/bindings",
       "//testing/gmock",
       "//testing/gtest",
+      "//url",
     ]
   }
 }
@@ -142,6 +163,8 @@ if (!is_android) {
     ]
 
     deps = [
+      "//brave/components/tor/buildflags",
+      "//chrome/browser/profiles:profile",
       "//chrome/browser/ui/navigator",
       "//chrome/browser/ui/tabs:tab_enums",
       "//chrome/browser/ui/webui:webui_util",
@@ -150,6 +173,10 @@ if (!is_android) {
       "//ui/base",
       "//url",
     ]
+
+    if (enable_tor) {
+      deps += [ ":wallet_tor_window" ]
+    }
   }
 
   source_set("browser_tests") {

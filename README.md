@@ -34,7 +34,7 @@ mainnet.
 | [Private USDC](#private-usdc)                     | A balance to pay from without a public link to your accounts                                         |                                                                                                                                               |
 | [Stealth receive](#stealth-receive)               | Share one ID and get a different Ethereum address for each payment                                   |                                                                                                                                               |
 | [Earn privately](#earn-privately)                 | Interest on a separate account funded from your private balance                                      |                                                                                                                                               |
-| [Tor](#tor)                                       | Servers see an address of the Tor network instead of yours                                           |                                                                                                                                               |
+| [Tor](#tor)                                       | Servers see an address of the Tor network instead of yours. Lockdown mode blocks what can't use Tor  |                                                                                                                                               |
 | [Privacy page](#privacy-page)                     | Which server got which of your addresses                                                             |                                                                                                                                               |
 | [Approvals](#approvals)                           | Apps that may take your tokens, on Ethereum networks and Solana, with a "Revoke" button              | [#26361](https://github.com/brave/brave-browser/issues/26361), open since 2022                                                                |
 | [Warnings](#warnings-before-you-sign)             | New websites, copied names, contracts from yesterday, addresses that only look like known ones       |                                                                                                                                               |
@@ -181,6 +181,10 @@ Private Earn also shares the limits of Private USDC and swaps without ETH.
 - Three things still connect without Tor: the page of the Trezor company for its
   devices, the balance of an account that is connected to Brave Rewards, and the
   updates of the token lists that Brave ships.
+- **Lockdown mode** blocks the first two and keeps Tor on. Block explorers and
+  the sellers behind "Buy" open in a private window with Tor, or not at all if
+  Tor is turned off in the browser. Websites that you visit still see your IP
+  address, so a request to connect says so.
 
 ## Privacy page
 

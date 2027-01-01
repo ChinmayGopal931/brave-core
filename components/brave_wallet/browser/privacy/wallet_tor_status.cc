@@ -5,9 +5,16 @@
 
 #include "brave/components/brave_wallet/browser/privacy/wallet_tor_status.h"
 
+#include "brave/components/brave_wallet/browser/pref_names.h"
 #include "brave/components/brave_wallet/common/wallet_privacy.mojom.h"
+#include "components/prefs/pref_service.h"
 
 namespace brave_wallet {
+
+bool IsTorRequired(const PrefService& profile_prefs) {
+  return profile_prefs.GetBoolean(kBraveWalletUseTor) ||
+         profile_prefs.GetBoolean(kBraveWalletLockdownMode);
+}
 
 mojom::WalletTorStatus GetWalletTorStatus(bool wallet_uses_tor,
                                           bool is_tor_enabled,

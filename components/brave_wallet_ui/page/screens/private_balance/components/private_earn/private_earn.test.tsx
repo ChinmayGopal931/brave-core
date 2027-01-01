@@ -66,7 +66,9 @@ const renderTab = async ({
       mockEthAccount.address,
     )
   }
-  jest.mocked(useWalletTorStatus).mockReturnValue(torStatus)
+  jest
+    .mocked(useWalletTorStatus)
+    .mockReturnValue({ torStatus, isLockdownModeOn: false })
   jest.mocked(useEarnBalances).mockReturnValue({
     balances: (hasBalance ? [mockAccount, mockEthAccount] : [mockAccount]).map(
       ({ accountId }) => ({

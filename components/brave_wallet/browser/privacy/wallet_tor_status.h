@@ -8,7 +8,12 @@
 
 #include "brave/components/brave_wallet/common/wallet_privacy.mojom-forward.h"
 
+class PrefService;
+
 namespace brave_wallet {
+
+// Whether the wallet's requests go through Tor or fail.
+bool IsTorRequired(const PrefService& profile_prefs);
 
 // The wallet shares Tor with the browser's private windows, so it can be
 // enabled and connected although the wallet doesn't use it.

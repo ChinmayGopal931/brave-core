@@ -5,18 +5,25 @@
 
 import * as React from 'react'
 
+// components
+import {
+  InfoIconTooltip, //
+} from '$wallet/components/shared/info_icon_tooltip/info_icon_tooltip'
+
 // styles
-import { Column, Text } from '$wallet/components/shared/style'
+import { Column, Row, Text } from '$wallet/components/shared/style'
 import { Wrapper } from './section.style'
 
 interface Props {
   title?: string
   description?: string
+  /** Explains more in a tooltip next to the title. */
+  info?: string
 }
 
 /** A part of a page. */
 export const Section = (props: React.PropsWithChildren<Props>) => {
-  const { children, description, title } = props
+  const { children, description, info, title } = props
 
   return (
     <Wrapper>
@@ -25,13 +32,19 @@ export const Section = (props: React.PropsWithChildren<Props>) => {
           alignItems='flex-start'
           gap='4px'
         >
-          <Text
-            variant='large.semibold'
-            textColor='primary'
-            textAlign='left'
+          <Row
+            gap='4px'
+            justifyContent='flex-start'
           >
-            {title}
-          </Text>
+            <Text
+              variant='large.semibold'
+              textColor='primary'
+              textAlign='left'
+            >
+              {title}
+            </Text>
+            {info && <InfoIconTooltip text={info} />}
+          </Row>
           {description && (
             <Text
               variant='small.regular'

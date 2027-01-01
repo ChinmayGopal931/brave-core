@@ -62,6 +62,7 @@ import {
   signLedgerBitcoinTransaction,
 } from '../../async/hardware'
 import { getTrezorHardwareKeyring } from '../../api/hardware_keyrings'
+import { TrezorErrorsCodes } from '../../hardware/trezor/trezor-messages'
 import { getLocale } from '../../../../common/locale'
 import { bigIntToUint128 } from '../../../utils/polkadot-utils'
 import {
@@ -1477,6 +1478,16 @@ export const transactionEndpoints = ({
               // do nothing as the operation is already in progress
               return {
                 data: { success: true },
+              }
+            }
+
+            if (result.code === TrezorErrorsCodes.LockdownMode) {
+              // The transaction waits until the user turns it off or cancels.
+              store.dispatch(
+                PanelActions.setHardwareWalletInteractionError('lockdownMode'),
+              )
+              return {
+                data: { success: false },
               }
             }
 

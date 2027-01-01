@@ -309,6 +309,8 @@ const PrefsUtil::TypedPrefMap& BravePrefsUtil::GetAllowlistedKeys() {
       settings_api::PrefType::kBoolean;
   (*s_brave_allowlist)[brave_wallet::kBraveWalletUseTor] =
       settings_api::PrefType::kBoolean;
+  (*s_brave_allowlist)[brave_wallet::kBraveWalletLockdownMode] =
+      settings_api::PrefType::kBoolean;
 #endif  // BUILDFLAG(ENABLE_BRAVE_WALLET)
 
   // Leo Assistant pref

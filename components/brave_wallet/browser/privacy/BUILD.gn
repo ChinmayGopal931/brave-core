@@ -24,6 +24,8 @@ source_set("privacy") {
 
   deps = [
     "//brave/components/brave_wallet/browser",
+    "//brave/components/brave_wallet/browser:pref_names",
+    "//components/prefs",
     "//crypto",
     "//net",
     "//net/traffic_annotation",

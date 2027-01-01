@@ -67,7 +67,7 @@ export const PrivateEarn = ({ balance, onSent }: Props) => {
   const [addAccount, { isError, isLoading }] = useAddAccountMutation()
 
   // hooks
-  const torStatus = useWalletTorStatus()
+  const { torStatus } = useWalletTorStatus()
   const { balances, isLoading: areBalancesLoading, refetch } = useEarnBalances()
 
   // computed

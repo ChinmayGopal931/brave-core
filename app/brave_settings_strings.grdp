@@ -1573,7 +1573,13 @@
     Use Tor for Brave Wallet
   </message>
   <message name="IDS_SETTINGS_BRAVE_WALLET_USE_TOR_DESC" desc="The description for the setting that sends the requests of Brave Wallet through Tor. Trezor is a brand of hardware wallets.">
-    Hides your IP address from the servers that Brave Wallet connects to, except from Trezor's when you use a Trezor device. Tor makes the wallet slower.
+    Hides your IP address from servers, except from those of Trezor and Brave Rewards. Makes the wallet slower.
+  </message>
+  <message name="IDS_SETTINGS_BRAVE_WALLET_LOCKDOWN_MODE_LABEL" desc="The label for the setting that blocks everything in Brave Wallet that can't use Tor">
+    Lockdown mode for Brave Wallet
+  </message>
+  <message name="IDS_SETTINGS_BRAVE_WALLET_LOCKDOWN_MODE_DESC" desc="The description for the setting that blocks everything in Brave Wallet that can't use Tor. Trezor is a brand of hardware wallets.">
+    Blocks everything in the wallet that can't use Tor: Trezor and Brave Rewards. Websites you visit still see your IP address.
   </message>
   <message name="IDS_SETTINGS_AUTO_LOCK_MINUTES" desc="The title for the amount of minutes it takes for the Brave Wallet to automatically lock">
     Automatically lock Brave Wallet

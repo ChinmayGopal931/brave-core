@@ -15,7 +15,7 @@
 #include "brave/browser/brave_wallet/brave_wallet_service_factory.h"
 #include "brave/components/brave_wallet/browser/brave_wallet_service.h"
 #include "brave/components/brave_wallet/browser/keyring_service.h"
-#include "brave/components/brave_wallet/browser/pref_names.h"
+#include "brave/components/brave_wallet/browser/privacy/wallet_tor_status.h"
 #include "brave/components/brave_wallet/common/wallet_privacy.mojom.h"
 #include "brave/components/tor/buildflags/buildflags.h"
 #include "chrome/browser/profiles/profile.h"
@@ -123,7 +123,7 @@ void WalletURLLoaderFactory::CreateLoaderAndStart(
   const bool is_localhost = net::IsLocalhost(request.url);
   network::ResourceRequest new_request(request);
   bool use_tor = false;
-  if (profile->GetPrefs()->GetBoolean(kBraveWalletUseTor)) {
+  if (IsTorRequired(*profile->GetPrefs())) {
     if (is_localhost) {
       // A redirect could lead to a server.
       new_request.redirect_mode = network::mojom::RedirectMode::kError;

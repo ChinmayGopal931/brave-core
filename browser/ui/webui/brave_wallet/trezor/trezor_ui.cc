@@ -7,9 +7,13 @@
 
 #include <string>
 
+#include "brave/components/brave_wallet/browser/pref_names.h"
 #include "brave/components/brave_wallet/common/web_ui_constants.h"
 #include "brave/components/trezor_bridge/resources/grit/trezor_bridge_generated_map.h"
 #include "components/grit/brave_components_resources.h"
+#include "components/prefs/pref_service.h"
+#include "components/user_prefs/user_prefs.h"
+#include "content/public/browser/browser_context.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_ui_data_source.h"
 #include "ui/webui/resources/grit/webui_resources.h"
@@ -45,6 +49,12 @@ UntrustedTrezorUI::UntrustedTrezorUI(content::WebUI* web_ui)
 }
 
 UntrustedTrezorUI::~UntrustedTrezorUI() = default;
+
+bool UntrustedTrezorUIConfig::IsWebUIEnabled(
+    content::BrowserContext* browser_context) {
+  return !user_prefs::UserPrefs::Get(browser_context)
+              ->GetBoolean(brave_wallet::kBraveWalletLockdownMode);
+}
 
 std::unique_ptr<content::WebUIController>
 UntrustedTrezorUIConfig::CreateWebUIController(content::WebUI* web_ui,

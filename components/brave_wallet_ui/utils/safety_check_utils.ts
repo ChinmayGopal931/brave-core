@@ -116,8 +116,11 @@ export const hasUsedContract = (
 
 export const getSiteChecks = (
   siteInfo: BraveWallet.WalletSiteInfo,
-  isPrivateWindow: boolean,
-  now: number,
+  {
+    isPrivateWindow,
+    isLockdownModeOn,
+    now,
+  }: { isPrivateWindow: boolean; isLockdownModeOn: boolean; now: number },
 ): SafetyCheck[] => {
   const { isPopular, similarHost, visitCount, firstVisitTime } = siteInfo
   const isKnownToUser =
@@ -162,6 +165,12 @@ export const getSiteChecks = (
             ? S.BRAVE_WALLET_SAFETY_RECENT_SITE_DESCRIPTION
             : S.BRAVE_WALLET_SAFETY_NEW_SITE_DESCRIPTION,
       },
+    })
+  }
+  if (isLockdownModeOn) {
+    checks.push({
+      level: 'warning',
+      title: { key: S.BRAVE_WALLET_SAFETY_SITE_SEES_IP_ADDRESS_TITLE },
     })
   }
   return checks

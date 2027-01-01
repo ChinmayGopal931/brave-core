@@ -28,16 +28,20 @@ struct WalletServerLog {
 };
 
 interface WalletPrivacyObserver {
-  OnTorStatusChanged(WalletTorStatus status);
+  OnTorStatusChanged(WalletTorStatus status, bool is_lockdown_mode_on);
 };
 
 // Tells the wallet's pages what servers can learn about the user.
 interface WalletPrivacyHandler {
   AddObserver(pending_remote<WalletPrivacyObserver> observer);
 
-  GetTorStatus() => (WalletTorStatus status);
+  GetTorStatus() => (WalletTorStatus status, bool is_lockdown_mode_on);
 
   SetUseTor(bool use_tor);
+
+  // In lockdown mode, the wallet needs Tor even if the user turns it off, and
+  // doesn't use servers that it can't reach through Tor.
+  SetLockdownMode(bool is_on);
 
   GetServerLogs() => (array<WalletServerLog> logs);
 

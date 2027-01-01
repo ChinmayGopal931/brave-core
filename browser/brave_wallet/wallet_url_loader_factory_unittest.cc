@@ -333,6 +333,37 @@ TEST_F(WalletURLLoaderFactoryTorUnitTest,
 }
 
 TEST_F(WalletURLLoaderFactoryTorUnitTest,
+       LockdownModeNeedsTorThoughItIsTurnedOff) {
+  profile()->GetPrefs()->SetBoolean(kBraveWalletLockdownMode, true);
+  profile()->GetPrefs()->SetBoolean(kBraveWalletUseTor, false);
+  EXPECT_TRUE(SendRequest(kServerUrl, account().address));
+  EXPECT_EQ(tor_network().requests().size(), 1u);
+
+  TorProfileServiceFactory::SetTorDisabled(true);
+  EXPECT_FALSE(SendRequest(kServerUrl, account().address));
+  EXPECT_EQ(tor_network().requests().size(), 1u);
+  EXPECT_TRUE(network().requests().empty());
+}
+
+TEST_F(WalletURLLoaderFactoryTorUnitTest,
+       RequestWaitsInLockdownModeThoughTorIsTurnedOff) {
+  SetTorConnected(false);
+  profile()->GetPrefs()->SetBoolean(kBraveWalletLockdownMode, true);
+  base::test::TestFuture<std::optional<std::string>> response;
+  auto loader = StartRequest(kServerUrl, account().address,
+                             net::IsolationInfo(), response.GetCallback());
+
+  profile()->GetPrefs()->SetBoolean(kBraveWalletUseTor, false);
+  task_environment().FastForwardBy(base::Seconds(30));
+  EXPECT_FALSE(response.IsReady());
+
+  SetTorConnected(true);
+  EXPECT_TRUE(response.Get().has_value());
+  EXPECT_EQ(tor_network().requests().size(), 1u);
+  EXPECT_TRUE(network().requests().empty());
+}
+
+TEST_F(WalletURLLoaderFactoryTorUnitTest,
        WaitingRequestFailsIfTorDoesNotConnect) {
   SetTorConnected(false);
   base::test::TestFuture<std::optional<std::string>> response;

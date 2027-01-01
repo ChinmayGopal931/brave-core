@@ -130,9 +130,19 @@
       class="cr-row"
       pref-key="brave.wallet.use_tor"
       checked="{{usesTor_}}"
-      hidden="[[!shouldShowUseTor_(isTorEnabled_, usesTor_)]]"
+      disabled="[[isLockdownModeOn_]]"
+      hidden="[[!shouldShowTorOption_(isTorEnabled_, usesTor_)]]"
       label="$i18n{walletUseTorLabel}"
       sub-label="$i18n{walletUseTorDesc}">
+    </settings-toggle-button>
+    <settings-toggle-button id="lockdownMode"
+      class="cr-row"
+      pref-key="brave.wallet.lockdown_mode"
+      checked="{{isLockdownModeOn_}}"
+      hidden="[[!shouldShowTorOption_(isTorEnabled_, isLockdownModeOn_)]]"
+      on-settings-boolean-control-change="onLockdownModeChange_"
+      label="$i18n{walletLockdownModeLabel}"
+      sub-label="$i18n{walletLockdownModeDesc}">
     </settings-toggle-button>
   </if>
   <div class="settings-box">

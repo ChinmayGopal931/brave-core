@@ -28,6 +28,7 @@ export enum TrezorCommand {
 export enum TrezorErrorsCodes {
   BridgeNotReady = 0,
   CommandInProgress = 1,
+  LockdownMode = 2,
 }
 
 export type CommandMessage = {

@@ -9,9 +9,21 @@ import { act, renderHook } from '@testing-library/react'
 import type { BraveWallet } from '$wallet/constants/types'
 
 // hooks
-import { useWalletServerLogs } from './use_wallet_privacy'
+import {
+  isWalletLockdownModeOn,
+  useWalletServerLogs,
+} from './use_wallet_privacy'
 
 const mockGetServerLogs = jest.fn()
+const mockGetTorStatus = jest.fn()
+const mockGetBoolean = jest.fn()
+
+jest.mock('$web-common/loadTimeData', () => ({
+  loadTimeData: {
+    getBoolean: (key: string) => mockGetBoolean(key),
+    getString: () => 'chrome-untrusted://nft-display/',
+  },
+}))
 
 jest.mock('$wallet/constants/types', () => {
   const actual = jest.requireActual('$wallet/constants/types')
@@ -20,7 +32,10 @@ jest.mock('$wallet/constants/types', () => {
     BraveWallet: {
       ...actual.BraveWallet,
       WalletPrivacyHandler: {
-        getRemote: () => ({ getServerLogs: mockGetServerLogs }),
+        getRemote: () => ({
+          getServerLogs: mockGetServerLogs,
+          getTorStatus: mockGetTorStatus,
+        }),
       },
     },
   }
@@ -44,5 +59,18 @@ describe('useWalletServerLogs', () => {
     mockGetServerLogs.mockResolvedValue({ logs: [serverLog] })
     await act(async () => jest.advanceTimersByTime(2000))
     expect(result.current).toEqual([serverLog])
+  })
+})
+
+describe('isWalletLockdownModeOn', () => {
+  it.each([true, false])('asks the browser: %s', async (isLockdownModeOn) => {
+    mockGetTorStatus.mockResolvedValue({ isLockdownModeOn })
+    expect(await isWalletLockdownModeOn()).toBe(isLockdownModeOn)
+  })
+
+  it("doesn't ask on iOS", async () => {
+    mockGetBoolean.mockImplementation((key) => key === 'isIOS')
+    expect(await isWalletLockdownModeOn()).toBe(false)
+    expect(mockGetTorStatus).not.toHaveBeenCalled()
   })
 })

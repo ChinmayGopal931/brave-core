@@ -19,6 +19,7 @@ export const CardWrapper = styled(Row)<{ hasWarning: boolean }>`
     p.hasWarning
       ? leo.color.systemfeedback.warningBackground
       : leo.color.systemfeedback.successBackground};
+  align-items: flex-start;
   border-radius: ${leo.radius.xl};
   flex-wrap: wrap;
   gap: 20px;
@@ -30,17 +31,21 @@ export const CardWrapper = styled(Row)<{ hasWarning: boolean }>`
 
 export const IpAddressIcon = styled(Icon)<{ hasWarning: boolean }>`
   --leo-icon-size: 32px;
-  align-self: flex-start;
   color: ${(p) =>
     p.hasWarning
       ? leo.color.systemfeedback.warningIcon
       : leo.color.systemfeedback.successIcon};
 `
 
+export const TorToggles = styled(Column)`
+  align-items: flex-end;
+  gap: 16px;
+  margin-left: auto;
+`
+
 export const TorToggle = styled(Toggle)`
   --leo-toggle-label-flex-direction: row-reverse;
   --leo-toggle-label-gap: 12px;
-  margin-left: auto;
 `
 
 export const IpAddress = styled.span<{ isLarge?: boolean }>`

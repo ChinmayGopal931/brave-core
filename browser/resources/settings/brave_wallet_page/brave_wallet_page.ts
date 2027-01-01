@@ -124,6 +124,11 @@ class SettingsBraveWalletPage extends SettingsBraveWalletPageBase {
         type: Boolean,
         value: false,
       },
+
+      isLockdownModeOn_: {
+        type: Boolean,
+        value: false,
+      },
       // </if>
     }
   }
@@ -141,6 +146,7 @@ class SettingsBraveWalletPage extends SettingsBraveWalletPageBase {
   // <if expr="enable_tor">
   private declare isTorEnabled_: boolean
   private declare usesTor_: boolean
+  private declare isLockdownModeOn_: boolean
   // </if>
 
   private browserProxy_: BraveWalletBrowserProxy =
@@ -157,10 +163,17 @@ class SettingsBraveWalletPage extends SettingsBraveWalletPageBase {
     })
   }
 
-  private shouldShowUseTor_(isTorEnabled: boolean, usesTor: boolean) {
+  private shouldShowTorOption_(isTorEnabled: boolean, isOn: boolean) {
     // The wallet sends nothing without Tor while this is on, so it must be
     // possible to turn it off.
-    return isTorEnabled || usesTor
+    return isTorEnabled || isOn
+  }
+
+  private onLockdownModeChange_() {
+    if (this.isLockdownModeOn_) {
+      // So that the end of lockdown mode doesn't show the IP address.
+      PrefService.getInstance().setPrefValue('brave.wallet.use_tor', true)
+    }
   }
   // </if>
 

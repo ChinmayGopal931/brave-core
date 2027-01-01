@@ -39,6 +39,7 @@ export type HardwareWalletResponseCodeType =
   | 'deviceBusy'
   | 'openLedgerApp'
   | 'transactionRejected'
+  | 'lockdownMode'
 
 export type TokenPriceHistory = {
   date: number

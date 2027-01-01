@@ -23,11 +23,14 @@ class UntrustedTrezorUI : public ui::UntrustedWebUIController {
   ~UntrustedTrezorUI() override;
 };
 
+// Disabled in lockdown mode, because the frame loads a website without Tor.
 class UntrustedTrezorUIConfig : public content::WebUIConfig {
  public:
   UntrustedTrezorUIConfig();
   ~UntrustedTrezorUIConfig() override = default;
 
+  // content::WebUIConfig:
+  bool IsWebUIEnabled(content::BrowserContext* browser_context) override;
   std::unique_ptr<content::WebUIController> CreateWebUIController(
       content::WebUI* web_ui,
       const GURL& url) override;

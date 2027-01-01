@@ -48,6 +48,7 @@ class WalletPrivacyHandler : public mojom::WalletPrivacyHandler,
       mojo::PendingRemote<mojom::WalletPrivacyObserver> observer) override;
   void GetTorStatus(GetTorStatusCallback callback) override;
   void SetUseTor(bool use_tor) override;
+  void SetLockdownMode(bool is_on) override;
   void GetServerLogs(GetServerLogsCallback callback) override;
   void GetIpAddress(const std::optional<std::string>& account_unique_key,
                     GetIpAddressCallback callback) override;
@@ -63,6 +64,7 @@ class WalletPrivacyHandler : public mojom::WalletPrivacyHandler,
 
   const raw_ptr<Profile> profile_;
   mojom::WalletTorStatus tor_status_ = mojom::WalletTorStatus::kUnavailable;
+  bool is_lockdown_mode_on_ = false;
   PrefChangeRegistrar profile_prefs_registrar_;
 #if BUILDFLAG(ENABLE_TOR)
   PrefChangeRegistrar local_state_registrar_;

@@ -4,11 +4,16 @@
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import * as React from 'react'
+import { useHistory } from 'react-router'
 
 // types
-import { BraveWallet } from '$wallet/constants/types'
+import { BraveWallet, WalletRoutes } from '$wallet/constants/types'
+
+// selectors
+import { WalletSelectors } from '$wallet/common/selectors'
 
 // hooks
+import { useSafeWalletSelector } from '$wallet/common/hooks/use-safe-selector'
 import {
   useWalletTorStatus, //
 } from '$wallet/common/hooks/use_wallet_tor_status'
@@ -23,10 +28,16 @@ import { StatusDot, TorButton, TorIcon } from './tor_status.style'
 
 const { WalletTorStatus } = BraveWallet
 
-/** Shows that the wallet uses Tor. Opens the settings to turn it off. */
+/** Shows that the wallet uses Tor. Opens a page that can turn it off. */
 export const TorStatus = () => {
+  // routing
+  const history = useHistory()
+
+  // redux
+  const isWalletLocked = useSafeWalletSelector(WalletSelectors.isWalletLocked)
+
   // hooks
-  const torStatus = useWalletTorStatus()
+  const { torStatus, isLockdownModeOn } = useWalletTorStatus()
 
   // render
   if (!isTorOn(torStatus)) {
@@ -34,9 +45,17 @@ export const TorStatus = () => {
   }
 
   return (
-    <TorButton onClick={openWalletSettings}>
-      <TorIcon name='product-tor' />
-      Tor
+    <TorButton
+      onClick={() =>
+        isWalletLocked
+          ? openWalletSettings()
+          : history.push(WalletRoutes.Privacy)
+      }
+    >
+      <TorIcon name={isLockdownModeOn ? 'lock' : 'product-tor'} />
+      {isLockdownModeOn
+        ? getLocale(S.BRAVE_WALLET_PRIVACY_LOCKDOWN_MODE)
+        : 'Tor'}
       <StatusDot isConnected={torStatus === WalletTorStatus.kConnected} />
       {getLocale(
         torStatus === WalletTorStatus.kConnected

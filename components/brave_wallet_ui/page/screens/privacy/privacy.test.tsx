@@ -13,6 +13,7 @@ import { BraveWallet } from '$wallet/constants/types'
 // hooks
 import {
   getWalletIpAddress,
+  setWalletLockdownMode,
   setWalletUseTor,
   useWalletServerLogs,
 } from '$wallet/common/hooks/use_wallet_privacy'
@@ -21,7 +22,7 @@ import {
 } from '$wallet/common/hooks/use_wallet_tor_status'
 
 // utils
-import { clickButton } from '$wallet/utils/nala_test_utils'
+import { clickButton, getButton } from '$wallet/utils/nala_test_utils'
 import {
   createMockStore,
   renderComponentOptionsWithMockStore,
@@ -50,8 +51,11 @@ const IP_ADDRESS = '192.0.2.1'
 const renderPrivacy = async (
   torStatus?: BraveWallet.WalletTorStatus,
   serverLog?: Partial<BraveWallet.WalletServerLog>,
+  isLockdownModeOn = false,
 ) => {
-  jest.mocked(useWalletTorStatus).mockReturnValue(torStatus)
+  jest
+    .mocked(useWalletTorStatus)
+    .mockReturnValue({ torStatus, isLockdownModeOn })
   jest.mocked(useWalletServerLogs).mockReturnValue(
     serverLog
       ? [
@@ -83,7 +87,9 @@ const renderPrivacy = async (
   )
   const changeTorStatus = (newStatus: BraveWallet.WalletTorStatus) =>
     act(async () => {
-      jest.mocked(useWalletTorStatus).mockReturnValue(newStatus)
+      jest
+        .mocked(useWalletTorStatus)
+        .mockReturnValue({ torStatus: newStatus, isLockdownModeOn })
       rerender(makePage())
     })
   return { changeTorStatus, container }
@@ -118,6 +124,48 @@ describe('Privacy', () => {
     await clickButton(S.BRAVE_WALLET_PRIVACY_USE_TOR)
     expect(setWalletUseTor).toHaveBeenCalledWith(true)
   })
+
+  it.each([WalletTorStatus.kOff, WalletTorStatus.kConnected])(
+    'turns lockdown mode on with the Tor status %s',
+    async (torStatus) => {
+      await renderPrivacy(torStatus)
+      await clickButton(S.BRAVE_WALLET_PRIVACY_LOCKDOWN_MODE)
+      expect(setWalletLockdownMode).toHaveBeenCalledWith(true)
+    },
+  )
+
+  it("can't turn Tor off in lockdown mode", async () => {
+    const { container } = await renderPrivacy(
+      WalletTorStatus.kConnected,
+      undefined,
+      true,
+    )
+    expect(container).toHaveTextContent(
+      S.BRAVE_WALLET_PRIVACY_LOCKDOWN_MODE_DESCRIPTION,
+    )
+    expect(getButton(S.BRAVE_WALLET_PRIVACY_USE_TOR)).toBeDisabled()
+    await clickButton(S.BRAVE_WALLET_PRIVACY_LOCKDOWN_MODE)
+    expect(setWalletLockdownMode).toHaveBeenCalledWith(false)
+  })
+
+  it.each([
+    [true, false],
+    [false, true],
+  ])(
+    'only ends lockdown mode while Tor is blocked: it is on: %s',
+    async (isLockdownModeOn, isDisabled) => {
+      const { container } = await renderPrivacy(
+        WalletTorStatus.kBlocked,
+        undefined,
+        isLockdownModeOn,
+      )
+      expect(container).toHaveTextContent(
+        S.BRAVE_WALLET_PRIVACY_TOR_BLOCKED_DESCRIPTION,
+      )
+      const button = getButton(S.BRAVE_WALLET_PRIVACY_LOCKDOWN_MODE)
+      expect(button.disabled).toBe(isDisabled)
+    },
+  )
 
   it('shows the address of the user for all accounts without Tor', async () => {
     jest.mocked(getWalletIpAddress).mockResolvedValue(IP_ADDRESS)

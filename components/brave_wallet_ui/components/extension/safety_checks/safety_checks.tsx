@@ -22,6 +22,9 @@ import {
 // hooks
 import { useContractWarning } from '$wallet/common/hooks/use_contract_warning'
 import { useWalletSiteInfo } from '$wallet/common/hooks/use_wallet_site_info'
+import {
+  useWalletTorStatus, //
+} from '$wallet/common/hooks/use_wallet_tor_status'
 
 // utils
 import { formatLocale } from '$web-common/locale'
@@ -113,10 +116,15 @@ export const SiteSafetyChecks = ({
 }) => {
   const { data: isPrivateWindow, isLoading } = useGetIsPrivateWindowQuery()
   const siteInfo = useWalletSiteInfo(originInfo.originSpec)
+  const { torStatus, isLockdownModeOn } = useWalletTorStatus()
 
-  return siteInfo && !isLoading ? (
+  return siteInfo && !isLoading && torStatus !== undefined ? (
     <SafetyChecks
-      checks={getSiteChecks(siteInfo, !!isPrivateWindow, Date.now())}
+      checks={getSiteChecks(siteInfo, {
+        isPrivateWindow: !!isPrivateWindow,
+        isLockdownModeOn,
+        now: Date.now(),
+      })}
     />
   ) : null
 }
