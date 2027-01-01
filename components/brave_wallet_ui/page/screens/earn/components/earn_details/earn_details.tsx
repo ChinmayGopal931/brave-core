@@ -59,7 +59,6 @@ import {
 } from '$wallet/page/screens/explore/components/explore_token_icon/explore_token_icon'
 import { Section } from '$wallet/page/screens/shared-screen-components/section/section'
 import { DepositForm } from '../deposit_form/deposit_form'
-import { EarnFacts } from '../earn_facts/earn_facts'
 import { LidoExit } from '../lido_exit/lido_exit'
 import { NoRate } from '../no_rate/no_rate'
 import { PendingNote } from '../pending_note/pending_note'
@@ -292,10 +291,6 @@ export const EarnDetails = ({
         />
       )}
 
-      <EarnFacts
-        option={option}
-        rate={rate}
-      />
       <Row
         gap='24px'
         justifyContent='flex-start'

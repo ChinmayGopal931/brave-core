@@ -6,9 +6,6 @@
 export interface StockIssuer {
   name: string
   product: string
-  /** Tells who may buy the tokens. */
-  url: string
-  risk: string
   /** How to recognize the tokens in the list of the wallet. */
   coingeckoId: RegExp
   symbolSuffix: RegExp
@@ -20,8 +17,6 @@ export const STOCK_ISSUERS: StockIssuer[] = [
   {
     name: 'Backed',
     product: 'xStocks (Backed)',
-    url: 'https://xstocks.fi',
-    risk: S.BRAVE_WALLET_STOCKS_BACKED_RISK,
     coingeckoId: /-xstocks?$/,
     symbolSuffix: /x$/,
     nameSuffix: / xStock$/,
@@ -29,8 +24,6 @@ export const STOCK_ISSUERS: StockIssuer[] = [
   {
     name: 'Ondo',
     product: 'Ondo',
-    url: 'https://docs.ondo.finance/ondo-stocks/eligibility',
-    risk: S.BRAVE_WALLET_STOCKS_ONDO_RISK,
     coingeckoId: /-ondo-tokenized(-stocks?|-etf)?$/,
     symbolSuffix: /on$/,
     nameSuffix: / \(Ondo Tokenized( Stock| ETF)?\)$/,

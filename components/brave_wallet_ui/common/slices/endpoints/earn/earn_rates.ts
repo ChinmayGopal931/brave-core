@@ -11,7 +11,6 @@ import type { EarnLog } from '$wallet/utils/earn_balance_utils'
 import { EarnOption, getEarnOption } from '$wallet/options/earn_options'
 
 // utils
-import { decodeWords } from '$wallet/utils/abi_utils'
 import { SELECTORS } from '$wallet/utils/earn_transaction_utils'
 import {
   EarnRate,
@@ -28,7 +27,6 @@ import {
   STAKE_ACCOUNT_SIZE,
 } from './earn_network'
 
-const LIDO_QUEUE_ADDRESS = '0x889edC2eDab5f40e902b864aD4d7AdE8E412F9B1'
 // 30 hours. Lido reports once a day, but not always at the same time.
 const LIDO_REPORT_MAX_AGE_BLOCKS = 9000
 
@@ -86,12 +84,11 @@ async function getLidoRate(
 ): Promise<EarnRate> {
   // Without a report only the rate is unknown, so each part is read alone.
   const ignoreError = () => undefined
-  const [perYear, isOpen, waitingSeconds] = await Promise.all([
+  const [perYear, isOpen] = await Promise.all([
     getLastLidoReport(api, option).catch(ignoreError),
     getIsLidoOpen(api, option).catch(ignoreError),
-    getLidoWaitingSeconds(api, option).catch(ignoreError),
   ])
-  return { perYear, isOpen, waitingSeconds }
+  return { perYear, isOpen }
 }
 
 async function getLastLidoReport(api: WalletApiProxy, option: EarnOption) {
@@ -118,29 +115,6 @@ async function getIsLidoOpen(api: WalletApiProxy, option: EarnOption) {
     SELECTORS.isStakingPaused,
   )
   return BigInt(isPaused) === BigInt(0)
-}
-
-async function getLidoWaitingSeconds(api: WalletApiProxy, option: EarnOption) {
-  const lastPaidRequestId = await callContract(
-    api,
-    option,
-    LIDO_QUEUE_ADDRESS,
-    SELECTORS.getLastFinalizedRequestId,
-  )
-  const requests = decodeWords(
-    await callContract(
-      api,
-      option,
-      LIDO_QUEUE_ADDRESS,
-      SELECTORS.getWithdrawalStatus,
-      // An array with one element.
-      '32',
-      '1',
-      lastPaidRequestId,
-    ),
-  )
-  const requestedAt = Number(requests[5])
-  return Date.now() / 1000 - requestedAt
 }
 
 async function getSkyRate(

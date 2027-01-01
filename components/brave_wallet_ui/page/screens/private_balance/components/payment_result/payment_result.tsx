@@ -17,7 +17,6 @@ import { formatUsdc } from '$wallet/utils/shield_utils'
 
 // components
 import { SummaryRow } from '$wallet/components/shared/summary_row/summary_row'
-import { Section } from '$wallet/page/screens/shared-screen-components/section/section'
 
 // styles
 import { Column } from '$wallet/components/shared/style'
@@ -36,7 +35,7 @@ interface Props {
   onClose: () => void
 }
 
-/** Tells if a private payment was sent, and what others can see of it. */
+/** Tells if a private payment was sent. */
 export const PaymentResult = ({ payment, onClose }: Props) => {
   const { amount, isConfirmed, to, warning } = payment
   const ref = React.useRef<HTMLDivElement>(null)
@@ -65,31 +64,21 @@ export const PaymentResult = ({ payment, onClose }: Props) => {
             </div>
             {getLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_SENT_DESCRIPTION)}
           </Alert>
-          <Section
-            title={getLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_VISIBILITY_TITLE)}
-          >
-            <Summary>
-              <SummaryRow
-                label={getLocale(S.BRAVE_WALLET_FROM)}
-                value={PrivacyPoolsName}
-              />
-              <SummaryRow
-                label={getLocale(S.BRAVE_WALLET_SWAP_TO)}
-                value={getAddressLabel(to)}
-              />
-              <SummaryRow
-                label={getLocale(S.BRAVE_WALLET_SWAP_FROM)}
-                value={formatUsdc(amount)}
-              />
-              {!warning && (
-                <SummaryRow
-                  label={getLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_YOUR_ACCOUNT)}
-                  value={getLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_NOT_SHOWN)}
-                />
-              )}
-            </Summary>
-            {warning && <Alert type='warning'>{getLocale(warning)}</Alert>}
-          </Section>
+          <Summary>
+            <SummaryRow
+              label={getLocale(S.BRAVE_WALLET_FROM)}
+              value={PrivacyPoolsName}
+            />
+            <SummaryRow
+              label={getLocale(S.BRAVE_WALLET_SWAP_TO)}
+              value={getAddressLabel(to)}
+            />
+            <SummaryRow
+              label={getLocale(S.BRAVE_WALLET_SWAP_FROM)}
+              value={formatUsdc(amount)}
+            />
+          </Summary>
+          {warning && <Alert type='warning'>{getLocale(warning)}</Alert>}
         </>
       ) : (
         <Alert type='error'>

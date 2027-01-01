@@ -161,9 +161,8 @@ to the portfolio and leaves the account selected for websites alone.
    deposit and withdrawal forms.
 
 The account's transactions are public. Unusual amounts or steps that follow
-each other quickly may reveal the connection. The page warns about this and
-about using it with Tor off. Private Earn also shares the limits of Private
-USDC and swaps without ETH.
+each other quickly may reveal the connection. The page warns you if Tor is off.
+Private Earn also shares the limits of Private USDC and swaps without ETH.
 
 ## Tor
 
@@ -236,8 +235,6 @@ wallet asks anyway.
   with deposits, a billion dollars, the full amount back in about 30 days
   without needing a buyer, no code change without a public vote and a day of
   notice, and no code that can block a single person.
-- Every place also says who pays you, how you get your money back and what can
-  go wrong.
 - The Ethereum rates come from the contracts. For SOL, the wallet shows the
   validator's commission. Voting activity alone doesn't tell us the yield.
 - A deposit asks for permission for the exact amount, never for more.
@@ -253,8 +250,8 @@ wallet asks anyway.
 
 - Tokenized shares of xStocks and Ondo, by company, with their price.
 - "Buy" opens the wallet's swap page with USDC filled in.
-- Issuers don't sell to people in some countries, such as the US. The page asks;
-  a real release needs a real check.
+- Issuers don't sell to people in some countries, such as the US. The page
+  doesn't check that; a real release has to.
 
 ## Zcash
 

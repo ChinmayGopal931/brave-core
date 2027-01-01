@@ -34,9 +34,6 @@ import { makeEarnRoute } from '$wallet/utils/routes-utils'
 
 // components
 import { SummaryRow } from '$wallet/components/shared/summary_row/summary_row'
-import {
-  FactList, //
-} from '$wallet/page/screens/shared-screen-components/fact_list/fact_list'
 import type { SentPayment } from '../payment_result/payment_result'
 import { SendForm } from '../send_form/send_form'
 
@@ -47,24 +44,6 @@ import {
 } from '$wallet/page/screens/shared-screen-components/form/form.style'
 
 const REFRESH_INTERVAL_MS = 5000
-
-const FACTS = [
-  {
-    icon: 'user',
-    title: S.BRAVE_WALLET_PRIVATE_EARN_ACCOUNT_TITLE,
-    description: S.BRAVE_WALLET_PRIVATE_EARN_ACCOUNT_DESCRIPTION,
-  },
-  {
-    icon: 'eye-off',
-    title: S.BRAVE_WALLET_PRIVATE_EARN_PAYMENT_TITLE,
-    description: S.BRAVE_WALLET_PRIVATE_EARN_PAYMENT_DESCRIPTION,
-  },
-  {
-    icon: 'clock',
-    title: S.BRAVE_WALLET_PRIVATE_EARN_GUESS_TITLE,
-    description: S.BRAVE_WALLET_PRIVATE_EARN_GUESS_DESCRIPTION,
-  },
-]
 
 interface Props {
   balance: BraveWallet.ShieldedBalance
@@ -202,13 +181,6 @@ export const PrivateEarn = ({ balance, onSent }: Props) => {
             </Alert>
           )}
         {renderAccount()}
-        <FactList
-          facts={FACTS.map(({ description, icon, title }) => ({
-            icon,
-            title: getLocale(title),
-            texts: [getLocale(description)],
-          }))}
-        />
       </Form>
       {account && (
         <SendForm

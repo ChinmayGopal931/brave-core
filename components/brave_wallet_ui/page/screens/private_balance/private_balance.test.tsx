@@ -128,17 +128,6 @@ describe('PrivateBalance', () => {
     jest.restoreAllMocks()
   })
 
-  it('tells the risk before it offers to move money', async () => {
-    await renderPage({ balance: mockShieldedBalance })
-    const warning = screen.getByText(
-      S.BRAVE_WALLET_PRIVATE_BALANCE_RISK_WARNING,
-    )
-    const tab = screen.getByText(S.BRAVE_WALLET_PRIVATE_BALANCE_SHIELD_TAB)
-    expect(warning.compareDocumentPosition(tab)).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    )
-  })
-
   it('shows no amount before the balance is known', async () => {
     const { container } = await renderPage({})
     expect(container).not.toHaveTextContent('USDC')

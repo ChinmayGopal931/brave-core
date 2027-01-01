@@ -46,8 +46,6 @@ export const SELECTORS = {
   supply: '617ba037',
   withdraw: '69328dec',
   // Lido
-  getLastFinalizedRequestId: '4f069a13',
-  getWithdrawalStatus: 'b8c4b85a',
   isStakingPaused: '1ea7ca89',
   sharesOf: 'f5eb42dc',
   submit: 'a1903eab',

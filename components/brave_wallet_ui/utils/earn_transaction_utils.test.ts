@@ -47,8 +47,6 @@ const SIGNATURES: Record<keyof typeof SELECTORS, string> = {
   scaledBalanceOf: 'scaledBalanceOf(address)',
   supply: 'supply(address,uint256,address,uint16)',
   withdraw: 'withdraw(address,uint256,address)',
-  getLastFinalizedRequestId: 'getLastFinalizedRequestId()',
-  getWithdrawalStatus: 'getWithdrawalStatus(uint256[])',
   isStakingPaused: 'isStakingPaused()',
   sharesOf: 'sharesOf(address)',
   submit: 'submit(address)',

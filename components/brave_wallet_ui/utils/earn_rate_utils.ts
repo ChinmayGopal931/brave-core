@@ -20,8 +20,6 @@ export interface EarnRate {
   room?: string
   /** What can be withdrawn at most. Only for Aave, which lends the rest. */
   cash?: string
-  /** How long ago people asked who get their coins now. Only for Lido. */
-  waitingSeconds?: number
   /** Only for Solana. */
   staking?: SolanaStaking
 }

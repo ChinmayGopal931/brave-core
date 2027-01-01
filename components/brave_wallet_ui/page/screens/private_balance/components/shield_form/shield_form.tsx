@@ -62,7 +62,6 @@ import {
 import {
   NoEtherHint, //
 } from '$wallet/page/screens/shared-screen-components/form/no_ether_hint'
-import { VisibilityInfo } from '../visibility_info/visibility_info'
 
 // styles
 import { Text } from '$wallet/components/shared/style'
@@ -269,7 +268,6 @@ export const ShieldForm = ({ balance, isShielding }: Props) => {
           $1: amount ? formatUsdc(amount) : 'USDC',
         })}
       </Button>
-      <VisibilityInfo />
     </Form>
   )
 }

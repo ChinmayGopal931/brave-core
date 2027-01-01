@@ -28,15 +28,6 @@ const LIDO_ANSWERS: Record<string, unknown> = {
     },
   ],
   [SELECTORS.isStakingPaused]: encodeWords('0'),
-  [SELECTORS.getLastFinalizedRequestId]: encodeWords('0x5'),
-  [SELECTORS.getWithdrawalStatus]: encodeWords(
-    '0x20',
-    '1',
-    '0',
-    '0',
-    '0',
-    '0x3e8',
-  ),
 }
 
 const AAVE_ANSWERS: Record<string, unknown> = {
@@ -97,14 +88,6 @@ const makeApi = (answers: Record<string, unknown>) =>
   }) as unknown as WalletApiProxy
 
 describe('getEarnRate', () => {
-  beforeEach(() => {
-    jest.spyOn(Date, 'now').mockReturnValue(5_000_000)
-  })
-
-  afterEach(() => {
-    jest.restoreAllMocks()
-  })
-
   it('reads the rate and both limits of Aave', async () => {
     expect(
       await getEarnRate(makeApi(AAVE_ANSWERS), getEarnOption('usdc')),
@@ -164,13 +147,12 @@ describe('getEarnRate', () => {
     ).rejects.toThrow('No answer')
   })
 
-  it('reads the rate, the pause and the queue of Lido', async () => {
+  it('reads the rate and the pause of Lido', async () => {
     expect(
       await getEarnRate(makeApi(LIDO_ANSWERS), getEarnOption('eth')),
     ).toEqual({
       perYear: expect.closeTo(0.02335, 5),
       isOpen: true,
-      waitingSeconds: 4000,
     })
   })
 
@@ -179,7 +161,6 @@ describe('getEarnRate', () => {
     expect(await getEarnRate(api, getEarnOption('eth'))).toEqual({
       perYear: undefined,
       isOpen: true,
-      waitingSeconds: 4000,
     })
   })
 

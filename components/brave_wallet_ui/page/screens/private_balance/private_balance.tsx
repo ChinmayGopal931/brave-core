@@ -214,9 +214,6 @@ export const PrivateBalance = () => {
             {getLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_UNAVAILABLE_ERROR)}
           </Alert>
         )}
-        <Alert type='warning'>
-          {getLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_RISK_WARNING)}
-        </Alert>
         {sentPayment && (
           <PaymentResult
             payment={sentPayment}

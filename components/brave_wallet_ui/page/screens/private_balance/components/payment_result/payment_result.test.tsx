@@ -31,7 +31,7 @@ describe('PaymentResult', () => {
     Element.prototype.scrollIntoView = jest.fn()
   })
 
-  it('shows what others can see of a payment', () => {
+  it('shows a receipt', () => {
     const container = renderResult({})
     expect(container.querySelector('leo-alert')).toHaveTextContent(
       `${S.BRAVE_WALLET_PRIVATE_BALANCE_SENT_TITLE} 24.5 USDC`,
@@ -42,18 +42,13 @@ describe('PaymentResult', () => {
         `${S.BRAVE_WALLET_FROM}Privacy Pools`,
         `${S.BRAVE_WALLET_SWAP_TO}0x5aAe***eAed`,
         `${S.BRAVE_WALLET_SWAP_FROM}24.5 USDC`,
-        `${S.BRAVE_WALLET_PRIVATE_BALANCE_YOUR_ACCOUNT}${S.BRAVE_WALLET_PRIVATE_BALANCE_NOT_SHOWN}`,
       ].join(''),
     )
   })
 
-  it("doesn't call an account hidden after a warning", () => {
+  it('repeats the warning of a payment', () => {
     const warning = S.BRAVE_WALLET_PRIVATE_BALANCE_OWN_ACCOUNT_WARNING
-    const container = renderResult({ warning })
-    expect(container).toHaveTextContent(warning)
-    expect(container).not.toHaveTextContent(
-      S.BRAVE_WALLET_PRIVATE_BALANCE_NOT_SHOWN,
-    )
+    expect(renderResult({ warning })).toHaveTextContent(warning)
   })
 
   it("doesn't call an unconfirmed payment sent", () => {

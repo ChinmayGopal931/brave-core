@@ -46,7 +46,6 @@ import {
   FieldLabel, //
 } from '$wallet/page/screens/shared-screen-components/form/field_label'
 import type { SentPayment } from '../payment_result/payment_result'
-import { VisibilityInfo } from '../visibility_info/visibility_info'
 
 // styles
 import {
@@ -226,7 +225,6 @@ export const SendForm = ({ balance, onSent, receiver }: Props) => {
             })
           : getLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_REVIEW)}
       </Button>
-      <VisibilityInfo />
     </Form>
   )
 }

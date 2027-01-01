@@ -14,7 +14,7 @@ import { BraveWallet, WalletRoutes } from '$wallet/constants/types'
 // utils
 import { getAPIProxy } from '../../../common/async/bridge'
 import { makeStockRoute } from '$wallet/utils/routes-utils'
-import { clickCheckbox, getButtons } from '$wallet/utils/nala_test_utils'
+import { getButtons } from '$wallet/utils/nala_test_utils'
 import {
   createMockStore,
   renderComponentOptionsWithMockStore,
@@ -116,30 +116,11 @@ describe('Stocks', () => {
     expect(container).not.toHaveTextContent('NVDA')
   })
 
-  it('only sells to people who say that they are allowed to buy', async () => {
-    const { container } = await renderStocks(makeStockRoute('TSLA'))
-    const links = [...container.querySelectorAll('a')].map(({ href }) => href)
-    expect(links).toEqual([
-      'https://xstocks.fi/',
-      'https://docs.ondo.finance/ondo-stocks/eligibility',
-    ])
-
-    for (const button of getButtons(S.BRAVE_WALLET_BUY)) {
-      expect(button).toBeDisabled()
-    }
-
-    await clickCheckbox(S.BRAVE_WALLET_STOCKS_ALLOWED)
-    for (const button of getButtons(S.BRAVE_WALLET_BUY)) {
-      expect(button).toBeEnabled()
-    }
-  })
-
   it.each([
     [0, TSLAX],
     [1, TSLAON],
   ])('buys the token of row %s with USDC', async (row, token) => {
     const { history } = await renderStocks(makeStockRoute('TSLA'))
-    await clickCheckbox(S.BRAVE_WALLET_STOCKS_ALLOWED)
     await act(async () => getButtons(S.BRAVE_WALLET_BUY)[row].click())
     const params = new URLSearchParams(history.location.search)
     expect(params.get('fromToken')).toBe(USDC.contractAddress)
