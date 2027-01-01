@@ -18,6 +18,7 @@ import {
   dedupeAssetsByIdKey,
   findTokenByChainAndContractAddress,
   getAssetIdKey,
+  groupTokensByEvmSymbol,
   isTokenWatchOnly,
   getDoesCoinSupportSwap,
   getDoesCoinSupportBridge,
@@ -317,6 +318,31 @@ describe('dedupeAssetsByIdKey', () => {
     const assets = [nftTokenOne, nftTokenTwo, ethToken, batToken]
 
     expect(dedupeAssetsByIdKey(assets)).toEqual(assets)
+  })
+})
+
+describe('groupTokensByEvmSymbol', () => {
+  const baseEth = { ...ethToken, chainId: BraveWallet.BASE_MAINNET_CHAIN_ID }
+  const sepoliaEth = { ...ethToken, chainId: BraveWallet.SEPOLIA_CHAIN_ID }
+  const solanaEth = {
+    ...ethToken,
+    coin: BraveWallet.CoinType.SOL,
+    chainId: BraveWallet.SOLANA_MAINNET,
+  }
+
+  it('puts a token on several EVM networks into one group', () => {
+    expect(groupTokensByEvmSymbol([ethToken, batToken, baseEth])).toEqual([
+      [ethToken, baseEth],
+      [batToken],
+    ])
+  })
+
+  it.each([
+    ['tokens on test networks', [ethToken, sepoliaEth]],
+    ['tokens on other networks', [ethToken, solanaEth]],
+    ['NFTs', [nftTokenOne, nftTokenTwo]],
+  ])('keeps %s apart', (_, tokens) => {
+    expect(groupTokensByEvmSymbol(tokens)).toEqual(tokens.map((t) => [t]))
   })
 })
 

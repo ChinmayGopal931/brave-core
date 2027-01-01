@@ -7,10 +7,16 @@ import * as React from 'react'
 import { MemoryRouter } from 'react-router'
 import { act, render, screen } from '@testing-library/react'
 
+// types
+import { BraveWallet, WalletRoutes } from '$wallet/constants/types'
+
 // utils
 import { getAPIProxy } from '../../../common/async/bridge'
 import { getAssetIdKey } from '$wallet/utils/asset-utils'
-import { makeDepositAccountRoute } from '$wallet/utils/routes-utils'
+import {
+  makeDepositAccountRoute,
+  makeDepositRoute,
+} from '$wallet/utils/routes-utils'
 import { clickButton, getButton, typeText } from '$wallet/utils/nala_test_utils'
 import { copyToClipboard } from '$wallet/utils/copy-to-clipboard'
 import { generateQRCode } from '$wallet/utils/qr-code-utils'
@@ -20,10 +26,14 @@ import {
   renderComponentOptionsWithMockStore,
 } from '$wallet/utils/test-utils'
 
+// options
+import { makeNetworkAsset } from '$wallet/options/asset-options'
+
 // mocks
 import {
   mockAccount,
   mockSolanaAccount,
+  mockSolanaMainnetNetwork,
   mockZecAccount,
   mockZecMainnetNetwork,
 } from '$wallet/common/constants/mocks'
@@ -44,6 +54,16 @@ import {
 import { Deposit } from './deposit'
 
 jest.mock('$wallet/utils/copy-to-clipboard')
+
+// Without a layout, the list has no height and shows nothing.
+jest.mock('react-virtualized-auto-sizer', () => ({
+  __esModule: true,
+  default: ({
+    children,
+  }: {
+    children: (size: { width: number; height: number }) => React.ReactNode
+  }) => children({ width: 500, height: 1000 }),
+}))
 
 const renderDeposit = async (
   renewShieldedAddress: jest.Mock,
@@ -307,6 +327,89 @@ describe('Deposit', () => {
   })
 })
 
+describe('Deposit asset list', () => {
+  const mockBaseNetwork = {
+    ...mockEthMainnet,
+    chainId: BraveWallet.BASE_MAINNET_CHAIN_ID,
+    chainName: 'Base',
+  }
+
+  const renderAt = async (route: string) => {
+    const store = createMockStore(
+      {},
+      {
+        accountInfos: [mockAccount, mockSolanaAccount],
+        networks: [
+          mockBaseNetwork,
+          mockEthMainnet,
+          mockBNBChainNetwork,
+          mockSolanaMainnetNetwork,
+          mockSepolia,
+        ],
+        userAssets: [],
+        blockchainTokens: [],
+      },
+    )
+    return act(async () =>
+      render(
+        <MemoryRouter initialEntries={[route]}>
+          <Deposit />
+        </MemoryRouter>,
+        renderComponentOptionsWithMockStore(store),
+      ),
+    )
+  }
+
+  it('lists a token once for all EVM networks', async () => {
+    await renderAt(WalletRoutes.DepositPageStart)
+    expect(
+      screen.getAllByText(S.BRAVE_WALLET_TOKEN_ON_SEVERAL_NETWORKS),
+    ).toHaveLength(1)
+    // BNB, SOL and the ETH on Sepolia
+    expect(
+      screen.getAllByText(S.BRAVE_WALLET_PORTFOLIO_ASSET_NETWORK_DESCRIPTION),
+    ).toHaveLength(3)
+
+    await act(async () =>
+      screen.getByText(S.BRAVE_WALLET_TOKEN_ON_SEVERAL_NETWORKS).click(),
+    )
+    await clickButton(S.BRAVE_WALLET_BUTTON_CONTINUE)
+    expect(screen.getByText(mockAccount.address)).toBeVisible()
+    expect(
+      screen.getByText(S.BRAVE_WALLET_DEPOSIT_SAME_EVM_ADDRESS),
+    ).toBeVisible()
+  })
+
+  it('lists the token of the network that the user filters for', async () => {
+    await renderAt(
+      makeDepositRoute('', {
+        chainId: mockBaseNetwork.chainId,
+        coinType: mockBaseNetwork.coin.toString(),
+      }),
+    )
+    expect(
+      screen.queryByText(S.BRAVE_WALLET_TOKEN_ON_SEVERAL_NETWORKS),
+    ).toBeNull()
+    expect(
+      screen.getAllByText(S.BRAVE_WALLET_PORTFOLIO_ASSET_NETWORK_DESCRIPTION),
+    ).toHaveLength(1)
+  })
+
+  it('names the only network of a token that is not on EVM networks', async () => {
+    await renderAt(
+      makeDepositAccountRoute(
+        getAssetIdKey(makeNetworkAsset(mockSolanaMainnetNetwork)),
+      ),
+    )
+    expect(
+      screen.getByText(S.BRAVE_WALLET_DEPOSIT_ONLY_SEND_ON_X_NETWORK),
+    ).toBeVisible()
+    expect(
+      screen.queryByText(S.BRAVE_WALLET_DEPOSIT_SAME_EVM_ADDRESS),
+    ).toBeNull()
+  })
+})
+
 describe('Ethereum stealth receive', () => {
   const id = 'st:eth:0x' + 'af'.repeat(1250)
   const chainId = mockEthMainnet.chainId
@@ -361,6 +464,10 @@ describe('Ethereum stealth receive', () => {
     expect(scanStealthPayments).not.toHaveBeenCalled()
     await openStealth()
     expect(screen.queryByText(mockAccount.address)).toBeNull()
+    // Unlike an address, the ID is for one network.
+    expect(
+      screen.getByText(S.BRAVE_WALLET_DEPOSIT_ONLY_SEND_ON_X_NETWORK),
+    ).toBeVisible()
     expect(getStealthMetaAddress).toHaveBeenCalledWith(chainId)
     expect(scanStealthPayments).toHaveBeenCalledTimes(1)
     expect(scanStealthPayments).toHaveBeenCalledWith(chainId, 0)

@@ -1006,6 +1006,8 @@
   <message name="IDS_BRAVE_WALLET_DEPOSIT_X" desc="Generic prompt to deposit an asset" formatter_data="webui=Wallet">Deposit <ph name="VALUE">$1</ph></message>
   <message name="IDS_BRAVE_WALLET_DEPOSIT_SOL_SPL_TOKENS" desc="Description of depositable Solana wallet assets" formatter_data="webui=Wallet">Deposit Solana or SPL tokens</message>
   <message name="IDS_BRAVE_WALLET_DEPOSIT_ERC" desc="Description of depositable ERC assets" formatter_data="webui=Wallet">Deposit ERC-based tokens</message>
+  <message name="IDS_BRAVE_WALLET_DEPOSIT_SAME_EVM_ADDRESS" desc="Description of the address on the Deposit page if the token is on an EVM network" formatter_data="webui=Wallet">This address is the same on all EVM networks</message>
+  <message name="IDS_BRAVE_WALLET_TOKEN_ON_SEVERAL_NETWORKS" desc="Description of a token on the Deposit page that has the same address on several networks" formatter_data="webui=Wallet"><ph name="SYMBOL"><ex>ETH</ex>$1</ph> on <ph name="COUNT"><ex>6</ex>$2</ph> networks</message>
   <message name="IDS_BRAVE_WALLET_DEPOSIT_ONLY_SEND_ON_X_NETWORK" desc="Warning to only send tokens to a address via a specific network" formatter_data="webui=Wallet">Only send tokens to this address on <ph name="VALUE">$1</ph></message>
   <message name="IDS_BRAVE_WALLET_PERKS_TOKENS" desc="Description of how the wallet allows access to many crypto tokens" formatter_data="webui=Wallet">Buy, send, and swap 200+ crypto assets</message>
   <message name="IDS_BRAVE_WALLET_PERKS_BROWSER_NATIVE" desc="Description of how the wallet is browser-native" formatter_data="webui=Wallet">Browser-native, no risky extensions</message>

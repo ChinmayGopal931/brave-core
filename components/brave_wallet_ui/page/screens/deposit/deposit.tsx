@@ -26,6 +26,7 @@ import { makeNetworkAsset } from '../../../options/asset-options'
 import {
   dedupeAssetsByIdKey,
   getAssetIdKey,
+  groupTokensByEvmSymbol,
   isLegacyShieldedToken,
   sortNativeAndAndBatAssetsToTop,
   tokenNameToNftCollectionName,
@@ -398,6 +399,24 @@ function AssetSelection() {
     })
   }, [searchValue, assetsForFilteredNetwork])
 
+  const { listedAssets, networkCounts } = React.useMemo(() => {
+    const networkCounts: Record<string, number> = {}
+    const listedAssets = groupTokensByEvmSymbol(assetListSearchResults).map(
+      (group) => {
+        // Only the token on Ethereum has a stealth ID.
+        const asset =
+          group.find((t) => getAssetIdKey(t) === selectedDepositAssetId)
+          ?? group.find((t) => t.chainId === BraveWallet.MAINNET_CHAIN_ID)
+          ?? group[0]
+        networkCounts[getAssetIdKey(asset)] = new Set(
+          group.map(({ chainId }) => chainId),
+        ).size
+        return asset
+      },
+    )
+    return { listedAssets, networkCounts }
+  }, [assetListSearchResults, selectedDepositAssetId])
+
   // methods
   // This filters a list of assets when the user types in search bar
   const onSearchValueChange = React.useCallback(
@@ -455,12 +474,13 @@ function AssetSelection() {
         <BuyAssetOptionItem
           key={assetId}
           token={asset}
+          networkCount={networkCounts[assetId]}
           onClick={() => history.push(makeDepositRoute(assetId))}
           ref={ref}
         />
       )
     },
-    [history],
+    [history, networkCounts],
   )
 
   // render
@@ -497,7 +517,7 @@ function AssetSelection() {
             justifyContent='flex-start'
           >
             <VirtualizedTokensList
-              userAssetList={assetListSearchResults}
+              userAssetList={listedAssets}
               selectedAssetId={selectedDepositAssetId}
               renderToken={renderToken}
             />
@@ -813,10 +833,12 @@ function DepositAccount() {
 
         {selectedAssetNetwork && (
           <Description>
-            {getLocale(S.BRAVE_WALLET_DEPOSIT_ONLY_SEND_ON_X_NETWORK).replace(
-              '$1',
-              selectedAssetNetwork.chainName,
-            )}
+            {selectedAssetNetwork.coin === BraveWallet.CoinType.ETH
+            && !showStealth
+              ? getLocale(S.BRAVE_WALLET_DEPOSIT_SAME_EVM_ADDRESS)
+              : getLocale(
+                  S.BRAVE_WALLET_DEPOSIT_ONLY_SEND_ON_X_NETWORK,
+                ).replace('$1', selectedAssetNetwork.chainName)}
           </Description>
         )}
       </Column>
