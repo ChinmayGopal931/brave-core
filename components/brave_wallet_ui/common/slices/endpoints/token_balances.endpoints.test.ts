@@ -12,6 +12,10 @@ import { BraveWallet } from '../../../constants/types'
 import { useGetTokenBalancesRegistryQuery } from '../api.slice'
 
 // utils
+import { getAPIProxy } from '../../async/bridge'
+import {
+  setPersistedPortfolioTokenBalances, //
+} from '../../../utils/local-storage-utils'
 import {
   createMockStore,
   renderHookOptionsWithMockStore,
@@ -33,7 +37,9 @@ import {
 // mocks
 import {
   mockMoonCatNFT,
+  mockSolToken,
   mockSplNft,
+  mockUSDCoin,
 } from '../../../stories/mock-data/mock-asset-options'
 import {
   mockPolkadotMainnetNetwork,
@@ -147,6 +153,10 @@ const getPolkadotBalance = (
   })
 
 describe('token balances endpoints', () => {
+  beforeEach(() => {
+    window.localStorage.clear()
+  })
+
   describe('getTokenBalancesRegistry', () => {
     it.each([true, false])(
       'should fetch nft balances regardless if ankr is enabled or not',
@@ -280,5 +290,79 @@ describe('token balances endpoints', () => {
       // A zero balance is skipped rather than written to the registry.
       expect(getPolkadotBalance(registry!, mockDotAssetEmpty)).toBe('0')
     })
+
+    it.each([
+      {
+        account: mockEthAccount,
+        network: mockEthMainnet,
+        token: mockUSDCoin,
+        request: 'getERC20TokenBalances',
+        answer: { balances: [] },
+      },
+      {
+        account: mockSolanaAccount,
+        network: mockSolanaMainnetNetwork,
+        token: { ...mockSolToken, chainId: mockSolanaMainnetNetwork.chainId },
+        request: 'getSolanaBalance',
+        answer: { balance: BigInt(0) },
+      },
+    ])(
+      'keeps the last known balances if $request fails',
+      async ({ account, network, token, request, answer }) => {
+        jest.spyOn(console, 'error').mockImplementation()
+        const lastKnownBalances = createEmptyTokenBalancesRegistry()
+        setBalance({
+          accountId: account.accountId,
+          balance: '7',
+          chainId: network.chainId,
+          coinType: network.coin,
+          contractAddress: token.contractAddress,
+          tokenId: '',
+          tokenBalancesRegistry: lastKnownBalances,
+          zcashTokenType: BraveWallet.ZCashTokenType.kNone,
+        })
+        setPersistedPortfolioTokenBalances(lastKnownBalances)
+        const store = createMockStore(
+          {},
+          {
+            networks: [network],
+            accountInfos: [account],
+            blockchainTokens: [token],
+            userAssets: [token],
+          },
+        )
+        Object.assign(getAPIProxy().jsonRpcService, {
+          [request]: async () => ({
+            ...answer,
+            error: BraveWallet.ProviderError.kInternalError,
+            errorMessage: 'No answer',
+          }),
+        })
+
+        const { result } = renderHook(
+          () =>
+            useGetTokenBalancesRegistryQuery({
+              accountIds: [account.accountId],
+              networks: [network],
+              useAnkrBalancesFeature: false,
+              isSpamRegistry: false,
+            }),
+          renderHookOptionsWithMockStore(store),
+        )
+
+        await waitFor(() => expect(result.current.data).toBeTruthy())
+        expect(
+          getBalanceFromRegistry({
+            accountUniqueId: account.accountId.uniqueKey,
+            chainId: network.chainId,
+            coin: network.coin,
+            contractAddress: token.contractAddress,
+            tokenId: '',
+            registry: result.current.data!,
+            zcashTokenType: BraveWallet.ZCashTokenType.kNone,
+          }),
+        ).toBe('7')
+      },
+    )
   })
 })

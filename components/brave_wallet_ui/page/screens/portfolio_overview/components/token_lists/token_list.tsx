@@ -327,46 +327,30 @@ export const TokenLists = ({
     [filteredAssetList, networks],
   )
 
-  // Returns a list of assets based on provided account
-  // and filters out small balances if hideSmallBalances
-  // is enabled.
-  const getFilteredOutAssetsByAccount = React.useCallback(
-    (account: BraveWallet.AccountInfo) => {
-      const isRewardsAccount = getIsRewardsAccount(account.accountId)
-      if (hideSmallBalances) {
-        return getAssetsByCoin(account).filter((token) =>
-          computeFiatAmount({
-            spotPrices,
-            value: isRewardsAccount
-              ? token.assetBalance
-              : getBalance(
-                  account.accountId,
-                  token.asset,
-                  tokenBalancesRegistry,
-                ),
-            token: token.asset,
-          }).gt(HIDE_SMALL_BALANCES_FIAT_THRESHOLD),
-        )
-      }
-
-      return getAssetsByCoin(account)
-    },
-    [getAssetsByCoin, hideSmallBalances, spotPrices, tokenBalancesRegistry],
-  )
-
-  // Returns a new list of assets with the accounts
-  // balance for each token.
+  // Returns a list of the assets that the provided account
+  // owns, with its balance for each, and filters out small
+  // balances if hideSmallBalances is enabled.
   const getAccountsAssetBalances = React.useCallback(
     (account: BraveWallet.AccountInfo) => {
       const isRewardsAccount = getIsRewardsAccount(account.accountId)
-      return getFilteredOutAssetsByAccount(account).map((asset) => ({
-        ...asset,
-        assetBalance: isRewardsAccount
-          ? asset.assetBalance
-          : getBalance(account.accountId, asset.asset, tokenBalancesRegistry),
-      }))
+      return getAssetsByCoin(account)
+        .map(({ asset, assetBalance }) => ({
+          asset,
+          assetBalance: isRewardsAccount
+            ? assetBalance
+            : getBalance(account.accountId, asset, tokenBalancesRegistry),
+        }))
+        .filter(({ asset, assetBalance }) =>
+          hideSmallBalances
+            ? computeFiatAmount({
+                spotPrices,
+                value: assetBalance,
+                token: asset,
+              }).gt(HIDE_SMALL_BALANCES_FIAT_THRESHOLD)
+            : new Amount(assetBalance).gt(0),
+        )
     },
-    [getFilteredOutAssetsByAccount, tokenBalancesRegistry],
+    [getAssetsByCoin, hideSmallBalances, spotPrices, tokenBalancesRegistry],
   )
 
   // Returns a sorted assets list for an account.
@@ -412,11 +396,9 @@ export const TokenLists = ({
 
   const doesAccountHaveBalance = React.useCallback(
     (account: BraveWallet.AccountInfo) => {
-      return getFilteredOutAssetsByAccount(account).some((asset) => {
-        return new Amount(asset.assetBalance).gt(0)
-      })
+      return getAccountsAssetBalances(account).length > 0
     },
-    [getFilteredOutAssetsByAccount],
+    [getAccountsAssetBalances],
   )
 
   const onCloseSearchBar = React.useCallback(() => {
@@ -426,7 +408,9 @@ export const TokenLists = ({
 
   const noNetworks = !networks || networks.length === 0
   const noAccounts = !accounts || accounts.length === 0
-  const showEmptyState = noNetworks || noAccounts
+  const isLoadingAssets = !tokenBalancesRegistry || !assetAutoDiscoveryCompleted
+  const showEmptyState =
+    noNetworks || noAccounts || (!isLoadingAssets && userAssetList.length === 0)
 
   const sortedNetworksWithBalances = React.useMemo(() => {
     if (noNetworks) {
@@ -464,13 +448,15 @@ export const TokenLists = ({
       !sortedNetworksWithBalances
       || sortedNetworksWithBalances.length === 0
     ) {
-      return (
+      return isLoadingAssets ? (
         <AssetGroupContainer
           balance=''
           isSkeleton={true}
           isDisabled={true}
           network={emptyNetwork}
         />
+      ) : (
+        <EmptyTokenListState />
       )
     }
     return sortedNetworksWithBalances.map((network) => {
@@ -504,6 +490,7 @@ export const TokenLists = ({
     getAssetsByNetwork,
     getNetworkFiatValue,
     renderToken,
+    isLoadingAssets,
     showEmptyState,
     sortedNetworksWithBalances,
     defaultFiatCurrency,
@@ -547,12 +534,14 @@ export const TokenLists = ({
       !sortedAccountsWithBalances
       || sortedAccountsWithBalances.length === 0
     ) {
-      return (
+      return isLoadingAssets ? (
         <AssetGroupContainer
           balance=''
           isSkeleton={true}
           isDisabled={true}
         />
+      ) : (
+        <EmptyTokenListState />
       )
     }
     return sortedAccountsWithBalances.map((account) => {
@@ -586,6 +575,7 @@ export const TokenLists = ({
     getSortedAssetsByAccount,
     getAccountFiatValue,
     renderToken,
+    isLoadingAssets,
     showEmptyState,
     defaultFiatCurrency,
     assetAutoDiscoveryCompleted,
@@ -602,14 +592,15 @@ export const TokenLists = ({
       <GroupTokenListWrapper fullWidth={true}>
         {listUiByAccounts}
       </GroupTokenListWrapper>
-    ) : noNetworks ? (
+    ) : showEmptyState
+      || (!isLoadingAssets && filteredAssetList.length === 0) ? (
       <EmptyTokenListState />
     ) : (
       <FlatTokenListWrapper fullWidth={true}>
         {getSortedFungibleTokensList(filteredAssetList).map((token, index) =>
           renderToken({ index, item: token, viewMode: 'list' }),
         )}
-        {!assetAutoDiscoveryCompleted && <PortfolioAssetItemLoadingSkeleton />}
+        {isLoadingAssets && <PortfolioAssetItemLoadingSkeleton />}
       </FlatTokenListWrapper>
     )
   }, [
@@ -618,9 +609,9 @@ export const TokenLists = ({
     listUiByNetworks,
     listUiByAccounts,
     renderToken,
-    assetAutoDiscoveryCompleted,
+    isLoadingAssets,
     getSortedFungibleTokensList,
-    noNetworks,
+    showEmptyState,
   ])
 
   // render
