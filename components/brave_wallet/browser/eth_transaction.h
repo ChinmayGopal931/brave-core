@@ -30,7 +30,8 @@ FORWARD_DECLARE_TEST(Eip2930TransactionUnitTest, GetSignedTransaction);
 enum class EthTransactionType : uint8_t {
   kLegacy = 0,
   kEip2930 = 1,  // https://eips.ethereum.org/EIPS/eip-2930#definitions
-  kEip1559 = 2   // https://eips.ethereum.org/EIPS/eip-1559#specification
+  kEip1559 = 2,  // https://eips.ethereum.org/EIPS/eip-1559#specification
+  kEip7702 = 4   // https://eips.ethereum.org/EIPS/eip-7702#set-code-transaction
 };
 
 class EthTransaction {

@@ -7,6 +7,7 @@
 import {
   BraveWallet,
   MaxPriorityFeeOptionType,
+  ReceivedPayment,
   SerializableTransactionInfo,
   StorybookCoinTypes,
   StorybookTransactionTypes,
@@ -355,6 +356,62 @@ export const mockFilSendTransaction: FileCoinTransactionInfo = {
   swapInfoDeprecated: undefined,
 }
 
+/** A transaction of a wallet page that calls a contract on Ethereum. */
+export const createMockContractCall = (
+  call: Pick<BraveWallet.TxData, 'to' | 'value' | 'data'>,
+  overrides: Partial<SerializableTransactionInfo> = {},
+): SerializableTransactionInfo => {
+  const ethTxData1559 = mockTransactionInfo.txDataUnion.ethTxData1559!
+  return {
+    ...mockTransactionInfo,
+    dappOriginInfo: undefined,
+    effectiveRecipient: call.to,
+    txArgs: [],
+    txDataUnion: {
+      ethTxData1559: {
+        ...ethTxData1559,
+        baseData: { ...ethTxData1559.baseData, ...call },
+      },
+    },
+    txParams: [],
+    txType: BraveWallet.TransactionType.Other,
+    ...overrides,
+  }
+}
+
+export const mockValidatorAddress =
+  'Voter11111111111111111111111111111111111111'
+
+/** A transaction of the Earn page that changes a stake. */
+export const createMockStakeTransaction = (
+  instruction: BraveWallet.SolanaStakeInstruction,
+  data: number[] = [],
+): SerializableTransactionInfo => ({
+  ...mockSolanaTransactionInfo,
+  dappOriginInfo: undefined,
+  txDataUnion: {
+    solanaTxData: {
+      ...mockSolanaTransactionInfo.txDataUnion.solanaTxData!,
+      instructions: [
+        {
+          programId: BraveWallet.SOLANA_STAKE_PROGRAM_ID,
+          accountMetas: ['stake', mockValidatorAddress].map((pubkey) => ({
+            pubkey,
+            addrTableLookupIndex: undefined,
+            isSigner: false,
+            isWritable: false,
+          })),
+          data: [instruction, 0, 0, 0, ...data],
+          decodedData: undefined,
+        },
+      ],
+      // 3 SOL and the deposit for the account of the stake.
+      lamports: '3002282880',
+    },
+  },
+  txType: BraveWallet.TransactionType.SolanaStake,
+})
+
 export const mockedErc20ApprovalTransaction = {
   ...mockTransactionInfo,
   txType: BraveWallet.TransactionType.ERC20Approve,
@@ -456,12 +513,23 @@ export const mockBtcSendTransaction = {
   swapInfoDeprecated: undefined,
 }
 
+export const mockReceivedPayment: ReceivedPayment = {
+  id: 'received-payment-1',
+  toAccountId: mockZecAccount.accountId,
+  chainId: BraveWallet.Z_CASH_MAINNET,
+  zcashTokenType: BraveWallet.ZCashTokenType.kIronwood,
+  txHash: '912abf1e9339aa7f1cd75fecf8ae92f0089fad0f559f55713363474fbe1f206a',
+  amount: '12345678',
+  createdTime: { msec: 1798700000000 },
+}
+
 export const mockZecSendTransaction: SerializableTransactionInfo = {
   id: 'Zec-send-tx-1',
   fromAccountId: mockZecAccount.accountId,
   txHash: 'Zec-send-tx',
   txDataUnion: {
     zecTxData: {
+      statusLookup: BraveWallet.ZCashStatusLookup.kUnknown,
       amount: BigInt(10000000000000),
       fee: BigInt(10000000),
       inputs: [

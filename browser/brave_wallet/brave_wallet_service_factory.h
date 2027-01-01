@@ -28,6 +28,9 @@ class BraveWalletServiceFactory : public BrowserContextKeyedServiceFactory {
  public:
   static BraveWalletService* GetServiceForContext(
       content::BrowserContext* context);
+  // Null if the service was not created yet.
+  static BraveWalletService* GetExistingServiceForContext(
+      content::BrowserContext* context);
   static BraveWalletServiceFactory* GetInstance();
 
  private:

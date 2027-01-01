@@ -71,6 +71,11 @@ inline constexpr char kBraveWalletPolkadotChainMetadata[] =
     "brave.wallet.polkadot_chain_metadata";
 inline constexpr char kBraveWalletPrivateWindowsEnabled[] =
     "brave.wallet.private_windows_enabled";
+inline constexpr char kBraveWalletTouchId[] = "brave.wallet.touch_id";
+inline constexpr char kBraveWalletUseTor[] = "brave.wallet.use_tor";
+// While this is on, the wallet needs Tor even if `kBraveWalletUseTor` is off,
+// and doesn't use servers that it can't reach through Tor.
+inline constexpr char kBraveWalletLockdownMode[] = "brave.wallet.lockdown_mode";
 inline constexpr char kBraveWalletTransactionSimulationOptInStatus[] =
     "brave.wallet.transaction_simulation_opt_in_status";
 inline constexpr char kBraveWalletEncryptorSalt[] =

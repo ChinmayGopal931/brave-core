@@ -40,6 +40,11 @@ bool IsWalletDebugEnabled();
 bool IsMojoForLedgerEnabled();
 bool IsSnapFeatureEnabled();
 bool IsCardStackUiEnabled();
+bool IsEarnEnabled();
+bool IsStocksEnabled();
+bool IsGaslessSwapEnabled();
+bool IsPrivateBalanceEnabled();
+bool IsStealthReceiveEnabled();
 
 bool IsEthereumKeyring(mojom::KeyringId keyring_id);
 bool IsEthereumAccount(const mojom::AccountIdPtr& account_id);

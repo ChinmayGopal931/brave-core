@@ -20,6 +20,12 @@ import {
   ConfirmTransactionPanel, //
 } from '../confirm-transaction-panel/confirm-transaction-panel'
 import { AllowSpendPanel } from '../allow_spend_panel/allow_spend_panel'
+import { ConfirmEarnPanel } from '../confirm_earn_panel/confirm_earn_panel'
+import { ConfirmRevokePanel } from '../confirm_revoke_panel/confirm_revoke_panel'
+import {
+  ConfirmShieldExitPanel, //
+} from '../confirm_shield_exit_panel/confirm_shield_exit_panel'
+import { ConfirmShieldPanel } from '../confirm_shield_panel/confirm_shield_panel'
 import {
   ConfirmSendTransaction, //
 } from '../confirm_send_transaction/confirm_send_transaction'
@@ -29,7 +35,12 @@ import {
 
 // Utils
 import { getCoinFromTxDataUnion } from '../../../utils/network-utils'
-import { isCancelTransaction } from '../../../utils/tx-utils'
+import { getEarnAction } from '$wallet/utils/earn_transaction_utils'
+import { getShieldDeposit, getShieldExit } from '$wallet/utils/shield_utils'
+import {
+  isCancelTransaction,
+  isRevokeTransaction,
+} from '$wallet/utils/tx-utils'
 
 import {
   useGetNetworkQuery,
@@ -76,6 +87,27 @@ export const PendingTransactionPanel: React.FC<Props> = ({
   // Safer-Sign (Brave Swap)
   if (selectedPendingTransaction.swapInfo) {
     return <ConfirmSwapTransaction />
+  }
+
+  // Revoke
+  if (isRevokeTransaction(selectedPendingTransaction)) {
+    // The key drops what is known about the previous transaction.
+    return <ConfirmRevokePanel key={selectedPendingTransaction.id} />
+  }
+
+  // Shield
+  if (getShieldDeposit(selectedPendingTransaction)) {
+    return <ConfirmShieldPanel />
+  }
+
+  // Take back
+  if (getShieldExit(selectedPendingTransaction)) {
+    return <ConfirmShieldExitPanel />
+  }
+
+  // Earn
+  if (getEarnAction(selectedPendingTransaction)) {
+    return <ConfirmEarnPanel />
   }
 
   // Allow spend

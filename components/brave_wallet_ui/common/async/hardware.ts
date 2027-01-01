@@ -73,6 +73,9 @@ export function dialogErrorFromTrezorErrorCode(
   if (code === TrezorErrorsCodes.CommandInProgress) {
     return 'deviceBusy'
   }
+  if (code === TrezorErrorsCodes.LockdownMode) {
+    return 'lockdownMode'
+  }
   if (code === 'Method_Interrupted') {
     return 'transactionRejected'
   }

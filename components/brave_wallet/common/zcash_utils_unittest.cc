@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "base/containers/span.h"
+#include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
 #include "brave/components/brave_wallet/common/hex_utils.h"
@@ -885,6 +886,22 @@ TEST(ZCashUtilsUnitTest, RevertHex) {
       RevertHex(
           "000000000049900203ce1cba81a36d29390ea40fc78cf4799e8139b96f3a8114"),
       "0x14813a6fb939819e79f48cc70fa40e39296da381ba1cce030290490000000000");
+}
+
+TEST(ZCashUtilsUnitTest, ZCashTxIdHex) {
+  constexpr char kHex[] =
+      "912abf1e9339aa7f1cd75fecf8ae92f0089fad0f559f55713363474fbe1f206a";
+  auto tx_id = ZCashTxIdFromHex(kHex);
+  ASSERT_TRUE(tx_id);
+  EXPECT_EQ(tx_id->front(), 0x6a);
+  EXPECT_EQ(tx_id->back(), 0x91);
+  EXPECT_EQ(ZCashTxIdToHex(*tx_id), kHex);
+
+  EXPECT_FALSE(ZCashTxIdFromHex(""));
+  EXPECT_FALSE(ZCashTxIdFromHex("912abf"));
+  EXPECT_FALSE(ZCashTxIdFromHex(base::StrCat({kHex, "00"})));
+  EXPECT_FALSE(ZCashTxIdFromHex(base::StrCat({"0x", kHex})));
+  EXPECT_FALSE(ZCashTxIdFromHex(std::string(64, 'x')));
 }
 
 TEST(ZCashUtilsUnitTest, OrchardMemo) {

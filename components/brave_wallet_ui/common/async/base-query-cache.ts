@@ -53,6 +53,7 @@ import {
   getNormalizedExternalRewardsNetwork,
   getRewardsProviderName,
 } from '../../utils/rewards_utils'
+import { isWalletLockdownModeOn } from '../hooks/use_wallet_privacy'
 
 /**
  * A place to store & manage dependency data for other queries
@@ -341,6 +342,10 @@ export class BaseQueryCache {
 
   // Brave Rewards
   getBraveRewardsInfo = async () => {
+    // Brave Rewards doesn't use Tor.
+    if (await isWalletLockdownModeOn()) {
+      return emptyRewardsInfo
+    }
     if (!this.rewardsInfo) {
       const rewardsProxy = getBraveRewardsProxy()
       const [isRewardsEnabled, isRewardsCardVerified] = await Promise.all([

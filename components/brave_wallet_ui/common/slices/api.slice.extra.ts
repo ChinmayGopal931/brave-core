@@ -17,6 +17,7 @@ import {
   useGetTransactionsQuery,
   useGetUserTokensRegistryQuery,
   useGenerateReceiveAddressMutation,
+  useGetZCashAccountInfoQuery,
 } from './api.slice'
 
 // entities
@@ -242,56 +243,76 @@ export const usePendingTransactionsQuery = (
   })
 }
 
+// The accounts list and Receive must agree on the type before either can
+// offer a Zcash address. A cached transparent account may now be shielded.
+export const useZcashReceiveInfoQuery = (
+  accountId: BraveWallet.AccountId | undefined,
+  shieldingEnabled: boolean,
+) => {
+  const needsInfo =
+    shieldingEnabled && accountId?.coin === BraveWallet.CoinType.ZEC
+  const {
+    currentData: zcashAccountInfo,
+    isError,
+    isFetching,
+    refetch: retryZcashInfo,
+  } = useGetZCashAccountInfoQuery(needsInfo ? accountId : skipToken)
+  const hasZcashInfoError = needsInfo && (isError || zcashAccountInfo === null)
+  const isShieldedAccount =
+    needsInfo && !hasZcashInfoError && !!zcashAccountInfo?.accountShieldBirthday
+
+  return {
+    zcashAccountInfo,
+    isShieldedAccount,
+    canResolveAddress:
+      !needsInfo
+      || isShieldedAccount
+      || (!!zcashAccountInfo && !isError && !isFetching),
+    hasZcashInfoError,
+    retryZcashInfo,
+  }
+}
+
 export const useReceiveAddressQuery = (
   accountId: BraveWallet.AccountId | undefined,
 ) => {
-  // state
-  const [receiveAddress, setReceiveAddress] = React.useState<string>(
-    accountId?.address || '',
-  )
-  const [isFetchingAddress, setIsFetchingAddress] =
-    React.useState<boolean>(false)
+  const [
+    generateReceiveAddress,
+    { originalArgs, data, isLoading, isError, reset },
+  ] = useGenerateReceiveAddressMutation()
 
-  // mutations
-  const [generateReceiveAddress] = useGenerateReceiveAddressMutation()
+  const needsDiscovery = !!accountId && !accountId.address
+  const fetchAddress = React.useCallback(() => {
+    if (needsDiscovery) {
+      void generateReceiveAddress(accountId)
+    }
+  }, [accountId, needsDiscovery, generateReceiveAddress])
 
-  // effects
   React.useEffect(() => {
-    // skip fetching/polling if not needed
-    if (accountId?.address) {
-      setReceiveAddress(accountId.address)
-      setIsFetchingAddress(false)
+    if (!needsDiscovery) {
       return
     }
 
-    let ignore = false
-
-    const fetchAddress = async () => {
-      if (accountId) {
-        setIsFetchingAddress(true)
-        const address = await generateReceiveAddress(accountId).unwrap()
-        if (!ignore) {
-          setReceiveAddress(address)
-          setIsFetchingAddress(false)
-        }
-      }
-    }
-
     fetchAddress()
-
-    // poll for new address every BTC block (10 minutes)
+    // Poll for a new address every BTC block (10 minutes).
     const intervalId = setInterval(fetchAddress, 1000 * 60 * 10)
+    return () => clearInterval(intervalId)
+  }, [fetchAddress, needsDiscovery])
 
-    // cleanup
-    return () => {
-      ignore = true
-      clearInterval(intervalId)
+  React.useEffect(() => {
+    if (!needsDiscovery && originalArgs) {
+      reset()
     }
-  }, [accountId, generateReceiveAddress])
+  }, [needsDiscovery, originalArgs, reset])
 
+  // A mutation can still hold the last account's result during a switch.
+  const current =
+    needsDiscovery && originalArgs?.uniqueKey === accountId.uniqueKey
   return {
-    receiveAddress,
-    isFetchingAddress,
+    receiveAddress: accountId?.address || (current && data) || '',
+    isFetchingAddress: needsDiscovery && (!current || isLoading),
+    hasAddressError: current && isError,
+    retryAddress: fetchAddress,
   }
 }
 

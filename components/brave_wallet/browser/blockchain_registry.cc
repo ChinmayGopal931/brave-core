@@ -33,6 +33,7 @@ struct ParseListsResult {
   ChainList chain_list;
   std::vector<std::string> restricted_addresses;
   PolkadotRpcUrlsMap polkadot_rpc_urls;
+  std::vector<std::string> popular_app_hosts;
 };
 
 base::FilePath ResolveAbsolutePath(const base::FilePath& input_path) {
@@ -134,6 +135,20 @@ void DoParsePolkadotRpcUrls(const base::FilePath& dir, ParseListsResult& out) {
   out.polkadot_rpc_urls = std::move(*rpc_urls);
 }
 
+void DoParsePopularAppHosts(const base::FilePath& dir, ParseListsResult& out) {
+  auto result = ParseJsonFile(dir, BlockchainRegistry::kPopularAppsFileName);
+  if (!result) {
+    return;
+  }
+
+  std::optional<std::vector<std::string>> hosts = ParsePopularAppHosts(*result);
+  if (!hosts) {
+    return;
+  }
+
+  out.popular_app_hosts = std::move(*hosts);
+}
+
 void UpdateRegistry(base::OnceClosure callback, ParseListsResult result) {
   auto* registry = BlockchainRegistry::GetInstance();
   registry->UpdateCoingeckoIdsMap(std::move(result.coingecko_ids_map));
@@ -142,6 +157,7 @@ void UpdateRegistry(base::OnceClosure callback, ParseListsResult result) {
   registry->UpdateRestrictedAddressesList(
       std::move(result.restricted_addresses));
   registry->UpdatePolkadotRpcUrls(std::move(result.polkadot_rpc_urls));
+  registry->UpdatePopularAppHosts(std::move(result.popular_app_hosts));
   std::move(callback).Run();
 }
 
@@ -157,6 +173,7 @@ ParseListsResult DoParseLists(const base::FilePath& install_dir) {
   DoParseChainList(absolute_install_dir, result);
   DoParseRestrictedAddressesLists(absolute_install_dir, result);
   DoParsePolkadotRpcUrls(absolute_install_dir, result);
+  DoParsePopularAppHosts(absolute_install_dir, result);
   return result;
 }
 
@@ -228,6 +245,11 @@ void BlockchainRegistry::UpdateRestrictedAddressesList(
 void BlockchainRegistry::UpdatePolkadotRpcUrls(
     PolkadotRpcUrlsMap polkadot_rpc_urls) {
   polkadot_rpc_urls_ = std::move(polkadot_rpc_urls);
+}
+
+void BlockchainRegistry::UpdatePopularAppHosts(
+    std::vector<std::string> popular_app_hosts) {
+  popular_app_hosts_ = std::move(popular_app_hosts);
 }
 
 const PolkadotRpcUrlsMap& BlockchainRegistry::GetPolkadotRpcUrls() const {
@@ -423,7 +445,7 @@ bool BlockchainRegistry::IsEmptyForTesting() {
   return coingecko_ids_map_.empty() && token_list_map_.empty() &&
          chain_list_.empty() && restricted_addresses_.empty() &&
          restricted_substrate_public_keys_.empty() &&
-         polkadot_rpc_urls_.empty();
+         polkadot_rpc_urls_.empty() && popular_app_hosts_.empty();
 }
 
 void BlockchainRegistry::ResetForTesting() {
@@ -433,6 +455,7 @@ void BlockchainRegistry::ResetForTesting() {
   restricted_addresses_.clear();
   restricted_substrate_public_keys_.clear();
   polkadot_rpc_urls_.clear();
+  popular_app_hosts_.clear();
   receivers_.Clear();
 }
 

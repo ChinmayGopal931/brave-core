@@ -11,14 +11,17 @@
 
 #include "base/check.h"
 #include "base/check_op.h"
+#include "base/command_line.h"
 #include "base/dcheck_is_on.h"
 #include "base/feature_list.h"
+#include "base/files/file_path.h"
 #include "base/metrics/field_trial_params.h"
 #include "base/notreached.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
 #include "brave/components/brave_wallet/common/buildflags/buildflags.h"
 #include "brave/components/brave_wallet/common/features.h"
+#include "brave/components/brave_wallet/common/switches.h"
 #include "brave/net/base/url_util.h"
 
 namespace brave_wallet {
@@ -108,6 +111,39 @@ bool IsSnapFeatureEnabled() {
 
 bool IsCardStackUiEnabled() {
   return base::FeatureList::IsEnabled(features::kBraveWalletCardStackUiFeature);
+}
+
+bool IsEarnEnabled() {
+  return base::FeatureList::IsEnabled(features::kBraveWalletEarnFeature);
+}
+
+bool IsStocksEnabled() {
+  return base::FeatureList::IsEnabled(features::kBraveWalletStocksFeature);
+}
+
+bool IsGaslessSwapEnabled() {
+  return base::FeatureList::IsEnabled(features::kBraveWalletGaslessSwapFeature);
+}
+
+bool IsPrivateBalanceEnabled() {
+#if BUILDFLAG(ENABLE_BRAVE_WALLET_PRIVATE_BALANCE)
+  return base::FeatureList::IsEnabled(
+             features::kBraveWalletPrivateBalanceFeature) &&
+         base::CommandLine::ForCurrentProcess()->HasSwitch(
+             switches::kShieldLibraryDir);
+#else
+  return false;
+#endif
+}
+
+bool IsStealthReceiveEnabled() {
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_WIN)
+  return base::CommandLine::ForCurrentProcess()
+      ->GetSwitchValuePath(switches::kStealthLibraryDir)
+      .IsAbsolute();
+#else
+  return false;
+#endif
 }
 
 bool IsEthereumKeyring(mojom::KeyringId keyring_id) {

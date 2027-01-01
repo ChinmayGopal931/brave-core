@@ -51,4 +51,12 @@ TEST(GetGate3URLTest, StagingEnvironment) {
             ExpectedGate3Host(BUILDFLAG(BRAVE_SERVICES_STAGING_DOMAIN)));
 }
 
+TEST(GetGate3URLTest, Override) {
+  base::test::ScopedCommandLine scoped_cl;
+  scoped_cl.GetProcessCommandLine()->AppendSwitchASCII(
+      "brave-services-override-gate3.wallet", "http://localhost:8080");
+
+  EXPECT_EQ(GetGate3URL(), GURL("http://localhost:8080"));
+}
+
 }  // namespace brave_domains

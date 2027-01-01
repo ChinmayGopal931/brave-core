@@ -5,13 +5,14 @@
 
 import '@testing-library/jest-dom'
 import * as React from 'react'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Provider } from 'react-redux'
 
 // Constants
 import { BraveWallet } from '../../../constants/types'
 
 // Utils
+import { getAPIProxy } from '../../../common/async/bridge'
 import {
   createMockStore,
   WalletTestThemeProvider,
@@ -24,17 +25,27 @@ import {
 import { WalletApiDataOverrides } from '../../../constants/testing_types'
 
 // Mocks
-import { mockAccount, mockEthAccount } from '../../../common/constants/mocks'
+import {
+  mockAccount,
+  mockEthAccount,
+  mockZecAccount,
+  mockZecMainnetNetwork,
+} from '$wallet/common/constants/mocks'
+import { mockZecToken } from '$wallet/stories/mock-data/mock-asset-options'
 import { mockEthMainnet } from '../../../stories/mock-data/mock-networks'
 
 // Components
 import { ConfirmSendTransaction } from './confirm_send_transaction'
 import {
-  mockETHNativeTokenSendTransaction, //
+  createMockContractCall,
+  mockETHNativeTokenSendTransaction,
+  mockZecSendTransaction,
 } from '../../../stories/mock-data/mock-transaction-info'
 import {
   mockUniswapOriginInfo, //
 } from '../../../stories/mock-data/mock-origin-info'
+
+const { ZCashTxType } = BraveWallet
 
 // Mock leo confirm/reject buttons so clicks invoke handlers in jsdom
 jest.mock('../confirm_reject_buttons/confirm_reject_buttons', () => ({
@@ -63,11 +74,15 @@ jest.mock('../confirm_reject_buttons/confirm_reject_buttons', () => ({
 }))
 
 // Helper function to render the component with any transaction
-const renderWithTransaction = (transaction: any) => {
+const renderWithTransaction = (
+  transaction: any,
+  overrides?: WalletApiDataOverrides,
+) => {
   const mockApiData: WalletApiDataOverrides = {
     transactionInfos: [deserializeTransaction(transaction)],
     networks: [mockEthMainnet],
     accountInfos: [mockAccount, mockEthAccount],
+    ...overrides,
   }
 
   const store = createMockStore(
@@ -153,6 +168,70 @@ describe('ConfirmSendTransactionDApp', () => {
     expect(screen.getByText('https://app.')).toBeInTheDocument()
     expect(screen.getAllByText('uniswap.org').length).toBeGreaterThan(0)
   })
+})
+
+describe('ConfirmSendTransactionSafetyChecks', () => {
+  it('should recognize another account of the user', async () => {
+    renderWithTransaction(mockETHNativeTokenSendTransaction)
+
+    expect(
+      await screen.findByText(S.BRAVE_WALLET_SAFETY_OWN_ACCOUNT_TITLE),
+    ).toBeInTheDocument()
+  })
+
+  it('should warn about an address that never got a payment', async () => {
+    renderWithTransaction(
+      createMockContractCall(
+        {
+          to: '0x9999999999999999999999999999999999999999',
+          value: '0x1',
+          data: [],
+        },
+        { txType: BraveWallet.TransactionType.ETHSend },
+      ),
+    )
+
+    expect(
+      await screen.findByText(S.BRAVE_WALLET_SAFETY_NEW_ADDRESS_TITLE),
+    ).toBeInTheDocument()
+  })
+
+  it.each([
+    [ZCashTxType.kTransparentToTransparent, 1],
+    [ZCashTxType.kShieldingIronwood, 0],
+    [ZCashTxType.kUnshieldingOrchard, 0],
+    [ZCashTxType.kUnshieldingIronwood, 0],
+    [ZCashTxType.kMigratingIronwood, 0],
+  ])(
+    'should only check who gets ZEC if it leaves the account: %s',
+    async (txType, checkCount) => {
+      const { Confirmed, Unapproved } = BraveWallet.TransactionStatus
+      const transaction = { ...mockZecSendTransaction, txStatus: Unapproved }
+      await act(async () => {
+        renderWithTransaction(transaction, {
+          accountInfos: [mockAccount, mockZecAccount],
+          networks: [mockZecMainnetNetwork],
+          transactionInfos: [
+            transaction,
+            { ...transaction, id: 'earlier', txStatus: Confirmed },
+          ].map(deserializeTransaction),
+          userAssets: [
+            {
+              ...mockZecToken,
+              zcashTokenType: BraveWallet.ZCashTokenType.kTransparent,
+            },
+          ],
+        })
+        getAPIProxy().zcashWalletService.getTransactionType = jest
+          .fn()
+          .mockResolvedValue({ txType })
+      })
+
+      expect(
+        screen.queryAllByText(S.BRAVE_WALLET_SAFETY_PAID_ADDRESS_TITLE),
+      ).toHaveLength(checkCount)
+    },
+  )
 })
 
 const mockNftContractAddress = '0xabcdefabcdefabcdefabcdefabcdefabcdefabcd'

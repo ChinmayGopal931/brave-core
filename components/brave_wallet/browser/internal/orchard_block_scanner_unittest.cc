@@ -12,6 +12,7 @@
 #include <string_view>
 
 #include "base/check.h"
+#include "base/containers/to_vector.h"
 #include "base/test/scoped_feature_list.h"
 #include "brave/components/brave_wallet/browser/bip39.h"
 #include "brave/components/brave_wallet/browser/internal/hd_key_zip32.h"
@@ -19,6 +20,7 @@
 #include "brave/components/brave_wallet/common/features.h"
 #include "brave/components/brave_wallet/common/hex_utils.h"
 #include "brave/components/services/brave_wallet/public/mojom/zcash_decoder.mojom.h"
+#include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
 namespace brave_wallet {
@@ -69,6 +71,31 @@ zcash::mojom::CompactBlockPtr MakeIronwoodBlock(
     block->vtx.push_back(std::move(tx));
   }
   return block;
+}
+
+// Real Ironwood actions from ironwood_output_2.log block height 4192915
+// (tx[0] with ironwood_actions=2). One action decrypts to
+// GetTestnetAccount0Fvk().
+zcash::mojom::CompactBlockPtr MakeBlockWithIronwoodNote() {
+  return MakeIronwoodBlock(
+      4192915u,
+      {std::array<std::string_view, 8>{
+          "0x1a178bf08e4cdef63c605e088c4cc9fd88309c082d96158d6c0e3fef5b58af1a",
+          "0x9572a165af118d1e2e357ae47029693abd8c84f9ae18c42677b5c829e36c8d19",
+          "0xed27be986554a51f0c131f39df6719fb37ed666f991a7cae4a5bd718e20a7211",
+          "0xc4265db4374f155391318fd2a12209e70f7769e4d5737ed5e58d9bd0215138d6f5"
+          "f5c16651d375f14b824d1ec6657f29cc2fc359",
+          "0x953e4d93616329aa37e22f822add2390245005a21ff6f8ccc450b8b5e1d7c729",
+          "0xbae31185b14c5e960e759a53e5065e8a2dc1afcbd0c86add7b365b4a6e9dbd10",
+          "0xf09c4747b6b12d8b944102b0a464c0779a5521702f50fa2964d931684fe80520",
+          "0x722ca2af84867ab2ba800d35cf7c9487730138a0713431bf7ada7cf6ad7fd21a8e"
+          "f82ec28dd977916208aae518b6592c06e04db0"}});
+}
+
+ZCashTxId MakeTxId(uint8_t byte) {
+  ZCashTxId tx_id;
+  tx_id.fill(byte);
+  return tx_id;
 }
 
 }  // namespace
@@ -614,22 +641,8 @@ TEST(OrchardBlockScannerTest, DiscoverNewIronwoodNotes) {
 
   auto scanner = OrchardBlockScanner(GetTestnetAccount0Fvk());
 
-  // Real Ironwood actions from ironwood_output_2.log block height 4192915
-  // (tx[0] with ironwood_actions=2). One action decrypts to this wallet.
   std::vector<zcash::mojom::CompactBlockPtr> blocks;
-  blocks.push_back(MakeIronwoodBlock(
-      4192915u,
-      {std::array<std::string_view, 8>{
-          "0x1a178bf08e4cdef63c605e088c4cc9fd88309c082d96158d6c0e3fef5b58af1a",
-          "0x9572a165af118d1e2e357ae47029693abd8c84f9ae18c42677b5c829e36c8d19",
-          "0xed27be986554a51f0c131f39df6719fb37ed666f991a7cae4a5bd718e20a7211",
-          "0xc4265db4374f155391318fd2a12209e70f7769e4d5737ed5e58d9bd0215138d6f5"
-          "f5c16651d375f14b824d1ec6657f29cc2fc359",
-          "0x953e4d93616329aa37e22f822add2390245005a21ff6f8ccc450b8b5e1d7c729",
-          "0xbae31185b14c5e960e759a53e5065e8a2dc1afcbd0c86add7b365b4a6e9dbd10",
-          "0xf09c4747b6b12d8b944102b0a464c0779a5521702f50fa2964d931684fe80520",
-          "0x722ca2af84867ab2ba800d35cf7c9487730138a0713431bf7ada7cf6ad7fd21a8e"
-          "f82ec28dd977916208aae518b6592c06e04db0"}}));
+  blocks.push_back(MakeBlockWithIronwoodNote());
   blocks.back()->hash = {0xaa, 0xbb};
 
   OrchardTreeState ironwood_tree_state;
@@ -747,6 +760,69 @@ TEST(OrchardBlockScannerTest, IronwoodFeatureOn_IronwoodResultPopulated) {
   ASSERT_TRUE(result.has_value());
   ASSERT_TRUE(result.value().ironwood.has_value());
   EXPECT_EQ(result.value().ironwood->found_spends.size(), kIronwoodActionCount);
+}
+
+TEST(OrchardBlockScannerTest, ScanBlocks_SetsTransactions) {
+  base::test::ScopedFeatureList features;
+  features.InitAndEnableFeatureWithParameters(
+      features::kBraveWalletZCashFeature,
+      {{"zcash_shielded_transactions_enabled", "true"},
+       {"zcash_ironwood_enabled", "true"}});
+
+  // Each block has a transaction of others before the one with the note.
+  std::vector<zcash::mojom::CompactBlockPtr> blocks =
+      BuildIronwoodBlocksAtHeights({1, 2}, /*actions_per_block=*/2);
+  for (auto& block : blocks) {
+    const uint8_t height = block->height;
+    block->time = height * 1000;
+    block->vtx[0]->hash = std::vector<uint8_t>(kZCashDigestSize, height);
+    block->vtx.push_back(std::move(MakeBlockWithIronwoodNote()->vtx[0]));
+    block->vtx[1]->hash = std::vector<uint8_t>(kZCashDigestSize, height + 10);
+  }
+
+  OrchardTreeState ironwood_tree_state;
+  auto result =
+      OrchardBlockScanner(GetTestnetAccount0Fvk())
+          .ScanBlocks(OrchardTreeState(), blocks, ironwood_tree_state);
+
+  ASSERT_TRUE(result.has_value());
+  ASSERT_TRUE(result->ironwood);
+  const auto& notes = result->ironwood->discovered_notes;
+  ASSERT_EQ(notes.size(), 2u);
+  EXPECT_EQ(notes[0].tx_id, MakeTxId(11));
+  EXPECT_EQ(notes[0].block_time, 1000u);
+  EXPECT_EQ(notes[1].tx_id, MakeTxId(12));
+  EXPECT_EQ(notes[1].block_time, 2000u);
+  EXPECT_THAT(
+      base::ToVector(result->ironwood->found_spends, &OrchardNoteSpend::tx_id),
+      testing::ElementsAre(MakeTxId(1), MakeTxId(1), MakeTxId(11), MakeTxId(11),
+                           MakeTxId(2), MakeTxId(2), MakeTxId(12),
+                           MakeTxId(12)));
+}
+
+TEST(OrchardBlockScannerTest, ScanBlocks_InvalidTransactionHash) {
+  base::test::ScopedFeatureList features;
+  features.InitAndEnableFeatureWithParameters(
+      features::kBraveWalletZCashFeature,
+      {{"zcash_shielded_transactions_enabled", "true"},
+       {"zcash_ironwood_enabled", "true"}});
+
+  std::vector<zcash::mojom::CompactBlockPtr> blocks;
+  blocks.push_back(MakeBlockWithIronwoodNote());
+  blocks[0]->vtx[0]->hash = std::vector<uint8_t>(kZCashDigestSize - 1, 1);
+
+  OrchardTreeState ironwood_tree_state;
+  auto result =
+      OrchardBlockScanner(GetTestnetAccount0Fvk())
+          .ScanBlocks(OrchardTreeState(), blocks, ironwood_tree_state);
+
+  ASSERT_TRUE(result.has_value());
+  ASSERT_TRUE(result->ironwood);
+  ASSERT_EQ(result->ironwood->discovered_notes.size(), 1u);
+  EXPECT_FALSE(result->ironwood->discovered_notes[0].tx_id);
+  ASSERT_EQ(result->ironwood->found_spends.size(), 2u);
+  EXPECT_FALSE(result->ironwood->found_spends[0].tx_id);
+  EXPECT_FALSE(result->ironwood->found_spends[1].tx_id);
 }
 
 }  // namespace brave_wallet

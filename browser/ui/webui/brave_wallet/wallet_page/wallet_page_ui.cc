@@ -13,23 +13,28 @@
 #include "brave/browser/brave_wallet/brave_wallet_context_utils.h"
 #include "brave/browser/brave_wallet/brave_wallet_provider_delegate_impl_helper.h"
 #include "brave/browser/brave_wallet/brave_wallet_service_factory.h"
+#include "brave/browser/ui/webui/brave_wallet/wallet_image_source.h"
 #include "brave/browser/ui/webui/brave_wallet/wallet_page/wallet_page_handler.h"
+#include "brave/browser/ui/webui/brave_wallet/wallet_privacy_handler.h"
 #include "brave/components/brave_ads/buildflags/buildflags.h"
 #include "brave/components/brave_rewards/core/buildflags/buildflags.h"
 #include "brave/components/brave_wallet/browser/blockchain_registry.h"
 #include "brave/components/brave_wallet/browser/brave_wallet_service.h"
+#include "brave/components/brave_wallet/browser/site_info/wallet_site_handler.h"
 #include "brave/components/brave_wallet/common/buildflags/buildflags.h"
 #include "brave/components/brave_wallet/common/common_utils.h"
 #include "brave/components/brave_wallet/common/web_ui_constants.h"
+#include "brave/components/brave_wallet/common/web_ui_features.h"
 #include "brave/components/brave_wallet_page/resources/grit/brave_wallet_page_generated_map.h"
+#include "chrome/browser/history/history_service_factory.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/webui/favicon_source.h"
-#include "chrome/browser/ui/webui/sanitized_image/sanitized_image_source.h"
 #include "chrome/browser/ui/webui/theme_source.h"
 #include "components/favicon_base/favicon_url_parser.h"
 #include "components/grit/brave_components_resources.h"
 #include "components/grit/brave_components_strings.h"
 #include "components/grit/brave_components_webui_strings.h"
+#include "components/keyed_service/core/service_access_type.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_ui.h"
 #include "content/public/browser/web_ui_data_source.h"
@@ -39,6 +44,15 @@
 
 #if !BUILDFLAG(IS_ANDROID)
 #include "chrome/browser/ui/webui/plural_string_handler.h"
+#endif
+
+#if BUILDFLAG(IS_MAC)
+#include "brave/components/brave_wallet/browser/touch_id/touch_id_cipher.h"
+#include "brave/components/brave_wallet/browser/touch_id/wallet_touch_id_handler.h"
+#endif
+
+#if BUILDFLAG(ENABLE_BRAVE_WALLET_PRIVATE_BALANCE)
+#include "brave/browser/ui/webui/brave_wallet/wallet_shield_handler.h"
 #endif
 
 #if BUILDFLAG(ENABLE_BRAVE_ADS)
@@ -103,7 +117,7 @@ WalletPageUI::WalletPageUI(content::WebUI* web_ui)
   source->OverrideContentSecurityPolicy(
       network::mojom::CSPDirectiveName::ImgSrc,
       "img-src 'self' data: chrome://resources chrome://erc-token-images "
-      "chrome://image;");
+      "chrome://wallet-image;");
   std::string frame_src = std::string("frame-src ") + kUntrustedTrezorURL +
                           " " + kUntrustedLedgerURL + " " + kUntrustedNftURL +
                           " " + kUntrustedLineChartURL + " " +
@@ -128,13 +142,15 @@ WalletPageUI::WalletPageUI(content::WebUI* web_ui)
   source->AddBoolean("rewardsFeatureEnabled", IsRewardsFeatureEnabled(profile));
   source->AddBoolean("isLedgerMojoBridgeEnabled", IsMojoForLedgerEnabled());
   source->AddBoolean("walletDebug", IsWalletDebugEnabled());
+  source->AddLocalizedStrings(GetWebUIFeatures());
   source->AddBoolean("isSnapEnabled", IsSnapFeatureEnabled());
   source->AddString("braveSnapsContainerUrl", kBraveUISnapsContainerURL);
 
   content::URLDataSource::Add(profile, std::make_unique<ThemeSource>(profile));
 
-  content::URLDataSource::Add(profile,
-                              std::make_unique<SanitizedImageSource>(profile));
+  content::URLDataSource::Add(
+      profile, std::make_unique<WalletImageSource>(profile,
+                                                   /*serve_untrusted=*/false));
   content::URLDataSource::Add(
       profile, std::make_unique<FaviconSource>(
                    profile, chrome::FaviconUrlFormat::kFavicon2));
@@ -169,6 +185,41 @@ void WalletPageUI::BindInterface(
 }
 #endif  // BUILDFLAG(ENABLE_BRAVE_REWARDS)
 
+void WalletPageUI::BindInterface(
+    mojo::PendingReceiver<mojom::WalletPrivacyHandler> receiver) {
+  privacy_handler_ = std::make_unique<WalletPrivacyHandler>(
+      std::move(receiver), Profile::FromWebUI(web_ui()));
+}
+
+void WalletPageUI::BindInterface(
+    mojo::PendingReceiver<mojom::WalletSiteHandler> receiver) {
+  site_handler_ = std::make_unique<WalletSiteHandler>(
+      std::move(receiver),
+      HistoryServiceFactory::GetForProfile(Profile::FromWebUI(web_ui()),
+                                           ServiceAccessType::EXPLICIT_ACCESS));
+}
+
+#if BUILDFLAG(IS_MAC)
+void WalletPageUI::BindInterface(
+    mojo::PendingReceiver<mojom::WalletTouchIdHandler> receiver) {
+  auto* profile = Profile::FromWebUI(web_ui());
+  if (auto* wallet_service =
+          BraveWalletServiceFactory::GetServiceForContext(profile)) {
+    touch_id_handler_ = std::make_unique<WalletTouchIdHandler>(
+        std::move(receiver), *wallet_service->keyring_service(),
+        *profile->GetPrefs(), TouchIdCipher::Create());
+  }
+}
+#endif  // BUILDFLAG(IS_MAC)
+
+#if BUILDFLAG(ENABLE_BRAVE_WALLET_PRIVATE_BALANCE)
+void WalletPageUI::BindInterface(
+    mojo::PendingReceiver<mojom::WalletShieldHandler> receiver) {
+  shield_handler_ = std::make_unique<WalletShieldHandler>(
+      std::move(receiver), Profile::FromWebUI(web_ui()));
+}
+#endif  // BUILDFLAG(ENABLE_BRAVE_WALLET_PRIVATE_BALANCE)
+
 void WalletPageUI::CreatePageHandler(
     mojo::PendingReceiver<mojom::PageHandler> page_receiver,
     mojo::PendingReceiver<mojom::WalletHandler> wallet_receiver,
@@ -182,6 +233,7 @@ void WalletPageUI::CreatePageHandler(
     mojo::PendingReceiver<mojom::CardanoWalletService>
         cardano_wallet_service_receiver,
     mojo::PendingReceiver<mojom::SwapService> swap_service_receiver,
+    mojo::PendingReceiver<mojom::SimulationService> simulation_service_receiver,
     mojo::PendingReceiver<mojom::AssetRatioService>
         asset_ratio_service_receiver,
     mojo::PendingReceiver<mojom::KeyringService> keyring_service_receiver,
@@ -225,6 +277,7 @@ void WalletPageUI::CreatePageHandler(
     wallet_service->Bind(std::move(bitcoin_tx_manager_proxy_receiver));
     wallet_service->Bind(std::move(asset_ratio_service_receiver));
     wallet_service->Bind(std::move(swap_service_receiver));
+    wallet_service->Bind(std::move(simulation_service_receiver));
     wallet_service->Bind(std::move(meld_integration_service));
     wallet_service->Bind(std::move(ipfs_service_receiver));
   }

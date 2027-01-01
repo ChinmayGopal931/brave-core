@@ -8,6 +8,7 @@
 
 #include <vector>
 
+#include "base/containers/span.h"
 #include "base/values.h"
 #include "brave/components/brave_wallet/common/brave_wallet_types.h"
 
@@ -15,6 +16,10 @@ namespace brave_wallet {
 
 // Converts a uint256_t value into a blob value type
 base::Value::BlobStorage RLPUint256ToBlob(uint256_t input);
+
+// Converts a number given as big-endian bytes into a blob value type. RLP
+// doesn't allow leading zero bytes in numbers, so they are dropped.
+base::Value::BlobStorage RLPUint256ToBlob(base::span<const uint8_t> input);
 
 // Recursive Length Prefix (RLP) encoding of base::Values consisting of string,
 // blob, or int data

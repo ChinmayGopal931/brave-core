@@ -14,6 +14,7 @@
 #include "base/test/task_environment.h"
 #include "base/test/test_future.h"
 #include "base/test/values_test_util.h"
+#include "brave/components/brave_wallet/browser/keyring_service.h"
 #include "brave/components/brave_wallet/browser/pref_names.h"
 #include "brave/components/brave_wallet/browser/swap_response_parser.h"
 #include "brave/components/brave_wallet/common/brave_wallet.mojom-shared.h"
@@ -139,8 +140,11 @@ class SwapServiceUnitTest : public testing::Test {
  public:
   SwapServiceUnitTest() {
     brave_wallet::RegisterProfilePrefs(prefs_.registry());
-    swap_service_ =
-        std::make_unique<SwapService>(url_loader_factory_.GetSafeWeakWrapper());
+    brave_wallet::RegisterLocalStatePrefs(local_state_.registry());
+    keyring_service_ =
+        std::make_unique<KeyringService>(nullptr, &prefs_, &local_state_);
+    swap_service_ = std::make_unique<SwapService>(
+        url_loader_factory_.GetSafeWeakWrapper(), *keyring_service_);
   }
 
   ~SwapServiceUnitTest() override = default;
@@ -218,6 +222,8 @@ class SwapServiceUnitTest : public testing::Test {
                              const std::string&>;
 
   sync_preferences::TestingPrefServiceSyncable prefs_;
+  sync_preferences::TestingPrefServiceSyncable local_state_;
+  std::unique_ptr<KeyringService> keyring_service_;
   std::unique_ptr<SwapService> swap_service_;
   base::test::TaskEnvironment task_environment_;
 

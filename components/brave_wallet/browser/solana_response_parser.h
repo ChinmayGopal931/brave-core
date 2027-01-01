@@ -53,6 +53,9 @@ std::optional<bool> ParseIsBlockhashValid(const base::Value& json_value);
 
 std::optional<std::vector<mojom::SPLTokenAmountPtr>> ParseGetSPLTokenBalances(
     const base::Value& json_value);
+std::optional<std::vector<mojom::SolanaTokenDelegatePtr>>
+ParseGetTokenDelegates(const base::Value& json_value,
+                       const std::string& token_program_id);
 
 std::optional<uint64_t> ParseSimulateTransaction(const base::Value& json_value);
 std::optional<std::vector<std::pair<uint64_t, uint64_t>>>

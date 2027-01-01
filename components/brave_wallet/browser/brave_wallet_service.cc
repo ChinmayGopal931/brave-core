@@ -38,6 +38,7 @@
 #include "brave/components/brave_wallet/browser/tx_service.h"
 #include "brave/components/brave_wallet/browser/tx_storage.h"
 #include "brave/components/brave_wallet/browser/wallet_data_files_installer.h"
+#include "brave/components/brave_wallet/browser/zcash/zcash_private_status_client.h"
 #include "brave/components/brave_wallet/common/brave_wallet.mojom.h"
 #include "brave/components/brave_wallet/common/brave_wallet_response_helpers.h"
 #include "brave/components/brave_wallet/common/common_utils.h"
@@ -269,7 +270,8 @@ BraveWalletService::BraveWalletService(
                                                 profile_prefs)),
       asset_ratio_service_(
           std::make_unique<AssetRatioService>(url_loader_factory)),
-      swap_service_(std::make_unique<SwapService>(url_loader_factory)),
+      swap_service_(
+          std::make_unique<SwapService>(url_loader_factory, *keyring_service_)),
       meld_integration_service_(
           std::make_unique<MeldIntegrationService>(url_loader_factory)),
       simulation_service_(
@@ -286,9 +288,14 @@ BraveWalletService::BraveWalletService(
   }
 
   if (IsZCashEnabled()) {
+    auto zcash_rpc =
+        std::make_unique<ZCashRpc>(network_manager(), url_loader_factory);
+    auto private_status_client =
+        ZCashPrivateStatusClient::MaybeCreate(*zcash_rpc, url_loader_factory);
     zcash_wallet_service_ = std::make_unique<ZCashWalletService>(
-        *keyring_service(),
-        std::make_unique<ZCashRpc>(network_manager(), url_loader_factory));
+        *keyring_service(), std::move(zcash_rpc));
+    zcash_wallet_service_->SetPrivateStatusClient(
+        std::move(private_status_client));
     zcash_wallet_service_->SetupSyncState(
         OrchardSyncState::CreateSyncStateSequence(),
         OrchardSyncState::CreateSyncState(

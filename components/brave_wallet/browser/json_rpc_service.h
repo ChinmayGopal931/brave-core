@@ -18,6 +18,7 @@
 #include "base/gtest_prod_util.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
+#include "base/time/time.h"
 #include "base/types/expected.h"
 #include "brave/components/api_request_helper/api_request_helper.h"
 #include "brave/components/brave_wallet/browser/ens_resolver_task.h"
@@ -44,6 +45,11 @@ class SimpleURLLoader;
 class PrefService;
 
 namespace brave_wallet {
+
+// How long an RPC that reported eth_simulateV1 as unsupported is not asked
+// again. Short enough to recover from a temporary misconfiguration.
+inline constexpr base::TimeDelta kEthSimulateV1UnsupportedRetryDelay =
+    base::Hours(1);
 
 class EnsResolverTask;
 class NetworkManager;
@@ -104,6 +110,10 @@ class JsonRpcService : public mojom::JsonRpcService {
                               base::Value rawlogs,
                               mojom::ProviderError error,
                               const std::string& error_message)>;
+  using EthSimulateV1Callback =
+      base::OnceCallback<void(std::vector<EthSimulateV1CallResult> calls,
+                              mojom::ProviderError error,
+                              const std::string& error_message)>;
   void GetBlockNumber(const std::string& chain_id,
                       GetBlockNumberCallback callback);
   void GetFeeHistory(const std::string& chain_id,
@@ -152,6 +162,10 @@ class JsonRpcService : public mojom::JsonRpcService {
   void GetEthTransactionCount(const std::string& chain_id,
                               const std::string& address,
                               GetTxCountCallback callback);
+  void GetEthTransactionCountAtBlock(const std::string& chain_id,
+                                     const std::string& address,
+                                     const std::string& block,
+                                     GetTxCountCallback callback);
   void GetFilTransactionCount(const std::string& chain_id,
                               const std::string& address,
                               GetFilTxCountCallback callback);
@@ -346,12 +360,25 @@ class JsonRpcService : public mojom::JsonRpcService {
                              const std::string& chain_id,
                              GetERC721TokenBalanceCallback callback) override;
 
+  void GetMaxContractAge(const std::string& address,
+                         const std::string& chain_id,
+                         GetMaxContractAgeCallback callback) override;
+
   void EthGetLogs(const std::string& chain_id,
                   base::DictValue filter_options,
                   EthGetLogsCallback callback);
 
   void OnEthGetLogs(EthGetLogsCallback callback,
                     APIRequestResult api_request_result);
+
+  // Simulates `block_state_call`, an eth_simulateV1 block of calls and state
+  // overrides, on top of the selected block. Returns kMethodNotFound, without
+  // asking again for a while, once the network's RPC reports eth_simulateV1 as
+  // unsupported.
+  void EthSimulateV1(const std::string& chain_id,
+                     const std::string& block,
+                     base::DictValue block_state_call,
+                     EthSimulateV1Callback callback);
 
   // Resets things back to the original state of BraveWalletService.
   // To be used when the Wallet is reset / erased
@@ -512,6 +539,17 @@ class JsonRpcService : public mojom::JsonRpcService {
                                 const std::string& mint_address,
                                 GetSPLTokenProgramByMintCallback callback);
 
+  void ReadFromNetwork(const std::string& chain_id,
+                       mojom::CoinType coin,
+                       const std::string& method,
+                       const std::string& params,
+                       ReadFromNetworkCallback callback) override;
+
+  void GetSolanaTokenDelegates(
+      const std::string& pubkey,
+      const std::string& chain_id,
+      GetSolanaTokenDelegatesCallback callback) override;
+
   void GetSPLTokenBalances(const std::string& pubkey,
                            const std::string& chain_id,
                            GetSPLTokenBalancesCallback callback) override;
@@ -590,6 +628,9 @@ class JsonRpcService : public mojom::JsonRpcService {
                               APIRequestResult api_request_result);
   void OnGetERC20TokenAllowance(GetERC20TokenAllowanceCallback callback,
                                 APIRequestResult api_request_result);
+  void OnEthSimulateV1(const GURL& network_url,
+                       EthSimulateV1Callback callback,
+                       APIRequestResult api_request_result);
   void ProcessNextERC20Batch(
       std::vector<std::string> token_addresses,
       const std::string& user_address,
@@ -764,6 +805,25 @@ class JsonRpcService : public mojom::JsonRpcService {
       mojom::SolanaProviderError error,
       const std::string& error_message);
 
+  void OnGetSolanaTokenDelegates(
+      const std::string& token_program_id,
+      base::OnceCallback<void(SolanaRPCResponse<mojom::SolanaTokenDelegatePtr>)>
+          callback,
+      APIRequestResult api_request_result);
+  void OnGetLatestBlockForContractAge(const std::string& address,
+                                      const std::string& chain_id,
+                                      GetMaxContractAgeCallback callback,
+                                      base::Value latest_block,
+                                      mojom::ProviderError error,
+                                      const std::string& error_message);
+  void OnGetEarlierBlockForContractAge(const std::string& address,
+                                       const std::string& chain_id,
+                                       uint64_t latest_block_number,
+                                       base::Time latest_block_time,
+                                       GetMaxContractAgeCallback callback,
+                                       base::Value earlier_block,
+                                       mojom::ProviderError error,
+                                       const std::string& error_message);
   void OnGetSPLTokenBalances(
       base::OnceCallback<void(SolanaRPCResponse<mojom::SPLTokenAmountPtr>)>
           callback,
@@ -804,6 +864,10 @@ class JsonRpcService : public mojom::JsonRpcService {
 
   bool skip_eth_chain_id_validation_for_testing_ = false;
   std::optional<std::string> gas_price_for_testing_;
+
+  // When each RPC URL last reported eth_simulateV1 as unsupported. Kept per
+  // URL so switching a network's RPC probes again.
+  base::flat_map<GURL, base::TimeTicks> eth_simulate_v1_unsupported_times_;
 
   mojo::ReceiverSet<mojom::JsonRpcService> receivers_;
   raw_ptr<NetworkManager> network_manager_ = nullptr;

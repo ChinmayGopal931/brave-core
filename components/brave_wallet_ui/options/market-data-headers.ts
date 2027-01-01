@@ -18,6 +18,7 @@ export const marketGridHeaders: MarketGridHeader[] = [
     id: 'currentPrice',
     label: getLocale(S.BRAVE_WALLET_MARKET_DATA_PRICE_COLUMN),
     sortable: true,
+    width: '90px',
   },
   {
     id: 'priceChangePercentage24h',
@@ -29,7 +30,7 @@ export const marketGridHeaders: MarketGridHeader[] = [
     id: 'marketCap',
     label: getLocale(S.BRAVE_WALLET_MARKET_DATA_MARKETCAP_COLUMN),
     sortable: true,
-    width: '90px',
+    width: '80px',
     hideOnPanel: true,
   },
   {
@@ -37,13 +38,13 @@ export const marketGridHeaders: MarketGridHeader[] = [
     label: getLocale(S.BRAVE_WALLET_MARKET_DATA_VOLUME_COLUMN),
     sortable: true,
     hideOnPanel: true,
-    width: '95px',
+    width: '75px',
   },
   {
     id: 'actions',
-    label: 'Buy/Deposit',
+    label: '',
     sortable: false,
     hideOnPanel: true,
-    width: '130px',
+    width: '180px',
   },
 ]

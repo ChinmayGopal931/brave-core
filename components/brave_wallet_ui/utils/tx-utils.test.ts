@@ -11,7 +11,10 @@ import {
   mockPolkadotMainnetNetwork,
   mockSolanaAccount,
 } from '../common/constants/mocks'
-import { NATIVE_EVM_ASSET_CONTRACT_ADDRESS } from '../common/constants/magics'
+import {
+  MAINNET_USDC_CONTRACT_ADDRESS,
+  NATIVE_EVM_ASSET_CONTRACT_ADDRESS,
+} from '../common/constants/magics'
 import { BraveWallet, SerializableTransactionInfo } from '../constants/types'
 import {
   mockBasicAttentionToken,
@@ -23,6 +26,7 @@ import {
   mockMoonCatNFT,
   mockSolToken,
   mockSplBat,
+  mockUSDCoin,
   mockZecToken,
 } from '../stories/mock-data/mock-asset-options'
 import {
@@ -30,12 +34,16 @@ import {
   getNetworkId,
   networkEntityAdapter,
 } from '../common/slices/entities/network.entity'
+import { mockUniswapOriginInfo } from '../stories/mock-data/mock-origin-info'
+import { mockShieldDepositTransaction } from '../stories/mock-data/mock-shielded-balance'
 import {
+  createMockContractCall,
   createMockTransactionInfo,
   mockATAInstruction,
   mockBtcSendTransaction,
   mockEthSendTransaction,
   mockFilSendTransaction,
+  mockReceivedPayment,
   mockSolanaTransactionInfo,
   mockTransactionInfo,
   mockZecSendTransaction,
@@ -45,16 +53,21 @@ import {
   mockEthAccount,
   mockPolkadotAccount,
 } from '../stories/mock-data/mock-wallet-accounts'
+import { getEarnOption } from '../options/earn_options'
 import Amount from './amount'
+import { getDepositCall, getWithdrawCall } from './earn_transaction_utils'
 import { bigIntToUint128 } from './polkadot-utils'
+import { toProperCase } from './string-utils'
 import {
   accountHasInsufficientFundsForGas,
   accountHasInsufficientFundsForTransaction,
+  addReceivedPayments,
   findTransactionToken,
   getIsRevokeApprovalTx,
   getIsSolanaAssociatedTokenAccountCreation,
   getTransactionFormattedSendCurrencyTotal,
   getTransactionGas,
+  getTransactionIntent,
   getTransactionMemo,
   getTransactionStatusString,
   getTransactionTokenSymbol,
@@ -62,11 +75,17 @@ import {
   getTransactionTransferredValue,
   getTransactionTypeName,
   isCancelTransaction,
+  isRevokeTransaction,
+  isTransactionInProgress,
   getSetApprovalForAllOperator,
   isSetApprovalForAllTransaction,
   isSwapTransaction,
   parseSwapInfo,
 } from './tx-utils'
+
+jest.mock('$web-common/locale', () =>
+  jest.requireActual('../stories/mock-data/mock-locale'),
+)
 
 const mockCardanoMinswapTokenIdHex = 'deadbeefcafe'
 
@@ -1040,6 +1059,28 @@ describe('isSwapTransaction', () => {
         txType: BraveWallet.TransactionType.ETHSwap,
       }),
     ).toBe(true)
+  })
+})
+
+describe('addReceivedPayments', () => {
+  it('lists the latest first and a transfer between accounts once', () => {
+    const makeTransaction = (msec: number, txHash: string) => ({
+      ...mockZecSendTransaction,
+      createdTime: { msec },
+      txHash,
+    })
+    const makePayment = (msec: number, txHash: string) => ({
+      ...mockReceivedPayment,
+      createdTime: { msec },
+      txHash,
+    })
+    const oldest = makeTransaction(1, 'a')
+    const latest = makeTransaction(4, 'b')
+    const payment = makePayment(3, 'c')
+
+    expect(
+      addReceivedPayments([oldest, latest], [makePayment(2, 'a'), payment]),
+    ).toEqual([latest, payment, oldest])
   })
 })
 
@@ -2173,5 +2214,211 @@ describe('getTransactionMemo', () => {
     }
     // TextDecoder replaces invalid bytes with U+FFFD
     expect(getTransactionMemo(tx)).toBe('\uFFFD\uFFFD\uFFFD')
+  })
+})
+
+describe('transactions of the approvals, earn and private balance pages', () => {
+  const { TransactionType } = BraveWallet
+  const { address } = mockAccount
+  const usdc = {
+    ...mockUSDCoin,
+    contractAddress: MAINNET_USDC_CONTRACT_ADDRESS,
+  }
+  const usdcOption = getEarnOption('usdc')
+  const ethDeposit = createMockContractCall(
+    getDepositCall(getEarnOption('eth'), '2000000000000000000', address),
+  )
+  const usdcDeposit = createMockContractCall(
+    getDepositCall(usdcOption, '5000000', address),
+  )
+  const usdcWithdrawal = createMockContractCall(
+    getWithdrawCall(usdcOption, undefined, address, '5000000'),
+  )
+  const stake = {
+    ...mockSolanaTransactionInfo,
+    txType: TransactionType.SolanaStake,
+  }
+  const revokeAllowance = createMockContractCall(
+    { to: usdc.contractAddress, value: '0x0', data: [] },
+    { txArgs: [address, '0x0'], txType: TransactionType.ERC20Approve },
+  )
+  const siteApproval = {
+    ...revokeAllowance,
+    dappOriginInfo: mockUniswapOriginInfo,
+  }
+  const removeDelegation = createMockContractCall(
+    { to: address, value: '0x0', data: [] },
+    { txType: TransactionType.EthRemoveDelegation },
+  )
+  const revokeDelegate = {
+    ...mockSolanaTransactionInfo,
+    txDataUnion: {
+      solanaTxData: {
+        ...mockSolanaTransactionInfo.txDataUnion.solanaTxData!,
+        tokenAddress: mockSplBat.contractAddress,
+      },
+    },
+    txType: TransactionType.SolanaRevokeTokenDelegate,
+  }
+
+  it.each([
+    ['a private deposit', mockShieldDepositTransaction, usdc],
+    ['a deposit of a token', usdcDeposit, usdc],
+    ['a deposit of ETH', ethDeposit, mockEthToken],
+    ['a stake', stake, mockSolToken],
+    ['a revoked delegate', revokeDelegate, mockSplBat],
+  ])('findTransactionToken finds the token of %s', (_, tx, token) => {
+    expect(
+      findTransactionToken(tx, [mockEthToken, mockSolToken, mockSplBat, usdc]),
+    ).toBe(token)
+  })
+
+  it.each([
+    ['a private deposit', mockShieldDepositTransaction, usdc],
+    ['a deposit of a token', usdcDeposit, usdc],
+    ['a deposit of ETH', ethDeposit, mockNetwork],
+    ['a revoked allowance', revokeAllowance, usdc],
+  ])(
+    'getTransactionTransferredToken returns the asset of %s',
+    (_, tx, asset) => {
+      expect(
+        getTransactionTransferredToken({
+          tx,
+          txNetwork: mockNetwork,
+          token: usdc,
+          sourceToken: undefined,
+        })?.symbol,
+      ).toBe(asset.symbol)
+    },
+  )
+
+  it.each([
+    ['a private deposit', mockShieldDepositTransaction, usdc, '100'],
+    [
+      'a deposit of a token that is not in the list',
+      usdcDeposit,
+      undefined,
+      '5',
+    ],
+    ['a deposit of ETH', ethDeposit, mockEthToken, '2'],
+    ['a withdrawal of everything', usdcWithdrawal, usdc, ''],
+  ])(
+    'getTransactionTransferredValue reads the amount of %s',
+    (_, tx, token, amount) => {
+      expect(
+        getTransactionTransferredValue({
+          tx,
+          token,
+          sourceToken: undefined,
+          txAccount: mockAccount,
+          txNetwork: mockNetwork,
+        }).normalized.format(),
+      ).toBe(amount)
+    },
+  )
+
+  it.each([
+    [
+      'a private deposit',
+      mockShieldDepositTransaction,
+      `${S.BRAVE_WALLET_TRANSACTION_INTENT_SHIELD} 100 USDC`,
+    ],
+    [
+      'a deposit',
+      usdcDeposit,
+      `${S.BRAVE_WALLET_EARN_PUT_AMOUNT_INTO} 5 USDC Aave`,
+    ],
+    [
+      'a removed delegation',
+      removeDelegation,
+      S.BRAVE_WALLET_TRANSACTION_INTENT_REMOVE_DELEGATION,
+    ],
+    [
+      'a revoked allowance',
+      revokeAllowance,
+      `${S.BRAVE_WALLET_TRANSACTION_INTENT_REVOKE_ACCESS} USDC`,
+    ],
+    [
+      'an approval of a site',
+      siteApproval,
+      `${toProperCase(S.BRAVE_WALLET_APPROVAL_TRANSACTION_INTENT)} USDC`,
+    ],
+  ])('getTransactionIntent describes %s', (_, tx, intent) => {
+    expect(
+      getTransactionIntent({ normalizedTransferredValue: '', token: usdc, tx }),
+    ).toBe(intent)
+  })
+
+  it('getTransactionIntent describes a revocation of an unknown token', () => {
+    expect(
+      getTransactionIntent({
+        normalizedTransferredValue: '',
+        tx: revokeAllowance,
+      }),
+    ).toBe(S.BRAVE_WALLET_TRANSACTION_TYPE_NAME_REVOKE_ACCESS)
+  })
+
+  it.each([
+    [revokeAllowance, true],
+    [removeDelegation, true],
+    [revokeDelegate, true],
+    [siteApproval, false],
+    [{ ...revokeAllowance, txArgs: [address, '0x1'] }, false],
+    [usdcDeposit, false],
+  ])('isRevokeTransaction (%#)', (tx, isRevoke) => {
+    expect(isRevokeTransaction(tx)).toBe(isRevoke)
+  })
+
+  // The balances are first the one of the token, then the one of ETH.
+  it.each([
+    [
+      'a private deposit',
+      mockShieldDepositTransaction,
+      ['100000000', '1'],
+      ['99999999', '1'],
+    ],
+    ['a deposit of a token', usdcDeposit, ['5000000', '1'], ['4999999', '1']],
+    [
+      'a deposit of ETH',
+      ethDeposit,
+      ['0', '2000000000000000001'],
+      ['0', '2000000000000000000'],
+    ],
+    ['a withdrawal', usdcWithdrawal, ['0', '1'], ['0', '0']],
+  ])(
+    'accountHasInsufficientFundsForTransaction checks the asset of %s',
+    (_, tx, enough, tooLittle) => {
+      const isTooMuch = ([tokenBalance, nativeBalance]: string[]) =>
+        accountHasInsufficientFundsForTransaction({
+          accountNativeBalance: nativeBalance,
+          accountTokenBalance: tokenBalance,
+          gasFee: '1',
+          sourceAmount: Amount.zero(),
+          sourceTokenBalance: '',
+          tx,
+          txAccount: mockAccount,
+        })
+      expect(isTooMuch(enough)).toBe(false)
+      expect(isTooMuch(tooLittle)).toBe(true)
+      expect(isTooMuch(['', ''])).toBe(false)
+    },
+  )
+
+  it('isTransactionInProgress is true from the approval to the result', () => {
+    const { TransactionStatus } = BraveWallet
+    expect(
+      [
+        TransactionStatus.Unapproved,
+        TransactionStatus.Approved,
+        TransactionStatus.Signed,
+        TransactionStatus.Submitted,
+        TransactionStatus.Confirmed,
+        TransactionStatus.Error,
+      ].filter((txStatus) => isTransactionInProgress({ txStatus })),
+    ).toEqual([
+      TransactionStatus.Approved,
+      TransactionStatus.Signed,
+      TransactionStatus.Submitted,
+    ])
   })
 })

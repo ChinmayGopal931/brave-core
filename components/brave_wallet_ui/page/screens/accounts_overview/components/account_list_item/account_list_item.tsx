@@ -5,6 +5,7 @@
 
 import * as React from 'react'
 import { skipToken } from '@reduxjs/toolkit/query/react'
+import Button from '@brave/nala/react/button'
 
 // redux
 import { useAppDispatch } from '$wallet/common/hooks/use-redux'
@@ -28,6 +29,7 @@ import {
 } from '$wallet/utils/rewards_utils'
 import { getLocale } from '$web-common/locale'
 import { getEntitiesListFromEntityState } from '$wallet/utils/entities.utils'
+import { isOutOfSync } from '$wallet/utils/zcash_sync_utils'
 
 // Selectors
 import { UISelectors, WalletSelectors } from '$wallet/common/selectors'
@@ -47,8 +49,11 @@ import {
   useGetDefaultFiatCurrencyQuery,
   useGetRewardsInfoQuery,
   useGetUserTokensRegistryQuery,
-  useGetZCashAccountInfoQuery,
 } from '$wallet/common/slices/api.slice'
+import { useZcashReceiveInfoQuery } from '$wallet/common/slices/api.slice.extra'
+import {
+  useAccountSyncStatus, //
+} from '$wallet/common/hooks/use_is_account_syncing'
 
 // types
 import {
@@ -72,10 +77,14 @@ import {
 import { TokenIconsStack } from '$wallet/components/shared/icon-stacks/token-icons-stack'
 import LoadingSkeleton from '$wallet/components/shared/loading-skeleton'
 import { RewardsLogin } from '../rewards_login/rewards_login'
+import { CopyAddressButton } from './copy_address_button'
 import {
   ShieldZCashAccountModal, //
 } from '$wallet/components/desktop/popup-modals/shield_zcash_account/shield_zcash_account'
 import { ShieldedLabel } from '$wallet/components/shared/shielded_label/shielded_label'
+import {
+  SyncingLabel, //
+} from '$wallet/components/shared/shield_sync_status/shield_sync_status'
 
 // style
 import {
@@ -131,11 +140,15 @@ export const AccountListItem = ({
   // queries
   const { data: defaultFiatCurrency = 'usd' } = useGetDefaultFiatCurrencyQuery()
   const { data: userTokensRegistry } = useGetUserTokensRegistryQuery()
-  const { data: zcashAccountInfo } = useGetZCashAccountInfoQuery(
-    isZCashShieldedTransactionsEnabled
-      && account.accountId.coin === BraveWallet.CoinType.ZEC
-      ? account.accountId
-      : skipToken,
+  const {
+    zcashAccountInfo,
+    isShieldedAccount,
+    canResolveAddress,
+    hasZcashInfoError,
+    retryZcashInfo,
+  } = useZcashReceiveInfoQuery(
+    account.accountId,
+    isZCashShieldedTransactionsEnabled,
   )
 
   const {
@@ -215,18 +228,13 @@ export const AccountListItem = ({
 
   const externalProvider = isRewardsAccount ? provider : undefined
 
-  const isShieldedAccount =
-    isZCashShieldedTransactionsEnabled
-    && !!zcashAccountInfo
-    && !!zcashAccountInfo.accountShieldBirthday
+  // The address of a Polkadot account depends on the network.
+  const canCopyAddress =
+    account.accountId.coin !== BraveWallet.CoinType.DOT && canResolveAddress
 
   const { data: chainTipStatus } = useGetChainTipStatusQuery(
     isShieldedAccount ? account.accountId : skipToken,
   )
-
-  const blocksBehind = chainTipStatus
-    ? chainTipStatus.chainTip - chainTipStatus.latestScannedBlock
-    : 0
 
   const accountsFungibleTokens = React.useMemo(() => {
     if (isRewardsAccount && rewardsToken) {
@@ -383,8 +391,12 @@ export const AccountListItem = ({
     zcashAccountInfo,
   ])
 
+  const { isSyncing, syncStatus } = useAccountSyncStatus(
+    isShieldedAccount ? account.accountId : undefined,
+  )
+
   const showSyncWarning =
-    isShieldedAccount && (blocksBehind > 1000 || chainTipStatus === null)
+    isShieldedAccount && !isSyncing && isOutOfSync(chainTipStatus)
 
   // render
   return (
@@ -447,6 +459,7 @@ export const AccountListItem = ({
                     ? getRewardsTokenDescription(externalProvider ?? null)
                     : getAccountTypeDescription(account.accountId)}
                 </Text>
+                {isSyncing && <SyncingLabel syncStatus={syncStatus} />}
                 {showSyncWarning && (
                   <Row
                     justifyContent='flex-start'
@@ -507,14 +520,43 @@ export const AccountListItem = ({
               {isRewardsAccount ? (
                 <RewardsMenu />
               ) : (
-                <AccountActionsMenu
-                  onClick={onClickButtonOption}
-                  options={buttonOptions}
-                />
+                <>
+                  {canCopyAddress && (
+                    <CopyAddressButton
+                      account={account}
+                      isShieldedAccount={isShieldedAccount}
+                    />
+                  )}
+                  <AccountActionsMenu
+                    onClick={onClickButtonOption}
+                    options={buttonOptions}
+                  />
+                </>
               )}
             </>
           )}
         </Row>
+        {hasZcashInfoError && (
+          <Row
+            gap='8px'
+            padding='0px 0px 8px 8px'
+          >
+            <Text
+              role='alert'
+              variant='small.regular'
+              textColor='warning'
+            >
+              {getLocale(S.BRAVE_WALLET_RECEIVE_ADDRESS_UNAVAILABLE)}
+            </Text>
+            <Button
+              kind='plain'
+              size='small'
+              onClick={() => retryZcashInfo()}
+            >
+              {getLocale(S.BRAVE_WALLET_BUTTON_RETRY)}
+            </Button>
+          </Row>
+        )}
         {isDisconnectedRewardsAccount && (
           <Row padding='0px 0px 8px 8px'>
             <RewardsLogin provider={provider} />

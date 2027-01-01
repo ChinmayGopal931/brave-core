@@ -38,7 +38,8 @@ void AppendShieldedPool(const std::string& chain_id,
 }
 
 mojom::ZecTxDataPtr ToZecTxData(const std::string& chain_id,
-                                ZCashTransaction& tx) {
+                                ZCashTransaction& tx,
+                                mojom::ZCashStatusLookup status_lookup) {
   std::vector<mojom::ZecTxInputPtr> mojom_inputs;
   std::vector<mojom::ZecTxOutputPtr> mojom_outputs;
 
@@ -78,9 +79,10 @@ mojom::ZecTxDataPtr ToZecTxData(const std::string& chain_id,
     }
   }
 
-  return mojom::ZecTxData::New(
-      zcash_token_type, tx.to(), false, OrchardMemoToVec(tx.memo()),
-      tx.amount(), tx.fee(), std::move(mojom_inputs), std::move(mojom_outputs));
+  return mojom::ZecTxData::New(zcash_token_type, tx.to(), false,
+                               OrchardMemoToVec(tx.memo()), tx.amount(),
+                               tx.fee(), std::move(mojom_inputs),
+                               std::move(mojom_outputs), status_lookup);
 }
 }  // namespace
 
@@ -102,7 +104,8 @@ ZCashTxMeta::ZCashTxMeta(const mojom::AccountIdPtr& from,
 }
 
 bool ZCashTxMeta::operator==(const ZCashTxMeta& other) const {
-  return TxMeta::operator==(other) && *tx_ == *other.tx_;
+  return TxMeta::operator==(other) && *tx_ == *other.tx_ &&
+         status_lookup_ == other.status_lookup_;
 }
 
 ZCashTxMeta::~ZCashTxMeta() = default;
@@ -118,6 +121,9 @@ std::unique_ptr<ZCashTxMeta> ZCashTxMeta::MakeUnapproved(
 
 base::DictValue ZCashTxMeta::ToValue() const {
   base::DictValue dict = TxMeta::ToValue();
+  if (status_lookup_ != mojom::ZCashStatusLookup::kUnknown) {
+    dict.Set("status_lookup", static_cast<int>(status_lookup_));
+  }
   if (tx_) {
     dict.Set("tx", tx_->ToValue());
   }
@@ -127,8 +133,10 @@ base::DictValue ZCashTxMeta::ToValue() const {
 mojom::TransactionInfoPtr ZCashTxMeta::ToTransactionInfo() const {
   return mojom::TransactionInfo::New(
       id_, from_.Clone(), tx_hash_,
-      mojom::TxDataUnion::NewZecTxData(ToZecTxData(chain_id_, *tx_)), status_,
-      mojom::TransactionType::Other, std::vector<std::string>() /* tx_params */,
+      mojom::TxDataUnion::NewZecTxData(
+          ToZecTxData(chain_id_, *tx_, status_lookup_)),
+      status_, mojom::TransactionType::Other,
+      std::vector<std::string>() /* tx_params */,
       std::vector<std::string>() /* tx_args */, created_time_, submitted_time_,
       confirmed_time_, MakeDappOriginInfo(dapp_origin_), chain_id_, tx_->to(),
       false, swap_info_.Clone(), nullptr);

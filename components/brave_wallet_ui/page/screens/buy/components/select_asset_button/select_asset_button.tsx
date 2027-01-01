@@ -70,7 +70,7 @@ export const SelectAssetButton = (props: SelectAssetButtonProps) => {
                 <IconsWrapper>
                   <AssetIcon
                     size='40px'
-                    src={`chrome://image?url=${encodeURIComponent(
+                    src={`chrome://wallet-image?url=${encodeURIComponent(
                       assetURL,
                     )}&staticEncode=true`}
                   />

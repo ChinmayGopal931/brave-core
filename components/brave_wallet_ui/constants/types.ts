@@ -39,6 +39,7 @@ export type HardwareWalletResponseCodeType =
   | 'deviceBusy'
   | 'openLedgerApp'
   | 'transactionRejected'
+  | 'lockdownMode'
 
 export type TokenPriceHistory = {
   date: number
@@ -382,6 +383,17 @@ export type TransactionInfo =
   | BraveWallet.TransactionInfo
   | SerializableTransactionInfo
 
+/** A payment that a shielded Zcash account received. */
+export type ReceivedPayment = Pick<
+  BraveWallet.TransactionInfo,
+  'chainId' | 'createdTime' | 'id' | 'txHash'
+> & {
+  toAccountId: BraveWallet.AccountId
+  zcashTokenType: BraveWallet.ZCashTokenType
+  /** In zatoshis, as a string because a bigint isn't serializable. */
+  amount: string
+}
+
 export type OrderTypes = 'market' | 'limit'
 
 export interface SlippagePresetObjectType {
@@ -496,9 +508,24 @@ export enum WalletRoutes {
   // explore
   Explore = '/crypto/explore',
 
+  // privacy
+  Privacy = '/crypto/privacy',
+
+  // approvals
+  Approvals = '/crypto/approvals',
+
+  // private balance
+  PrivateBalance = '/crypto/private',
+
   // market
   Market = '/crypto/explore/market',
   MarketSub = '/crypto/explore/market/:coingeckoId?',
+
+  // earn
+  Earn = '/crypto/explore/earn',
+
+  // stocks
+  Stocks = '/crypto/explore/stocks',
 
   // accounts
   Accounts = '/crypto/accounts',
@@ -840,6 +867,7 @@ export type AccountModalTypes =
   | 'hide'
   | 'remove'
   | 'buy'
+  | 'swap'
   | 'explorer'
   | 'shield'
   | 'resetBirthday'
@@ -878,6 +906,11 @@ export type NavIDTypes =
   | 'bridge'
   | 'explore'
   | 'connections'
+  | 'privacy'
+  | 'approvals'
+  | 'private-balance'
+  | 'earn'
+  | 'stocks'
 
 export type AccountPageTabs =
   (typeof AccountPageTabs)[keyof typeof AccountPageTabs]
@@ -1071,6 +1104,7 @@ export const SwapProviderNameMapping = {
   [BraveWallet.SwapProvider.kCowSwap]: 'CoW Swap',
   [BraveWallet.SwapProvider.kJupiterLegacy]: 'Jupiter (Legacy)',
   [BraveWallet.SwapProvider.kZeroExLegacy]: '0x (Legacy)',
+  [BraveWallet.SwapProvider.kGasless]: 'Gasless',
 }
 
 export const SupportedSwapProviders = [
@@ -1080,6 +1114,7 @@ export const SupportedSwapProviders = [
   BraveWallet.SwapProvider.kLiFi,
   BraveWallet.SwapProvider.kSquid,
   BraveWallet.SwapProvider.kNearIntents,
+  BraveWallet.SwapProvider.kGasless,
 ]
 
 export type StorybookTransactionTypes = 'Send' | 'Swap' | 'Bridge' | 'Approve'

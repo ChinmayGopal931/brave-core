@@ -42,6 +42,9 @@ import {
 } from '../confirmation_token_info/confirmation_token_info'
 import { ConfirmationHeader } from '../confirmation_header/confirmation_header'
 import { LoadingPanel } from '../loading_panel/loading_panel'
+import {
+  TransactionPreview, //
+} from '../transaction_preview/transaction_preview'
 import { BottomSheet } from '../../shared/bottom_sheet/bottom_sheet'
 import {
   PendingTransactionDetails, //
@@ -62,6 +65,7 @@ import {
 import {
   OriginInfoCard, //
 } from '../origin_info_card/origin_info_card'
+import { TransactionSafetyChecks } from '../safety_checks/safety_checks'
 import {
   ApprovalForAllWarning, //
 } from '../approval_for_all_warning/approval_for_all_warning'
@@ -247,6 +251,13 @@ export function ConfirmSendTransaction() {
                 noBackground={true}
               />
             )}
+            {!isShieldingFunds && !isUnshieldingFunds && !isMigratingFunds && (
+              <TransactionSafetyChecks
+                transaction={selectedPendingTransaction}
+                ownAccountName={toAccount?.name}
+              />
+            )}
+            <TransactionPreview transaction={selectedPendingTransaction} />
             <InfoBox width='100%'>
               {/* Approval for all warning */}
               {isApprovalForAllTx && (

@@ -17,6 +17,13 @@ import {
   renderHookOptionsWithMockStore,
 } from '../../../utils/test-utils'
 import { BraveRewardsProxyOverrides } from '../../../constants/testing_types'
+import { getBraveRewardsProxy } from '../../async/brave_rewards_api_proxy'
+import { emptyRewardsInfo } from '../../async/base-query-cache'
+
+// hooks
+import { isWalletLockdownModeOn } from '../../hooks/use_wallet_privacy'
+
+jest.mock('../../hooks/use_wallet_privacy')
 
 const mockedRewardsData: BraveRewardsProxyOverrides = {
   externalWallet: {
@@ -91,6 +98,19 @@ describe('api slice Brave Rewards endpoints', () => {
       expect(error).not.toBeDefined()
       expect(isRewardsEnabled).toBeDefined()
       expect(isRewardsEnabled).toBe(mockedRewardsData.rewardsEnabled)
+    })
+    it('should not fetch the balance in lockdown mode', async () => {
+      jest.mocked(isWalletLockdownModeOn).mockResolvedValue(true)
+      const store = createMockStore({}, {}, mockedRewardsData)
+      const fetchBalance = jest.spyOn(getBraveRewardsProxy(), 'fetchBalance')
+
+      const { result } = renderHook(
+        () => useGetRewardsInfoQuery(),
+        renderHookOptionsWithMockStore(store),
+      )
+
+      await waitFor(() => expect(result.current.data).toEqual(emptyRewardsInfo))
+      expect(fetchBalance).not.toHaveBeenCalled()
     })
     it('should fetch & cache card verification', async () => {
       const store = createMockStore(

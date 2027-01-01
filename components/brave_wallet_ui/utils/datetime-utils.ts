@@ -69,6 +69,24 @@ export function formatDateAsRelative(
   return `${monthMap[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()}`
 }
 
+/** Writes a time span in one unit, like "3 hours". */
+export const formatDuration = (seconds: number) => {
+  const format = (value: number, unit: 'minute' | 'hour' | 'day') =>
+    new Intl.NumberFormat(navigator.language, {
+      style: 'unit',
+      unit,
+      unitDisplay: 'long',
+      maximumFractionDigits: 0,
+    }).format(value)
+  const minutes = Math.max(1, seconds / 60)
+  const hours = minutes / 60
+  return minutes < 90
+    ? format(minutes, 'minute')
+    : hours < 48
+      ? format(hours, 'hour')
+      : format(hours / 24, 'day')
+}
+
 export const formatTimelineDate = (date: Date, locale = 'default') => {
   const dateTimeFormatter = new Intl.DateTimeFormat(locale, {
     month: 'numeric',

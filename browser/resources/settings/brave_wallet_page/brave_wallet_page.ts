@@ -12,6 +12,9 @@ import {I18nMixin} from 'chrome://resources/cr_elements/i18n_mixin.js'
 import {WebUiListenerMixin} from '../web_ui_listener_mixin.js'
 import {PolymerElement} from 'chrome://resources/polymer/v3_0/polymer/polymer_bundled.min.js'
 
+// <if expr="enable_tor">
+import {BraveTorBrowserProxyImpl} from '../brave_tor_page/brave_tor_browser_proxy.js'
+// </if>
 import type {SettingsToggleButtonElement} from '../controls/settings_toggle_button.js'
 import {RouteObserverMixin, Router} from '../router.js'
 import {SettingsViewMixin} from '../settings_page/settings_view_mixin.js'
@@ -110,6 +113,23 @@ class SettingsBraveWalletPage extends SettingsBraveWalletPageBase {
       isZCashShieldedTxEnabled_: {
         type: Boolean
       },
+
+      // <if expr="enable_tor">
+      isTorEnabled_: {
+        type: Boolean,
+        value: false,
+      },
+
+      usesTor_: {
+        type: Boolean,
+        value: false,
+      },
+
+      isLockdownModeOn_: {
+        type: Boolean,
+        value: false,
+      },
+      // </if>
     }
   }
 
@@ -123,9 +143,39 @@ class SettingsBraveWalletPage extends SettingsBraveWalletPageBase {
   private declare showRestartToast_: boolean
   private declare isZCashShieldedTxEnabled_: boolean
   private declare isCardanoDAppSupportEnabled_: boolean
+  // <if expr="enable_tor">
+  private declare isTorEnabled_: boolean
+  private declare usesTor_: boolean
+  private declare isLockdownModeOn_: boolean
+  // </if>
 
   private browserProxy_: BraveWalletBrowserProxy =
     BraveWalletBrowserProxyImpl.getInstance()
+
+  // <if expr="enable_tor">
+  override connectedCallback() {
+    super.connectedCallback()
+    this.addWebUiListener('tor-enabled-changed', (enabled: boolean) => {
+      this.isTorEnabled_ = enabled
+    })
+    BraveTorBrowserProxyImpl.getInstance().isTorEnabled().then(enabled => {
+      this.isTorEnabled_ = enabled
+    })
+  }
+
+  private shouldShowTorOption_(isTorEnabled: boolean, isOn: boolean) {
+    // The wallet sends nothing without Tor while this is on, so it must be
+    // possible to turn it off.
+    return isTorEnabled || isOn
+  }
+
+  private onLockdownModeChange_() {
+    if (this.isLockdownModeOn_) {
+      // So that the end of lockdown mode doesn't show the IP address.
+      PrefService.getInstance().setPrefValue('brave.wallet.use_tor', true)
+    }
+  }
+  // </if>
 
   override ready() {
     super.ready()

@@ -14,9 +14,10 @@ namespace brave_domains {
 // owner. Feature-specific URLs should be colocated in their feature's target.
 
 // Returns the gate3 URL for the current environment.
-// Uses GetServicesDomain("gate3.wallet") with https:// scheme.
+// Uses GetServicesOrigin("gate3.wallet").
 //
 // Environment is selected via CLI switches:
+//   --brave-services-override-gate3.wallet=<url> (takes precedence)
 //   --env-gate3.wallet={dev,staging,prod}  (prefix-specific)
 //   --brave-services-env={dev,staging,prod} (global fallback)
 //

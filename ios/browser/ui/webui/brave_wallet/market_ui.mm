@@ -9,7 +9,7 @@
 
 #include "brave/components/brave_wallet/common/web_ui_constants.h"
 #include "brave/components/market_display/resources/grit/market_display_generated_map.h"
-#include "brave/ios/browser/ui/webui/untrusted_sanitized_image_source.h"
+#include "brave/ios/browser/ui/webui/brave_wallet/wallet_image_source.h"
 #include "brave/ios/web/webui/brave_web_ui_ios_data_source.h"
 #include "brave/ios/web/webui/brave_webui_utils.h"
 #include "components/grit/brave_components_resources.h"
@@ -52,7 +52,8 @@ UntrustedMarketUI::UntrustedMarketUI(web::WebUIIOS* web_ui, const GURL& url)
   untrusted_source->OverrideContentSecurityPolicy(
       network::mojom::CSPDirectiveName::ImgSrc,
       std::string("img-src 'self' https://assets.cgproxy.brave.com "
-                  "chrome-untrusted://resources chrome-untrusted://image;"));
+                  "chrome-untrusted://resources "
+                  "chrome-untrusted://wallet-image;"));
 
   untrusted_source->AddResourcePath("load_time_data_deprecated.js",
                                     IDR_WEBUI_JS_LOAD_TIME_DATA_DEPRECATED_JS);
@@ -66,8 +67,8 @@ UntrustedMarketUI::UntrustedMarketUI(web::WebUIIOS* web_ui, const GURL& url)
                               kUntrustedMarketURL);
 
   auto* profile = ProfileIOS::FromWebUIIOS(web_ui);
-  web::URLDataSourceIOS::Add(profile,
-                             new UntrustedSanitizedImageSource(profile));
+  web::URLDataSourceIOS::Add(
+      profile, new brave_wallet::UntrustedWalletImageSource(profile));
 }
 
 UntrustedMarketUI::~UntrustedMarketUI() = default;

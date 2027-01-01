@@ -54,15 +54,15 @@ describe('Checking URL is remote image or not', () => {
 })
 
 describe('sanitizeImageURL', () => {
-  test('HTTPS URL should be wrapped in chrome://image proxy', () => {
+  test('HTTPS URL should be wrapped in chrome://wallet-image proxy', () => {
     expect(sanitizeImageURL('https://example.com/logo.png')).toEqual(
-      'chrome://image?url=https%3A%2F%2Fexample.com%2Flogo.png&staticEncode=true',
+      'chrome://wallet-image?url=https%3A%2F%2Fexample.com%2Flogo.png&staticEncode=true',
     )
   })
 
-  test('HTTP URL should be wrapped in chrome://image proxy', () => {
+  test('HTTP URL should be wrapped in chrome://wallet-image proxy', () => {
     expect(sanitizeImageURL('http://example.com/logo.png')).toEqual(
-      'chrome://image?url=http%3A%2F%2Fexample.com%2Flogo.png&staticEncode=true',
+      'chrome://wallet-image?url=http%3A%2F%2Fexample.com%2Flogo.png&staticEncode=true',
     )
   })
 

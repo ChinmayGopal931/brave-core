@@ -17,6 +17,11 @@ import {
   getCoinFromTxDataUnion, //
 } from '../../../../utils/network-utils'
 
+// Hooks
+import {
+  usePendingTransactions, //
+} from '$wallet/common/hooks/use-pending-transaction'
+
 // Components
 import {
   PostConfirmationHeader, //
@@ -34,6 +39,7 @@ import {
 } from '../common/common.style'
 import { Column, Row, Text, VerticalSpace } from '../../../shared/style'
 import {
+  getZCashLookupMessage,
   isBridgeTransaction,
   isSwapTransaction,
 } from '../../../../utils/tx-utils'
@@ -58,13 +64,18 @@ export const TransactionSubmittedOrSigned = (props: Props) => {
   // State
   const [showSpeedUpAlert, setShowSpeedupAlert] = React.useState<boolean>(false)
 
+  // Hooks
+  const { transactionsQueueLength } = usePendingTransactions()
+
   // Computed
+  const hasMoreTransactions = transactionsQueueLength >= 1
   const isBridge = isBridgeTransaction(transaction)
   const isSwap = isSwapTransaction(transaction)
   const isSwapOrBridge = isBridge || isSwap
   const isERC20Approval =
     transaction.txType === BraveWallet.TransactionType.ERC20Approve
   const txCoinType = getCoinFromTxDataUnion(transaction.txDataUnion)
+  const zcashLookup = getZCashLookupMessage(transaction)
 
   // Memos
   const statusIconName = React.useMemo(() => {
@@ -116,7 +127,7 @@ export const TransactionSubmittedOrSigned = (props: Props) => {
           {txCoinType === BraveWallet.CoinType.ETH && showSpeedUpAlert ? (
             <SpeedUpAlert transaction={transaction} />
           ) : (
-            <VerticalSpace space='114px' />
+            <VerticalSpace space={zcashLookup ? '48px' : '114px'} />
           )}
           <LoadingRing>
             <StatusIcon name={statusIconName} />
@@ -132,6 +143,16 @@ export const TransactionSubmittedOrSigned = (props: Props) => {
             transaction={transaction}
             swapStatus={swapStatus}
           />
+          {zcashLookup && (
+            <Text
+              role='status'
+              textSize='12px'
+              textColor='secondary'
+              isBold={false}
+            >
+              {zcashLookup}
+            </Text>
+          )}
           {isSwapOrBridge && swapStatus?.internalStatus && (
             <InternalStatusText>{swapStatus.internalStatus}</InternalStatusText>
           )}
@@ -150,14 +171,22 @@ export const TransactionSubmittedOrSigned = (props: Props) => {
           {getLocale(S.BRAVE_WALLET_SAFELY_DISMISS_WINDOW)}
         </Text>
         <Row gap='8px'>
+          {txCoinType !== BraveWallet.CoinType.ZEC && (
+            <LeoButton
+              kind='plain'
+              onClick={onShowCancelTransaction}
+            >
+              {getLocale(S.BRAVE_WALLET_TRANSACTION_CANCEL)}
+            </LeoButton>
+          )}
           <LeoButton
-            kind='plain'
-            onClick={onShowCancelTransaction}
+            onClick={hasMoreTransactions ? onClose : onClickViewInActivity}
           >
-            {getLocale(S.BRAVE_WALLET_TRANSACTION_CANCEL)}
-          </LeoButton>
-          <LeoButton onClick={onClickViewInActivity}>
-            {getLocale(S.BRAVE_WALLET_VIEW_IN_ACTIVITY)}
+            {getLocale(
+              hasMoreTransactions
+                ? S.BRAVE_WALLET_BUTTON_NEXT
+                : S.BRAVE_WALLET_VIEW_IN_ACTIVITY,
+            )}
           </LeoButton>
         </Row>
       </Column>

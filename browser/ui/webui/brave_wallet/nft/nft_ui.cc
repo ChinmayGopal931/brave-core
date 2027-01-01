@@ -7,7 +7,7 @@
 
 #include <string>
 
-#include "brave/browser/ui/webui/untrusted_sanitized_image_source.h"
+#include "brave/browser/ui/webui/brave_wallet/wallet_image_source.h"
 #include "brave/components/brave_wallet/common/web_ui_constants.h"
 #include "brave/components/nft_display/resources/grit/nft_display_generated_map.h"
 #include "chrome/browser/profiles/profile.h"
@@ -56,11 +56,12 @@ UntrustedNftUI::UntrustedNftUI(content::WebUI* web_ui)
   untrusted_source->OverrideContentSecurityPolicy(
       network::mojom::CSPDirectiveName::ImgSrc,
       std::string("img-src 'self' chrome-untrusted://resources "
-                  "chrome-untrusted://image;"));
+                  "chrome-untrusted://wallet-image;"));
 
   Profile* profile = Profile::FromWebUI(web_ui);
-  content::URLDataSource::Add(
-      profile, std::make_unique<UntrustedSanitizedImageSource>(profile));
+  content::URLDataSource::Add(profile,
+                              std::make_unique<brave_wallet::WalletImageSource>(
+                                  profile, /*serve_untrusted=*/true));
 }
 
 UntrustedNftUI::~UntrustedNftUI() = default;

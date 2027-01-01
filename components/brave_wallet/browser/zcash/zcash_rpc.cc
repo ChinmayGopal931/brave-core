@@ -26,6 +26,10 @@ namespace {
 
 constexpr size_t kMaxBodySize = 5000;
 
+// The size of a transaction is only limited by the size of a block, 2'000'000
+// bytes. Leaves room for the gRPC and protobuf framing.
+constexpr size_t kMaxTransactionBodySize = 2'000'100;
+
 // Checks if provided stream contains any messages.
 class IsKnownAddressTxStreamHandler : public GRrpcMessageStreamHandler {
  public:
@@ -504,7 +508,7 @@ void ZCashRpc::GetTransaction(const std::string& chain_id,
       base::BindOnce(&ZCashRpc::OnGetTransactionResponse,
                      weak_ptr_factory_.GetWeakPtr(), std::move(callback),
                      url_loader_ptr),
-      200000 /* custom amount since transaction may contain orchard part */);
+      kMaxTransactionBodySize);
 }
 
 void ZCashRpc::GetCompactBlocks(const std::string& chain_id,

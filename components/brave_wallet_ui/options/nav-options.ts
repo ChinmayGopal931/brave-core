@@ -4,6 +4,12 @@
 // you can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Utils
+import {
+  isEarnEnabled,
+  isPrivacyPageAvailable,
+  isPrivateBalanceEnabled,
+  isStocksEnabled,
+} from '../utils/feature_utils'
 import { isPersistanceOfPanelProhibited } from '../utils/local-storage-utils'
 
 // Types
@@ -124,6 +130,34 @@ const ExploreNavOption: NavOption = {
   route: WalletRoutes.Explore,
 }
 
+const PrivateBalanceNavOption: NavOption = {
+  id: 'private-balance',
+  name: S.BRAVE_WALLET_TOP_NAV_PRIVATE_BALANCE,
+  icon: 'shield-done',
+  route: WalletRoutes.PrivateBalance,
+}
+
+const PrivacyNavOption: NavOption = {
+  id: 'privacy',
+  name: S.BRAVE_WALLET_TOP_NAV_PRIVACY,
+  icon: 'product-tor',
+  route: WalletRoutes.Privacy,
+}
+
+const EarnNavOption: NavOption = {
+  id: 'earn',
+  name: S.BRAVE_WALLET_TOP_NAV_EARN,
+  icon: 'hand-coins',
+  route: WalletRoutes.Earn,
+}
+
+const StocksNavOption: NavOption = {
+  id: 'stocks',
+  name: S.BRAVE_WALLET_TOP_NAV_STOCKS,
+  icon: 'graph',
+  route: WalletRoutes.Stocks,
+}
+
 export const PanelNavOptions: NavOption[] = [
   {
     id: 'portfolio',
@@ -160,6 +194,14 @@ export const NavOptions: NavOption[] = [
     route: WalletRoutes.Accounts,
   },
   ExploreNavOption,
+  ...(isPrivateBalanceEnabled() ? [PrivateBalanceNavOption] : []),
+  {
+    id: 'approvals',
+    name: S.BRAVE_WALLET_TOP_NAV_APPROVALS,
+    icon: 'contract',
+    route: WalletRoutes.Approvals,
+  },
+  ...(isPrivacyPageAvailable() ? [PrivacyNavOption] : []),
 ]
 
 export const AllNavOptions: NavOption[] = [
@@ -190,6 +232,8 @@ export const ExploreNavOptions: NavOption[] = [
     icon: 'discover',
     route: WalletRoutes.Market,
   },
+  ...(isEarnEnabled() ? [EarnNavOption] : []),
+  ...(isStocksEnabled() ? [StocksNavOption] : []),
 ]
 
 export const PortfolioAssetOptions: NavOption[] = [

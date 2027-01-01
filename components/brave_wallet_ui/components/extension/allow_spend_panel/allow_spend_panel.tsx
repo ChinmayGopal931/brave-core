@@ -20,6 +20,10 @@ import Amount from '../../../utils/amount'
 
 // Components
 import { OriginInfoCard } from '../origin_info_card/origin_info_card'
+import {
+  SiteSafetyChecks,
+  SpenderSafetyChecks,
+} from '../safety_checks/safety_checks'
 import { EditSpendLimit } from '../edit_spend_permissions/edit_spend_limit'
 import { BottomSheet } from '../../shared/bottom_sheet/bottom_sheet'
 import {
@@ -37,6 +41,9 @@ import {
   AdvancedTransactionSettings, //
 } from '../advanced_transaction_settings/advanced_transaction_settings'
 import { LoadingPanel } from '../loading_panel/loading_panel'
+import {
+  TransactionPreview, //
+} from '../transaction_preview/transaction_preview'
 import {
   ConfirmRejectButtons, //
 } from '../confirm_reject_buttons/confirm_reject_buttons'
@@ -190,6 +197,22 @@ export const AllowSpendPanel = () => {
                     {getLocale(S.BRAVE_WALLET_EDIT_PERMISSIONS_TITLE)}
                   </Button>
                 </Row>
+
+                {selectedPendingTransaction.dappOriginInfo && (
+                  <SiteSafetyChecks
+                    originInfo={selectedPendingTransaction.dappOriginInfo}
+                  />
+                )}
+                <SpenderSafetyChecks
+                  spender={transactionDetails.approvalTarget ?? ''}
+                  chainId={selectedPendingTransaction.chainId}
+                  tokenAddress={
+                    selectedPendingTransaction.effectiveRecipient ?? ''
+                  }
+                  allowance={selectedPendingTransaction.txArgs[1]}
+                />
+
+                <TransactionPreview transaction={selectedPendingTransaction} />
 
                 {/* Network info box */}
                 <InfoBox width='100%'>

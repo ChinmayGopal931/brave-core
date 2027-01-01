@@ -22,7 +22,10 @@ import { usePortfolioAssets } from './use_portfolio_assets'
 // mocks
 import { mockAccount } from '../constants/mocks'
 import { mockEthMainnet } from '../../stories/mock-data/mock-networks'
-import { mockBasicAttentionToken } from '../../stories/mock-data/mock-asset-options'
+import {
+  mockBasicAttentionToken,
+  mockUSDCoin,
+} from '../../stories/mock-data/mock-asset-options'
 import { BraveWallet, WalletState } from '../../constants/types'
 import { WalletApiDataOverrides } from '../../constants/testing_types'
 import { LOCAL_STORAGE_KEYS } from '../constants/local-storage-keys'
@@ -116,6 +119,36 @@ describe('usePortfolioAssets hook', () => {
     )
     expect(result.current.usersFilteredAccounts).toHaveLength(1)
     expect(result.current.visiblePortfolioNetworks).toHaveLength(1)
+  })
+
+  it('leaves out the assets that the user does not own', async () => {
+    const tokens = [mockBasicAttentionToken, mockUSDCoin]
+    const tokenBalanceRegistry = createTokenBalanceRegistry()
+    setBalance({
+      accountId: mockAccount.accountId,
+      balance: '0',
+      chainId: mockUSDCoin.chainId,
+      coinType: mockUSDCoin.coin,
+      contractAddress: mockUSDCoin.contractAddress,
+      tokenId: '',
+      tokenBalancesRegistry: tokenBalanceRegistry,
+      zcashTokenType: BraveWallet.ZCashTokenType.kNone,
+    })
+    const store = createPortfolioStore({
+      userAssets: tokens,
+      blockchainTokens: tokens,
+      tokenBalanceRegistry,
+    })
+    const { result } = renderHook(
+      () => usePortfolioAssets(),
+      renderHookOptionsWithMockStore(store),
+    )
+
+    await waitFor(() => {
+      expect(
+        result.current.visibleAssetOptions.map(({ asset }) => asset.symbol),
+      ).toEqual(['BAT'])
+    })
   })
 
   it('returns a zero fiat total when there are no user assets', async () => {

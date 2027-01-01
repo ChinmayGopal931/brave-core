@@ -21,12 +21,19 @@ import {
   usePortfolioAccounts, //
 } from '../../common/hooks/use_portfolio_accounts'
 
+// Utils
+import {
+  isEarnEnabled,
+  isPrivacyPageAvailable,
+  isPrivateBalanceEnabled,
+  isStocksEnabled,
+} from '$wallet/utils/feature_utils'
+
 // Styles
 import { DefaultPageWrapper } from '../../components/shared/style'
 
 // Components
 import { WalletPageLayout } from '$wallet/page/components/wallet_page_layout/wallet_page_layout'
-import { ExploreWeb3Header } from '$wallet/page/components/card_headers/explorer_web3_header'
 import {
   EditVisibleAssetsModal, //
 } from '../../components/desktop/popup-modals/edit-visible-assets-modal/index'
@@ -57,7 +64,15 @@ import { MarketAssetDetails } from '../screens/market/market_asset_details'
 import { AccountsOverview } from '../screens/accounts_overview/accounts_overview'
 import { AccountDetails } from '../screens/account_details/account_details'
 import { Swap } from '../screens/swap/swap'
+import { Privacy } from '../screens/privacy/privacy'
+import { Approvals } from '../screens/approvals/approvals'
+import { Earn } from '../screens/earn/earn'
+import { ExplorePage } from '../screens/explore/explore_page'
+import {
+  PrivateBalance, //
+} from '../screens/private_balance/private_balance'
 import { SendScreen } from '../screens/send/send_screen/send_screen'
+import { Stocks } from '../screens/stocks/stocks'
 
 export const UnlockedWalletRoutes = () => {
   // Selectors
@@ -205,16 +220,22 @@ export const UnlockedWalletRoutes = () => {
           path={WalletRoutes.Market}
           exact={true}
         >
-          <WalletPageWrapper
-            wrapContentInBox
-            cardHeader={<ExploreWeb3Header />}
-            useCardInPanel={true}
-          >
-            <DefaultPageWrapper>
-              <MarketView />
-            </DefaultPageWrapper>
-          </WalletPageWrapper>
+          <ExplorePage>
+            <MarketView />
+          </ExplorePage>
         </Route>
+
+        {isEarnEnabled() && (
+          <Route path={WalletRoutes.Earn}>
+            <Earn />
+          </Route>
+        )}
+
+        {isStocksEnabled() && (
+          <Route path={WalletRoutes.Stocks}>
+            <Stocks />
+          </Route>
+        )}
 
         <Route
           path={WalletRoutes.MarketSub}
@@ -225,6 +246,22 @@ export const UnlockedWalletRoutes = () => {
               <MarketAssetDetails />
             </DefaultPageWrapper>
           </WalletPageWrapper>
+        </Route>
+
+        {isPrivacyPageAvailable() && (
+          <Route path={WalletRoutes.Privacy}>
+            <Privacy />
+          </Route>
+        )}
+
+        {isPrivateBalanceEnabled() && (
+          <Route path={WalletRoutes.PrivateBalance}>
+            <PrivateBalance />
+          </Route>
+        )}
+
+        <Route path={WalletRoutes.Approvals}>
+          <Approvals />
         </Route>
 
         <Route

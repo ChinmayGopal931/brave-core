@@ -16,6 +16,13 @@ import {
 } from '../constants/types'
 import { LOCAL_STORAGE_KEYS } from '../common/constants/local-storage-keys'
 import { SUPPORT_LINKS } from '../common/constants/support_links'
+import type { EarnOptionId } from '../options/earn_options'
+import {
+  isEarnEnabled,
+  isPrivacyPageAvailable,
+  isPrivateBalanceEnabled,
+  isStocksEnabled,
+} from './feature_utils'
 
 // Proxy
 import getWalletPageApiProxy from '../page/wallet_page_api_proxy'
@@ -51,7 +58,7 @@ export function isPersistableSessionRoute(
     return false
   }
   const routePath = getWalletLocationPathname(route)
-  const isPersistableInPanel =
+  return (
     /**
      * Insure that the Accounts route is an exact match.
      */
@@ -127,11 +134,6 @@ export function isPersistableSessionRoute(
      * collectionName and can not be exact matched.
      */
     || route.includes(WalletRoutes.PortfolioNFTCollectionsStart)
-  if (isPanel && !isSidePanel) {
-    return isPersistableInPanel
-  }
-  return (
-    isPersistableInPanel
     /**
      * The Swap route uses a query param to determine the
      * fromToken and toToken and can not be exact matched.
@@ -147,6 +149,14 @@ export function isPersistableSessionRoute(
      * fromToken and toToken and can not be exact matched.
      */
     || route.includes(WalletRoutes.Bridge)
+    || routePath === WalletRoutes.Approvals
+    /**
+     * These pages only exist while their feature is available.
+     */
+    || (isEarnEnabled() && routePath === WalletRoutes.Earn)
+    || (isStocksEnabled() && routePath === WalletRoutes.Stocks)
+    || (isPrivateBalanceEnabled() && routePath === WalletRoutes.PrivateBalance)
+    || (isPrivacyPageAvailable() && routePath === WalletRoutes.Privacy)
   )
 }
 
@@ -341,21 +351,19 @@ export const makeSwapOrBridgeRoute = ({
       }
     : toAccountIdParams
 
-  const fromShieldedParams =
-    fromToken.zcashTokenType !== BraveWallet.ZCashTokenType.kNone
-      ? {
-          ...toTokenParams,
-          fromZcashTokenType: String(fromToken.zcashTokenType),
-        }
-      : toTokenParams
+  const fromShieldedParams = fromToken.zcashTokenType
+    ? {
+        ...toTokenParams,
+        fromZcashTokenType: String(fromToken.zcashTokenType),
+      }
+    : toTokenParams
 
-  const allParams =
-    toToken && toToken.zcashTokenType !== BraveWallet.ZCashTokenType.kNone
-      ? {
-          ...fromShieldedParams,
-          toZcashTokenType: String(toToken.zcashTokenType),
-        }
-      : fromShieldedParams
+  const allParams = toToken?.zcashTokenType
+    ? {
+        ...fromShieldedParams,
+        toZcashTokenType: String(toToken.zcashTokenType),
+      }
+    : fromShieldedParams
 
   const params = new URLSearchParams(allParams)
 
@@ -367,6 +375,15 @@ export const makeSwapOrBridgeRoute = ({
 export const makeTransactionDetailsRoute = (transactionId: string) => {
   return WalletRoutes.PortfolioActivity + `#${transactionId}`
 }
+
+export const makeEarnRoute = (optionId: EarnOptionId, accountKey?: string) =>
+  `${WalletRoutes.Earn}?${new URLSearchParams({
+    option: optionId,
+    ...(accountKey && { account: accountKey }),
+  })}`
+
+export const makeStockRoute = (ticker: string) =>
+  `${WalletRoutes.Stocks}?stock=${encodeURIComponent(ticker)}`
 
 export const makePortfolioAssetRoute = (isNft: boolean, assetId: string) => {
   return (
@@ -421,6 +438,14 @@ export function openTab(url: string) {
 // Wallet Page Tabs
 export const openWalletRouteTab = (route: WalletRoutes | string) => {
   openTab(`${WalletOrigin}${route}`)
+}
+
+/** Opens `route` in a tab, with the query if it's the current page. */
+export const expandWalletRoute = (
+  route: WalletRoutes,
+  { pathname, search }: { pathname: string; search: string },
+) => {
+  openWalletRouteTab(pathname === route ? `${route}${search}` : route)
 }
 
 // Settings tabs

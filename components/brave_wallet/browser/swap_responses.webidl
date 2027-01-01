@@ -111,7 +111,8 @@ enum Gate3Provider {
   "ZERO_EX",
   "JUPITER",
   "LIFI",
-  "SQUID"
+  "SQUID",
+  "GASLESS"
 };
 
 dictionary Gate3ChainSpec {
@@ -165,6 +166,21 @@ dictionary Gate3SwapZCashTransactionParams {
   required DOMString to;
   required DOMString value;
   required DOMString refundTo;
+};
+
+dictionary Gate3SwapGaslessTransactionParams {
+  required Gate3ChainSpec chain;
+  required DOMString contract;
+  required DOMString user;
+  required DOMString sellToken;
+  required DOMString sellAmount;
+  required DOMString buyToken;
+  required DOMString minBuyAmount;
+  required DOMString recipient;
+  required DOMString networkFee;
+  required DOMString swapFee;
+  required DOMString deadline;
+  required DOMString salt;
 };
 
 dictionary Gate3SwapTool {
@@ -225,6 +241,7 @@ dictionary Gate3SwapRoute {
   //  - Gate3SwapBitcoinTransactionParams
   //  - Gate3SwapCardanoTransactionParams
   //  - Gate3SwapZCashTransactionParams
+  //  - Gate3SwapGaslessTransactionParams
   //
   // Schema:
   //  {
@@ -233,6 +250,7 @@ dictionary Gate3SwapRoute {
   //    bitcoin: Gate3SwapBitcoinTransactionParams or null
   //    cardano: Gate3SwapCardanoTransactionParams or null
   //    zcash: Gate3SwapZCashTransactionParams or null
+  //    gasless: Gate3SwapGaslessTransactionParams or null
   //  }
   required any transactionParams;
 
@@ -243,6 +261,10 @@ dictionary Gate3SwapRoute {
 
 dictionary Gate3Quote {
   required sequence<Gate3SwapRoute> routes;
+};
+
+dictionary Gate3GaslessSwapResponse {
+  required DOMString txHash;
 };
 
 enum Gate3StatusCode {

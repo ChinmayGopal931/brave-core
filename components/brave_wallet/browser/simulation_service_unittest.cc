@@ -9,8 +9,12 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <tuple>
 #include <utility>
+#include <vector>
 
+#include "base/strings/strcat.h"
 #include "base/test/bind.h"
 #include "base/test/mock_callback.h"
 #include "base/test/scoped_feature_list.h"
@@ -23,13 +27,17 @@
 #include "brave/components/brave_wallet/browser/eth_transaction.h"
 #include "brave/components/brave_wallet/browser/eth_tx_meta.h"
 #include "brave/components/brave_wallet/browser/json_rpc_service.h"
+#include "brave/components/brave_wallet/browser/json_rpc_service_test_utils.h"
 #include "brave/components/brave_wallet/browser/network_manager.h"
 #include "brave/components/brave_wallet/browser/pref_names.h"
 #include "brave/components/brave_wallet/browser/solana_transaction.h"
 #include "brave/components/brave_wallet/browser/solana_tx_meta.h"
 #include "brave/components/brave_wallet/browser/test_utils.h"
+#include "brave/components/brave_wallet/browser/tx_manager.h"
+#include "brave/components/brave_wallet/browser/tx_service.h"
 #include "brave/components/brave_wallet/common/brave_wallet.mojom.h"
 #include "brave/components/brave_wallet/common/features.h"
+#include "brave/components/brave_wallet/common/hex_utils.h"
 #include "brave/components/brave_wallet/common/test_utils.h"
 #include "components/grit/brave_components_strings.h"
 #include "components/sync_preferences/testing_pref_service_syncable.h"
@@ -38,6 +46,7 @@
 #include "services/network/test/test_utils.h"
 #include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
+#include "third_party/abseil-cpp/absl/strings/str_format.h"
 #include "ui/base/l10n/l10n_util.h"
 
 using base::test::ParseJson;
@@ -105,12 +114,105 @@ class SimulationServiceUnitTest : public testing::Test {
     return network_manager_->GetNetworkURL(chain_id, coin);
   }
 
-  void SetInterceptor(const std::string& content) {
+  void SetInterceptor(const std::string& content, bool provide_block = true) {
     url_loader_factory_.SetInterceptor(base::BindLambdaForTesting(
-        [&, content](const network::ResourceRequest& request) {
+        [&, content, provide_block](const network::ResourceRequest& request) {
           url_loader_factory_.ClearResponses();
-          url_loader_factory_.AddResponse(request.url.spec(), content);
+          url_loader_factory_.AddResponse(
+              request.url.spec(),
+              provide_block && request.headers.GetHeader("X-Eth-Method") ==
+                                   "eth_blockNumber"
+                  ? R"({"jsonrpc":"2.0","id":1,"result":"0x123"})"
+                  : content);
         }));
+  }
+
+  // Answers eth_simulateV1 request N with `responses[N]`, and records the
+  // requests.
+  void SetSequentialInterceptor(const std::vector<std::string>* responses,
+                                std::vector<base::Value>* requests,
+                                const std::string& nonce = "0x8") {
+    url_loader_factory_.SetInterceptor(base::BindLambdaForTesting(
+        [this, responses, requests,
+         nonce](const network::ResourceRequest& request) {
+          const auto method = request.headers.GetHeader("X-Eth-Method");
+          if (method == "eth_blockNumber") {
+            url_loader_factory_.ClearResponses();
+            url_loader_factory_.AddResponse(
+                request.url.spec(),
+                R"({"jsonrpc":"2.0","id":1,"result":"0x123"})");
+            return;
+          }
+          if (method == "eth_getTransactionCount" ||
+              method == "eth_simulateV1") {
+            // Both passes and the nonce lookup must use the same height.
+            const auto body = ParseJson(GetRpcRequestBody(request));
+            const auto* params = body.GetDict().FindList("params");
+            ASSERT_TRUE(params);
+            ASSERT_EQ(params->size(), 2u);
+            EXPECT_EQ((*params)[1].GetString(), "0x123");
+          }
+          if (method == "eth_getTransactionCount") {
+            url_loader_factory_.ClearResponses();
+            url_loader_factory_.AddResponse(
+                request.url.spec(),
+                absl::StrFormat(R"({"jsonrpc":"2.0","id":1,"result":"%s"})",
+                                nonce));
+            return;
+          }
+          if (method != "eth_simulateV1") {
+            return;
+          }
+          requests->push_back(ParseJson(GetRpcRequestBody(request)));
+          url_loader_factory_.ClearResponses();
+          if (requests->size() > responses->size()) {
+            ADD_FAILURE() << "Unexpected eth_simulateV1 call";
+            url_loader_factory_.AddResponse(request.url.spec(), "{}");
+            return;
+          }
+          url_loader_factory_.AddResponse(request.url.spec(),
+                                          (*responses)[requests->size() - 1]);
+        }));
+  }
+
+  mojom::TransactionInfoPtr MakeEthTxInfo() {
+    auto tx = EthTransaction::FromTxData(mojom::TxData::New(
+        mojom::kMainnetChainId, "0x09", "0x4a817c800", "0x5208",
+        "0x7a250d5630b4cf539739df2c5dacb4c659f2488d", "0x1",
+        std::vector<uint8_t>{0x01, 0x02}));
+    EthTxMeta meta(EthAccountId(0), std::make_unique<EthTransaction>(*tx));
+    meta.set_chain_id(mojom::kMainnetChainId);
+    return meta.ToTransactionInfo();
+  }
+
+  void AddEthTx(mojom::TransactionStatus status,
+                const std::string& value,
+                const std::string& nonce = "0x8") {
+    // Transaction storage opens asynchronously.
+    task_environment_.RunUntilIdle();
+    auto tx = EthTransaction::FromTxData(mojom::TxData::New(
+        mojom::kMainnetChainId, nonce, "0x4a817c800", "0x5208",
+        "0x7a250d5630b4cf539739df2c5dacb4c659f2488d", value,
+        std::vector<uint8_t>()));
+    EthTxMeta meta(EthAccountId(0), std::make_unique<EthTransaction>(*tx));
+    meta.set_id(value);
+    meta.set_chain_id(mojom::kMainnetChainId);
+    meta.set_status(status);
+    TxManager& tx_manager = *brave_wallet_service_->tx_service()->GetTxManager(
+        mojom::CoinType::ETH);
+    ASSERT_TRUE(tx_manager.tx_state_manager().AddOrUpdateTx(meta));
+  }
+
+  std::tuple<mojom::EvmSimulationResultPtr, mojom::ProviderError, std::string>
+  SimulateEvmTransaction(const std::string& nonce = "") {
+    auto tx_info = MakeEthTxInfo();
+    tx_info->tx_data_union->get_eth_tx_data_1559()->base_data->nonce = nonce;
+    base::test::TestFuture<mojom::EvmSimulationResultPtr, mojom::ProviderError,
+                           const std::string&>
+        future;
+    simulation_service_->SimulateEvmTransactionInternal(std::move(tx_info),
+                                                        future.GetCallback());
+    return future.Take();
   }
 
   void SetInterceptors(std::map<GURL, std::string> responses) {
@@ -848,6 +950,253 @@ TEST_F(SimulationServiceUnitTest, ScanSolanaTransactionNullParams) {
   EXPECT_FALSE(response);
   EXPECT_EQ(error_response, "");
   EXPECT_EQ(error_string, l10n_util::GetStringUTF8(IDS_WALLET_INTERNAL_ERROR));
+}
+
+namespace {
+
+// Left-pads a hex value or address to a 32 byte word.
+std::string Word(std::string_view hex) {
+  std::string word;
+  EXPECT_TRUE(PadHexEncodedParameter(hex, &word));
+  return word;
+}
+
+}  // namespace
+
+TEST_F(SimulationServiceUnitTest, SimulateEvmTransaction) {
+  // A native transfer of 1 wei from the sender.
+  SetInterceptor(absl::StrFormat(
+      R"({"jsonrpc":"2.0","id":1,"result":[{"calls":[{"status":"0x1",
+          "logs":[{"address":"%s","topics":[
+            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+            "%s",
+            "0x0000000000000000000000007a250d5630b4cf539739df2c5dacb4c659f2488d"],
+          "data":"%s"}]}]}]})",
+      "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      Word(EthAccount(0)->address), Word("0x1")));
+
+  auto [result, error, error_message] = SimulateEvmTransaction();
+
+  EXPECT_EQ(error, mojom::ProviderError::kSuccess);
+  EXPECT_EQ(error_message, "");
+  ASSERT_TRUE(result);
+  EXPECT_TRUE(result->success);
+  ASSERT_EQ(result->balance_changes.size(), 1u);
+  EXPECT_EQ(result->balance_changes[0],
+            mojom::EvmSimulationBalanceChange::New(
+                mojom::EvmSimulationAssetKind::kNative, "", "", "0x1", false));
+}
+
+// Tokens the transaction moves are simulated again between reads of their
+// balances, which win over the logged amounts.
+TEST_F(SimulationServiceUnitTest, SimulateEvmTransactionProbesBalances) {
+  constexpr char kToken[] = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
+  // The sender receives 100 of a token that keeps 2 as a fee.
+  const std::string tx_call = absl::StrFormat(
+      R"({"status":"0x1","logs":[{"address":"%s","topics":[
+          "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+          "0x0000000000000000000000007a250d5630b4cf539739df2c5dacb4c659f2488d",
+          "%s"],
+        "data":"%s"}]})",
+      kToken, Word(EthAccount(0)->address), Word("0x64"));
+  std::vector<std::string> responses = {
+      absl::StrFormat(R"({"jsonrpc":"2.0","id":1,"result":[{"calls":[%s]}]})",
+                      tx_call),
+      absl::StrFormat(R"({"jsonrpc":"2.0","id":1,"result":[{"calls":[
+            {"status":"0x1","returnData":"%s"}, %s,
+            {"status":"0x1","returnData":"%s"}]}]})",
+                      Word("0x0"), tx_call, Word("0x62"))};
+  std::vector<base::Value> requests;
+  SetSequentialInterceptor(&responses, &requests);
+  // The first block of request `index`, or null if the request has none.
+  auto get_block = [&requests](size_t index) -> const base::DictValue* {
+    const auto* params = requests[index].GetDict().FindList("params");
+    if (!params || params->empty() || !params->front().is_dict()) {
+      return nullptr;
+    }
+    const auto* blocks = params->front().GetDict().FindList("blockStateCalls");
+    if (!blocks || blocks->empty()) {
+      return nullptr;
+    }
+    return blocks->front().GetIfDict();
+  };
+
+  auto [result, error, error_message] = SimulateEvmTransaction();
+
+  EXPECT_EQ(error, mojom::ProviderError::kSuccess);
+  ASSERT_TRUE(result);
+  EXPECT_TRUE(result->success);
+  ASSERT_EQ(result->balance_changes.size(), 1u);
+  EXPECT_EQ(
+      result->balance_changes[0],
+      mojom::EvmSimulationBalanceChange::New(
+          mojom::EvmSimulationAssetKind::kErc20, kToken, "", "0x62", true));
+
+  ASSERT_EQ(requests.size(), 2u);
+  const auto* first_block = get_block(0);
+  const auto* second_block = get_block(1);
+  ASSERT_TRUE(first_block);
+  ASSERT_TRUE(second_block);
+  const auto* first_calls = first_block->FindList("calls");
+  const auto* second_calls = second_block->FindList("calls");
+  ASSERT_TRUE(first_calls);
+  ASSERT_TRUE(second_calls);
+  ASSERT_EQ(first_calls->size(), 1u);
+  ASSERT_EQ(second_calls->size(), 3u);
+  EXPECT_EQ((*second_calls)[1], (*first_calls)[0]);
+  EXPECT_EQ((*second_calls)[0], (*second_calls)[2]);
+  // The probes read the token's balanceOf through the probe contract, which
+  // only the second request places.
+  const auto probe_data = (*second_calls)[0].GetDict().FindStr("data");
+  ASSERT_TRUE(probe_data);
+  EXPECT_TRUE(probe_data->starts_with(base::StrCat({kToken, "70a08231"})));
+  EXPECT_TRUE(second_block->FindDict("stateOverrides"));
+  EXPECT_FALSE(first_block->FindDict("stateOverrides"));
+
+  // The node answered, but couldn't read the token's final balance.
+  requests.clear();
+  responses[1] = absl::StrFormat(
+      R"({"jsonrpc":"2.0","id":1,"result":[{"calls":[
+          {"status":"0x1","returnData":"%s"}, %s, {"status":"0x0"}]}]})",
+      Word("0x0"), tx_call);
+  std::tie(result, error, error_message) = SimulateEvmTransaction();
+  EXPECT_FALSE(result);
+  EXPECT_EQ(error, mojom::ProviderError::kParsingError);
+
+  // The second request failing fails the simulation.
+  requests.clear();
+  responses[1] = R"({"jsonrpc":"2.0","id":1,
+      "error":{"code":-32005,"message":"Limit exceeded"}})";
+  std::tie(result, error, error_message) = SimulateEvmTransaction();
+  EXPECT_FALSE(result);
+  EXPECT_EQ(error, mojom::ProviderError::kLimitExceeded);
+  EXPECT_EQ(requests.size(), 2u);
+}
+
+TEST_F(SimulationServiceUnitTest, SimulatesOnlySubmittedPredecessorsInOrder) {
+  using enum mojom::TransactionStatus;
+  AddEthTx(Rejected, "0x2");
+  AddEthTx(Signed, "0x3");
+  AddEthTx(Approved, "0x4");
+  AddEthTx(Submitted, "0x8", "0x8");
+  AddEthTx(Submitted, "0x7", "0x7");
+  AddEthTx(Submitted, "0x5", "0x5");  // Already mined.
+  AddEthTx(Submitted, "0xa", "0xa");  // After the target.
+  AddEthTx(Submitted, "0x9", "0x9");  // Competes with the target.
+
+  std::vector<base::Value> requests;
+  const std::vector<std::string> responses = {
+      R"({"jsonrpc":"2.0","id":1,"result":[{"calls":[
+          {"status":"0x1","logs":[]},{"status":"0x1","logs":[]},
+          {"status":"0x1","logs":[]}]}]})"};
+  SetSequentialInterceptor(&responses, &requests, "0x7");
+  auto [result, error, error_message] = SimulateEvmTransaction("0x9");
+  ASSERT_TRUE(result);
+  EXPECT_TRUE(result->success);
+  ASSERT_EQ(requests.size(), 1u);
+  const auto* calls = requests.front()
+                          .GetDict()
+                          .FindList("params")
+                          ->front()
+                          .GetDict()
+                          .FindList("blockStateCalls")
+                          ->front()
+                          .GetDict()
+                          .FindList("calls");
+  ASSERT_TRUE(calls);
+  ASSERT_EQ(calls->size(), 3u);
+  EXPECT_EQ((*calls)[0].GetDict().FindStr("value"), "0x7");
+  EXPECT_EQ((*calls)[1].GetDict().FindStr("value"), "0x8");
+  EXPECT_EQ((*calls)[2].GetDict().FindStr("value"), "0x1");
+}
+
+TEST_F(SimulationServiceUnitTest, PendingSpendCanChangeSuccessfulPreview) {
+  std::vector<base::Value> requests;
+  std::vector<std::string> responses = {
+      R"({"jsonrpc":"2.0","id":1,"result":[{"calls":[
+          {"status":"0x1","logs":[]}]}]})"};
+  SetSequentialInterceptor(&responses, &requests);
+  auto [result, error, error_message] = SimulateEvmTransaction();
+  ASSERT_TRUE(result);
+  EXPECT_TRUE(result->success);
+
+  AddEthTx(mojom::TransactionStatus::Submitted, "0x3");
+  requests.clear();
+  responses = {
+      R"({"jsonrpc":"2.0","id":1,"result":[{"calls":[{"status":"0x1","logs":[]},
+          {"status":"0x0","error":{"code":3,"message":"too much"}}]}]})"};
+  std::tie(result, error, error_message) = SimulateEvmTransaction();
+  ASSERT_TRUE(result);
+  EXPECT_FALSE(result->success);
+  EXPECT_EQ(requests.size(), 1u);
+}
+
+TEST_F(SimulationServiceUnitTest,
+       ChecksAnExplicitNonceWithoutPendingTransactions) {
+  std::vector<base::Value> requests;
+  const std::vector<std::string> responses = {
+      R"({"jsonrpc":"2.0","id":1,"result":[{"calls":[{"status":"0x1","logs":[]}]}]})"};
+  SetSequentialInterceptor(&responses, &requests, "0x8");
+  EXPECT_FALSE(std::get<0>(SimulateEvmTransaction("0x7")));
+  EXPECT_FALSE(std::get<0>(SimulateEvmTransaction("0x9")));
+  EXPECT_TRUE(requests.empty());
+  EXPECT_TRUE(std::get<0>(SimulateEvmTransaction("0x8")));
+  EXPECT_EQ(requests.size(), 1u);
+}
+
+TEST_F(SimulationServiceUnitTest, NoPreviewForAmbiguousPredecessors) {
+  std::vector<base::Value> requests;
+  const std::vector<std::string> responses = {
+      R"({"jsonrpc":"2.0","id":1,"result":[{"calls":[]}]})"};
+  AddEthTx(mojom::TransactionStatus::Submitted, "0x2");
+  // A gap before the submitted transaction.
+  SetSequentialInterceptor(&responses, &requests, "0x7");
+  EXPECT_FALSE(std::get<0>(SimulateEvmTransaction()));
+  // The node could not supply a nonce.
+  SetSequentialInterceptor(&responses, &requests, "bad");
+  EXPECT_FALSE(std::get<0>(SimulateEvmTransaction()));
+  // A cancellation and the original transaction both have nonce 8.
+  AddEthTx(mojom::TransactionStatus::Submitted, "0x0");
+  SetSequentialInterceptor(&responses, &requests);
+  EXPECT_FALSE(std::get<0>(SimulateEvmTransaction("0x9")));
+  EXPECT_FALSE(std::get<0>(SimulateEvmTransaction()));
+  EXPECT_TRUE(requests.empty());
+}
+
+TEST_F(SimulationServiceUnitTest, NoPreviewWithoutSnapshot) {
+  SetInterceptor(R"({"jsonrpc":"2.0","id":1,
+      "error":{"code":-32005,"message":"Limit exceeded"}})",
+                 /*provide_block=*/false);
+  auto [result, error, message] = SimulateEvmTransaction();
+  EXPECT_FALSE(result);
+  EXPECT_EQ(error, mojom::ProviderError::kLimitExceeded);
+}
+
+TEST_F(SimulationServiceUnitTest, SimulateEvmTransactionErrors) {
+  // RPC errors pass through.
+  SetInterceptor(R"({"jsonrpc":"2.0","id":1,
+      "error":{"code":-32601,"message":"Method not found"}})");
+  auto [result, error, error_message] = SimulateEvmTransaction();
+  EXPECT_FALSE(result);
+  EXPECT_EQ(error, mojom::ProviderError::kMethodNotFound);
+
+  // Unknown transactions.
+  base::test::TestFuture<mojom::EvmSimulationResultPtr, mojom::ProviderError,
+                         const std::string&>
+      future;
+  simulation_service_->SimulateEvmTransaction("unknown", future.GetCallback());
+  std::tie(result, error, error_message) = future.Take();
+  EXPECT_FALSE(result);
+  EXPECT_EQ(error, mojom::ProviderError::kInternalError);
+
+  // Disabled feature.
+  base::test::ScopedFeatureList disabled;
+  disabled.InitAndDisableFeature(
+      features::kBraveWalletTransactionSimulationsFeature);
+  std::tie(result, error, error_message) = SimulateEvmTransaction();
+  EXPECT_FALSE(result);
+  EXPECT_EQ(error, mojom::ProviderError::kInternalError);
+  EXPECT_EQ(NumPendingRequests(), 0);
 }
 
 }  // namespace brave_wallet

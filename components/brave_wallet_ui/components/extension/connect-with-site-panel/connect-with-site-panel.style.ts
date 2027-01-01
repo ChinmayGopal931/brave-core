@@ -79,6 +79,14 @@ export const SelectAddressContainer = styled.div`
   box-shadow: 0px -6px 6px -1px rgba(0, 0, 0, 0.08);
 `
 
+export const SafetyChecksContainer = styled.div`
+  padding: 16px 0px 8px 0px;
+  width: 100%;
+  &:empty {
+    display: none;
+  }
+`
+
 export const WhiteSpace = styled.div`
   display: block;
   height: 50%;

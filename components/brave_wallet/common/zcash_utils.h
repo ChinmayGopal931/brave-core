@@ -72,6 +72,8 @@ using OrchardNullifier = std::array<uint8_t, kOrchardNullifierSize>;
 using OrchardShardRootHash = std::array<uint8_t, kOrchardShardTreeHashSize>;
 using OrchardCommitmentValue = std::array<uint8_t, kOrchardCmxSize>;
 using OrchardSpendingKey = std::array<uint8_t, kOrchardSpendingKeySize>;
+// In the byte order of the protocol. Wallets and explorers show it reversed.
+using ZCashTxId = std::array<uint8_t, kZCashDigestSize>;
 
 // Reduce current scanning position on this value if reorg is found
 // All Zcash network participants basically assume rollbacks longer than 100
@@ -136,6 +138,8 @@ struct OrchardNoteSpend {
   // Block id where spent nullifier was met.
   uint32_t block_id = 0;
   std::array<uint8_t, kOrchardNullifierSize> nullifier{};
+  // Transaction that spent the note. Unset if the server sent no valid id.
+  std::optional<ZCashTxId> tx_id;
 
   bool operator==(const OrchardNoteSpend& other) const = default;
 };
@@ -153,10 +157,25 @@ struct OrchardNote {
   OrchardRho rho{};
   OrchardRseed seed{};
   uint32_t note_version = 0;
+  // Transaction that created the note and the time of its block in seconds
+  // since the Unix epoch. Only set in the results of OrchardBlockScanner.
+  std::optional<ZCashTxId> tx_id;
+  uint32_t block_time = 0;
 
   bool operator==(const OrchardNote& other) const = default;
   base::DictValue ToValue() const;
   static std::optional<OrchardNote> FromValue(const base::DictValue& value);
+};
+
+// What one transaction paid to an account in one pool.
+struct OrchardReceivedPayment {
+  ZCashTxId tx_id{};
+  OrchardPool pool = OrchardPool::kOrchard;
+  uint64_t amount = 0;
+  // Seconds since the Unix epoch.
+  uint32_t block_time = 0;
+
+  bool operator==(const OrchardReceivedPayment& other) const = default;
 };
 
 // Note witness is a Merkle path in the Orchard commitment tree from the
@@ -271,6 +290,10 @@ std::optional<std::vector<uint8_t>> OrchardMemoToVec(
 // Converts 000000000049900203ce1cba81a36d29390ea40fc78cf4799e8139b96f3a8114 to
 // 0x14813a6fb939819e79f48cc70fa40e39296da381ba1cce030290490000000000
 std::optional<std::string> RevertHex(const std::string& hex);
+
+// Hex form of a transaction id as wallets and explorers show it, without "0x".
+std::string ZCashTxIdToHex(ZCashTxId tx_id);
+std::optional<ZCashTxId> ZCashTxIdFromHex(std::string_view hex);
 
 }  // namespace brave_wallet
 

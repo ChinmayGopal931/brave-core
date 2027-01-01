@@ -63,6 +63,8 @@ static_library("common") {
     "switches.h",
     "value_conversion_utils.cc",
     "value_conversion_utils.h",
+    "web_ui_features.cc",
+    "web_ui_features.h",
     "zcash_utils.cc",
     "zcash_utils.h",
   ]
@@ -133,6 +135,10 @@ mojom("mojom") {
     "meld_integration.mojom",
     "mojom/brave_wallet_common.mojom",
     "polkadot_bridge.mojom",
+    "wallet_privacy.mojom",
+    "wallet_shield.mojom",
+    "wallet_site.mojom",
+    "wallet_touch_id.mojom",
   ]
   if (enable_zcash_wasm_core) {
     sources += [ "zcash_core.mojom" ]

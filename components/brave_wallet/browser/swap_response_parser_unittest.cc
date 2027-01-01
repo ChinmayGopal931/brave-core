@@ -1173,6 +1173,100 @@ TEST(SwapResponseParserUnitTest, ParseGate3QuoteResponseWithZCashTransaction) {
   EXPECT_EQ(zcash_params->refund_to, "t1sender123456789");
 }
 
+TEST(SwapResponseParserUnitTest, ParseGate3QuoteResponseWithGaslessOrder) {
+  base::Value json = ParseJson(R"({
+    "routes": [
+      {
+        "id": "gasless_test",
+        "provider": "GASLESS",
+        "steps": [],
+        "sourceAmount": "100000000",
+        "destinationAmount": "62900000000000000",
+        "destinationAmountMin": "62274768358103355",
+        "estimatedTime": null,
+        "priceImpact": null,
+        "networkFee": {
+          "amount": "120000",
+          "decimals": "6",
+          "symbol": "USDC"
+        },
+        "gasless": true,
+        "depositAddress": null,
+        "depositMemo": null,
+        "expiresAt": null,
+        "slippagePercentage": "1",
+        "transactionParams": {
+          "evm": null,
+          "solana": null,
+          "bitcoin": null,
+          "cardano": null,
+          "zcash": null,
+          "gasless": {
+            "chain": {
+              "coin": "ETH",
+              "chainId": "0x1"
+            },
+            "contract": "0xcontract",
+            "user": "0xuser",
+            "sellToken": "0xselltoken",
+            "sellAmount": "100000000",
+            "buyToken": "",
+            "minBuyAmount": "62274768358103355",
+            "recipient": "0xrecipient",
+            "networkFee": "120000",
+            "swapFee": "500000",
+            "deadline": "1767810375",
+            "salt": "0xsalt"
+          }
+        },
+        "requiresTokenAllowance": false,
+        "requiresFirmRoute": false
+      }
+    ]
+  })");
+  auto quote = gate3::ParseQuoteResponse(json);
+  ASSERT_TRUE(quote);
+  ASSERT_EQ(quote->routes.size(), 1u);
+
+  const auto& route = quote->routes[0];
+  EXPECT_EQ(route->provider, mojom::SwapProvider::kGasless);
+  ASSERT_TRUE(route->transaction_params);
+  ASSERT_TRUE(route->transaction_params->is_gasless_transaction_params());
+
+  const auto& order =
+      route->transaction_params->get_gasless_transaction_params();
+  EXPECT_EQ(order->chain->coin, mojom::CoinType::ETH);
+  EXPECT_EQ(order->chain->chain_id, mojom::kMainnetChainId);
+  EXPECT_EQ(order->contract, "0xcontract");
+  EXPECT_EQ(order->user, "0xuser");
+  EXPECT_EQ(order->sell_token, "0xselltoken");
+  EXPECT_EQ(order->sell_amount, "100000000");
+  EXPECT_EQ(order->buy_token, "");
+  EXPECT_EQ(order->min_buy_amount, "62274768358103355");
+  EXPECT_EQ(order->recipient, "0xrecipient");
+  EXPECT_EQ(order->network_fee, "120000");
+  EXPECT_EQ(order->swap_fee, "500000");
+  EXPECT_EQ(order->deadline, "1767810375");
+  EXPECT_EQ(order->salt, "0xsalt");
+
+  auto& chain =
+      *(*json.GetDict().FindList("routes"))[0].GetDict().FindDictByDottedPath(
+          "transactionParams.gasless.chain");
+  chain.Set("coin", "DOGE");
+  EXPECT_FALSE(gate3::ParseQuoteResponse(json));
+  chain.Remove("coin");
+  EXPECT_FALSE(gate3::ParseQuoteResponse(json));
+}
+
+TEST(SwapResponseParserUnitTest, ParseGaslessSwapResponse) {
+  EXPECT_EQ(
+      gate3::ParseGaslessSwapResponse(ParseJson(R"({"txHash": "0x123"})")),
+      "0x123");
+  EXPECT_FALSE(
+      gate3::ParseGaslessSwapResponse(ParseJson(R"({"txHash": null})")));
+  EXPECT_FALSE(gate3::ParseGaslessSwapResponse(ParseJson("{}")));
+}
+
 TEST(SwapResponseParserUnitTest, ParseGate3ErrorResponse) {
   std::string json(R"(
     {

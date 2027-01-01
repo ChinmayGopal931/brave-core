@@ -137,10 +137,14 @@ export const Container = () => {
       ? WalletRoutes.Unlock
       : sessionRedirect || WalletRoutes.PortfolioAssets
 
-  const isSendSwapOrBridgePage =
-    pathname.includes(WalletRoutes.Send)
-    || pathname.includes(WalletRoutes.Swap)
-    || pathname.includes(WalletRoutes.Bridge)
+  const isPageWithConfirmation = [
+    WalletRoutes.Send,
+    WalletRoutes.Swap,
+    WalletRoutes.Bridge,
+    WalletRoutes.Approvals,
+    WalletRoutes.PrivateBalance,
+    WalletRoutes.Earn,
+  ].some((route) => pathname.includes(route))
 
   // Methods
   const handleAcceptPartnerConsent = () => {
@@ -382,7 +386,7 @@ export const Container = () => {
         onClose={handleDeclinePartnerConsent}
         onContinue={handleAcceptPartnerConsent}
       />
-      {!isWalletLocked && !isMobile && isSendSwapOrBridgePage && (
+      {!isWalletLocked && !isMobile && isPageWithConfirmation && (
         <DesktopTransactionConfirmation />
       )}
     </>

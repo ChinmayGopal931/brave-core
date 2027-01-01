@@ -210,6 +210,16 @@ TEST(RLPEncodeTest, BigInt) {
       "0xa0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
 }
 
+TEST(RLPEncodeTest, Uint256BytesLeadingZeros) {
+  base::Value::BlobStorage input{0, 0, 255, 0};
+  auto v = RLPEncode(base::Value(RLPUint256ToBlob(input)));
+  ASSERT_EQ(ToHex(v), "0x82ff00");
+
+  input = {0, 0};
+  v = RLPEncode(base::Value(RLPUint256ToBlob(input)));
+  ASSERT_EQ(ToHex(v), "0x80");
+}
+
 TEST(RLPEncodeTest, ByteString00) {
   std::string bytestring = {0};
   auto v = RLPEncode(base::Value(bytestring));

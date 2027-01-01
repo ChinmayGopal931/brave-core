@@ -38,6 +38,8 @@ rust_static_library("zcash_encoding") {
     ":zcash_client_backend",
     ":zcash_primitives",
     ":zcash_protocol",
+    "//brave/components/brave_wallet/browser/zcash/rust:rust_lib",
+    "//brave/components/brave_wallet/browser/zcash/rust:rust_lib_cxx_generated",
   ]
   unsafe_globally_unique_crate_name = "zcash_encoding"
   crate_root = "src/components/zcash_encoding/src/lib.rs"

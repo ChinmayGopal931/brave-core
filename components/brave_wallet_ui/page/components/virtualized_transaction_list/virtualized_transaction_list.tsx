@@ -7,20 +7,33 @@ import * as React from 'react'
 
 // Types
 import { SearchableTransaction } from '$wallet/utils/search-utils'
-import { SerializableTransactionInfo } from '$wallet/constants/types'
+import {
+  ReceivedPayment,
+  SerializableTransactionInfo,
+} from '$wallet/constants/types'
+
+// Utils
+import { isReceivedPayment } from '$wallet/utils/tx-utils'
 
 // Components
 import {
   PortfolioTransactionItem, //
 } from './portfolio_transaction_item/portfolio_transaction_item'
+import {
+  ReceivedPaymentItem, //
+} from './received_payment_item/received_payment_item'
 
 // Styled Components
 import { Column } from '$wallet/components/shared/style'
 
-// Memoized transaction item component
+// Memoized item components
 const MemoizedTransactionItem = React.memo(PortfolioTransactionItem)
+const MemoizedReceivedPaymentItem = React.memo(ReceivedPaymentItem)
 
-type Transaction = SearchableTransaction | SerializableTransactionInfo
+type Transaction =
+  | SearchableTransaction
+  | SerializableTransactionInfo
+  | ReceivedPayment
 
 interface Props<T extends Transaction> {
   transactionList: T[]
@@ -113,13 +126,21 @@ function VirtualizedTransactionListBase<T extends Transaction>({
       gap='16px'
       ref={containerRef}
     >
-      {visibleItems.map((transaction) => (
-        <MemoizedTransactionItem
-          key={transaction.id}
-          transaction={transaction}
-          onClick={handleTransactionClick}
-        />
-      ))}
+      {visibleItems.map((transaction) =>
+        isReceivedPayment(transaction) ? (
+          <MemoizedReceivedPaymentItem
+            key={transaction.id}
+            payment={transaction}
+            onClick={handleTransactionClick}
+          />
+        ) : (
+          <MemoizedTransactionItem
+            key={transaction.id}
+            transaction={transaction}
+            onClick={handleTransactionClick}
+          />
+        ),
+      )}
     </Column>
   )
 }

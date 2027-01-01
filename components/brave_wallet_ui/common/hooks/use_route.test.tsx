@@ -17,23 +17,8 @@ import {
 // Hooks
 import { useRoute } from './use_route'
 
-import { openWalletRouteTab } from '../../utils/routes-utils'
-
-// Mocks
-jest.mock('../../utils/routes-utils', () => ({
-  openWalletRouteTab: jest.fn(),
-}))
-
-const mockOpenWalletRouteTab = openWalletRouteTab as jest.MockedFunction<
-  typeof openWalletRouteTab
->
-
 describe('useRoute hook', () => {
-  beforeEach(() => {
-    jest.clearAllMocks()
-  })
-
-  it('should call openWalletRouteTab when isPanel is true', () => {
+  it('should stay in the panel when isPanel is true', () => {
     // setup
     const store = createMockStore({
       uiStateOverride: {
@@ -56,9 +41,7 @@ describe('useRoute hook', () => {
     })
 
     // assert
-    expect(mockOpenWalletRouteTab).toHaveBeenCalledWith('/test-route')
-    expect(mockOpenWalletRouteTab).toHaveBeenCalledTimes(1)
-    expect(history.location.pathname).toBe('/')
+    expect(history.location.pathname).toBe('/test-route')
   })
 
   it('should call history.push when isPanel is false', () => {
@@ -84,7 +67,6 @@ describe('useRoute hook', () => {
     })
 
     // assert
-    expect(mockOpenWalletRouteTab).not.toHaveBeenCalled()
     expect(history.location.pathname).toBe('/test-route')
   })
 })

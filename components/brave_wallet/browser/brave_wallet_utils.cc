@@ -462,6 +462,8 @@ std::string EncodeSwapProvider(mojom::SwapProvider provider) {
       return "NEAR_INTENTS";
     case mojom::SwapProvider::kCowSwap:
       return "COW_SWAP";
+    case mojom::SwapProvider::kGasless:
+      return "GASLESS";
     default:
       return "AUTO";
   }
@@ -494,6 +496,10 @@ mojom::SwapProvider DecodeSwapProvider(const std::string& provider_str) {
 
   if (provider_str == "COW_SWAP") {
     return mojom::SwapProvider::kCowSwap;
+  }
+
+  if (provider_str == "GASLESS") {
+    return mojom::SwapProvider::kGasless;
   }
 
   return mojom::SwapProvider::kAuto;

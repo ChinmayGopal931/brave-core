@@ -20,6 +20,7 @@ import { getLocale } from '../../../../common/locale'
 import {
   BuyButtonOption,
   DepositButtonOption,
+  SwapButtonOption,
 } from '../../../options/account-list-button-options'
 
 // styles
@@ -51,8 +52,10 @@ export type MarketGridProps = {
   onSort?: (columnId: MarketGridColumnTypes, sortOrder: SortOrder) => void
   onSelectCoinMarket: (coinMarket: BraveWallet.CoinMarket) => void
   isBuySupported: (coinMarket: BraveWallet.CoinMarket) => boolean
+  isSwapSupported: (coinMarket: BraveWallet.CoinMarket) => boolean
   isDepositSupported: (coinMarket: BraveWallet.CoinMarket) => boolean
   onClickBuy: (coinMarket: BraveWallet.CoinMarket) => void
+  onClickSwap: (coinMarket: BraveWallet.CoinMarket) => void
   onClickDeposit: (coinMarket: BraveWallet.CoinMarket) => void
   onUpdateIframeHeight: (height: number) => void
 }
@@ -74,8 +77,10 @@ export const MarketGrid = ({
   onSort,
   onSelectCoinMarket,
   isBuySupported,
+  isSwapSupported,
   isDepositSupported,
   onClickBuy,
+  onClickSwap,
   onClickDeposit,
   onUpdateIframeHeight,
 }: MarketGridProps) => {
@@ -92,11 +97,11 @@ export const MarketGrid = ({
     return coinMarketData.map((coinMarketItem: BraveWallet.CoinMarket) => {
       const buySupported = isBuySupported(coinMarketItem)
       const depositSupported = isDepositSupported(coinMarketItem)
-      const buttonOptions = buySupported
-        ? [BuyButtonOption, DepositButtonOption]
-        : depositSupported
-          ? [DepositButtonOption]
-          : []
+      const buttonOptions = [
+        ...(buySupported ? [BuyButtonOption] : []),
+        ...(isSwapSupported(coinMarketItem) ? [SwapButtonOption] : []),
+        ...(buySupported || depositSupported ? [DepositButtonOption] : []),
+      ]
       return {
         id: `coin-row-${coinMarketItem.symbol}-${coinMarketItem.marketCapRank}`,
         content: renderCells(
@@ -104,6 +109,7 @@ export const MarketGrid = ({
           buttonOptions,
           fiatCurrency,
           onClickBuy,
+          onClickSwap,
           onClickDeposit,
         ),
         data: coinMarketItem,
@@ -114,8 +120,10 @@ export const MarketGrid = ({
     coinMarketData,
     fiatCurrency,
     isBuySupported,
+    isSwapSupported,
     isDepositSupported,
     onClickBuy,
+    onClickSwap,
     onClickDeposit,
     onSelectCoinMarket,
   ])
@@ -159,11 +167,12 @@ export const MarketGrid = ({
     [rows, gridTemplateColumns, headers],
   )
 
-  const onContentLoad = React.useCallback(() => {
-    if (wrapperRef.current) {
+  // Doesn't wait for the pictures of the coins, which are slow through Tor.
+  React.useEffect(() => {
+    if (!showEmptyState && wrapperRef.current) {
       onUpdateIframeHeight(wrapperRef.current.scrollHeight)
     }
-  }, [onUpdateIframeHeight, wrapperRef])
+  }, [showEmptyState, onUpdateIframeHeight])
 
   React.useEffect(() => {
     const handleResize = () => {
@@ -177,10 +186,7 @@ export const MarketGrid = ({
   }, [headers])
 
   return (
-    <StyledWrapper
-      onLoad={onContentLoad}
-      ref={wrapperRef}
-    >
+    <StyledWrapper ref={wrapperRef}>
       <GridContainer>
         <Header templateColumns={gridTemplateColumns}>
           {headers.map((header) => (

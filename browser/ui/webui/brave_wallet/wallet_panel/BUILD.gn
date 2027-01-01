@@ -20,6 +20,8 @@ source_set("wallet_panel") {
   deps = [
     "//brave/browser/brave_wallet",
     "//brave/browser/brave_wallet:tab_helper",
+    "//brave/browser/ui/webui/brave_wallet:wallet_image_source",
+    "//brave/browser/ui/webui/brave_wallet:wallet_privacy_handler",
     "//brave/browser/ui/webui/brave_wallet:wallet_tab_navigator",
     "//brave/components/brave_ads/buildflags",
     "//brave/components/brave_rewards/core/buildflags",
@@ -28,6 +30,7 @@ source_set("wallet_panel") {
     "//brave/components/brave_wallet/browser:permission_utils",
     "//brave/components/brave_wallet/browser:utils",
     "//brave/components/brave_wallet/browser:wallet_handler",
+    "//brave/components/brave_wallet/browser/site_info",
     "//brave/components/brave_wallet/common",
     "//brave/components/brave_wallet/common:common_constants",
     "//brave/components/brave_wallet/common:mojom",
@@ -36,6 +39,7 @@ source_set("wallet_panel") {
     "//brave/components/brave_wallet_ui/panel:brave_wallet_panel_generated",
     "//brave/components/resources:static_resources_grit",
     "//brave/components/resources:strings_grit",
+    "//chrome/browser/history",
     "//chrome/browser/ui/browser_window",
     "//chrome/browser/ui/side_panel",
     "//chrome/browser/ui/side_panel:side_panel_views_dependent",
@@ -44,9 +48,9 @@ source_set("wallet_panel") {
     "//chrome/browser/ui/webui:favicon_source",
     "//chrome/browser/ui/webui:theme_source",
     "//chrome/browser/ui/webui:webui_util",
-    "//chrome/browser/ui/webui/sanitized_image:sanitized_image_source",
     "//chrome/browser/ui/webui/top_chrome",
     "//components/favicon_base",
+    "//components/keyed_service/core",
     "//components/permissions",
     "//content/public/browser",
     "//ui/webui",
@@ -63,6 +67,13 @@ source_set("wallet_panel") {
 
   if (enable_brave_ads) {
     deps += [ "//brave/browser/brave_ads" ]
+  }
+
+  if (is_mac) {
+    deps += [ "//brave/components/brave_wallet/browser/touch_id" ]
+  }
+  if (enable_brave_wallet_private_balance) {
+    deps += [ "//brave/browser/ui/webui/brave_wallet:wallet_shield_handler" ]
   }
 }
 

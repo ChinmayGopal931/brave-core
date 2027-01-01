@@ -10,6 +10,7 @@ buildflag_header("buildflags") {
   header = "buildflags.h"
   flags = [
     "ENABLE_BRAVE_WALLET=$enable_brave_wallet",
+    "ENABLE_BRAVE_WALLET_PRIVATE_BALANCE=$enable_brave_wallet_private_balance",
     "ENABLE_SNAP=$enable_snap",
     "ENABLE_ZCASH_WASM_CORE=$enable_zcash_wasm_core",
   ]

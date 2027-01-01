@@ -10,6 +10,7 @@
 
 #include "base/no_destructor.h"
 #include "brave/browser/brave_wallet/brave_wallet_context_utils.h"
+#include "brave/browser/brave_wallet/wallet_url_loader_factory.h"
 #include "brave/components/brave_wallet/browser/bitcoin/bitcoin_wallet_service.h"
 #include "brave/components/brave_wallet/browser/brave_wallet_service.h"
 #include "brave/components/brave_wallet/browser/brave_wallet_service_delegate.h"
@@ -21,7 +22,6 @@
 #include "chrome/browser/profiles/profile.h"
 #include "components/keyed_service/content/browser_context_dependency_manager.h"
 #include "components/user_prefs/user_prefs.h"
-#include "content/public/browser/storage_partition.h"
 
 namespace brave_wallet {
 
@@ -41,6 +41,16 @@ BraveWalletService* BraveWalletServiceFactory::GetServiceForContext(
       GetInstance()->GetServiceForBrowserContext(context, true));
 }
 
+// static
+BraveWalletService* BraveWalletServiceFactory::GetExistingServiceForContext(
+    content::BrowserContext* context) {
+  if (!IsAllowedForContext(context)) {
+    return nullptr;
+  }
+  return static_cast<BraveWalletService*>(
+      GetInstance()->GetServiceForBrowserContext(context, /*create=*/false));
+}
+
 BraveWalletServiceFactory::BraveWalletServiceFactory()
     : BrowserContextKeyedServiceFactory(
           "BraveWalletService",
@@ -54,8 +64,8 @@ std::unique_ptr<KeyedService>
 BraveWalletServiceFactory::BuildServiceInstanceForBrowserContext(
     content::BrowserContext* context) const {
   return std::make_unique<BraveWalletService>(
-      context->GetDefaultStoragePartition()
-          ->GetURLLoaderFactoryForBrowserProcess(),
+      WalletURLLoaderFactory::GetForProfile(
+          Profile::FromBrowserContext(context)),
       BraveWalletServiceDelegate::Create(context),
       user_prefs::UserPrefs::Get(context), g_browser_process->local_state(),
       HostContentSettingsMapFactory::GetForProfile(context));

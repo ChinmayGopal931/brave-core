@@ -9,7 +9,8 @@ import { BraveWallet } from '../constants/types'
 
 // utils
 import Amount from './amount'
-import { getAssetIdKey } from './asset-utils'
+import { getAssetIdKey, isNativeAsset } from './asset-utils'
+import { computeFiatAmount } from './pricing-utils'
 
 export interface BalanceResult {
   accountId: Pick<BraveWallet.AccountId, 'uniqueKey'>
@@ -35,6 +36,20 @@ export const formatTokenBalanceWithSymbol = (
   return `${new Amount(balance)
     .divideByDecimals(decimals)
     .format(decimalPlace ?? 6, true)} ${symbol}`
+}
+
+/** Returns undefined for a text that isn't a positive amount of the token. */
+export const parseTokenBalance = (
+  text: string,
+  decimals: number,
+): string | undefined => {
+  const amountText = text.trim()
+  // `Amount` also reads "0x10" and "1e3".
+  if (!/^\d*\.?\d*$/.test(amountText)) {
+    return undefined
+  }
+  const balance = new Amount(amountText).multiplyByDecimals(decimals).format()
+  return /^[1-9]\d*$/.test(balance) ? balance : undefined
 }
 
 export const getAccountBalancesKey = (
@@ -98,6 +113,61 @@ export const getBalance = (
 
   const balance = chainIdBalances.tokenBalances[getAssetIdKey(asset)]
   return balance || '0'
+}
+
+/** Finds the account that has the most of a token. */
+export const getRichestAccount = (
+  accounts: BraveWallet.AccountInfo[],
+  token: BraveWallet.BlockchainToken | undefined,
+  tokenBalancesRegistry: TokenBalancesRegistry | undefined | null,
+): BraveWallet.AccountInfo | undefined => {
+  const [richest] = accounts
+    .map((account) => ({
+      account,
+      balance: new Amount(
+        getBalance(account.accountId, token, tokenBalancesRegistry),
+      ),
+    }))
+    .sort((a, b) => b.balance.minus(a.balance).toNumber())
+  return richest?.account
+}
+
+/**
+ * Puts the tokens that the user owns first, the most valuable one on top. Those
+ * without a price follow by amount. Of the other tokens, native assets come
+ * first.
+ */
+export const sortTokensByBalance = (
+  tokens: BraveWallet.BlockchainToken[],
+  balances: Record<string, string>,
+  spotPrices: BraveWallet.AssetPrice[],
+): BraveWallet.BlockchainToken[] => {
+  const isOwned = (token: BraveWallet.BlockchainToken) =>
+    new Amount(balances[getAssetIdKey(token)] ?? '').gt(0)
+
+  const owned = tokens
+    .filter(isOwned)
+    .map((token) => {
+      const value = balances[getAssetIdKey(token)]
+      return {
+        token,
+        amount: new Amount(value).divideByDecimals(token.decimals),
+        fiatAmount: computeFiatAmount({ spotPrices, value, token }),
+      }
+    })
+    .sort(
+      (a, b) =>
+        b.fiatAmount.minus(a.fiatAmount).toNumber()
+        || b.amount.minus(a.amount).toNumber(),
+    )
+    .map(({ token }) => token)
+  const notOwned = tokens.filter((token) => !isOwned(token))
+
+  return [
+    ...owned,
+    ...notOwned.filter((token) => isNativeAsset(token)),
+    ...notOwned.filter((token) => !isNativeAsset(token)),
+  ]
 }
 
 export function setBalance({

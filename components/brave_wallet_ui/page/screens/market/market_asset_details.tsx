@@ -79,6 +79,7 @@ import {
   useSyncedLocalStorage, //
 } from '../../../common/hooks/use_local_storage'
 import { useRoute } from '../../../common/hooks/use_route'
+import { useMarketSwap } from './hooks/use_market_swap'
 
 // Styled Components
 import { Row, Column } from '../../../components/shared/style'
@@ -211,8 +212,11 @@ export const MarketAssetDetails = () => {
     selectedAssetFromParams,
   )
   const { openOrPushRoute } = useRoute()
+  const { getSwapRoute } = useMarketSwap()
 
   // memos / computed
+  const swapRoute = selectedCoinMarket && getSwapRoute(selectedCoinMarket)
+
   const isLoadingGraphData =
     !selectedAssetFromParams || isFetchingPortfolioPriceHistory
 
@@ -397,6 +401,13 @@ export const MarketAssetDetails = () => {
               <div>
                 <Button onClick={onSelectBuy}>
                   {getLocale(S.BRAVE_WALLET_BUY)}
+                </Button>
+              </div>
+            )}
+            {swapRoute && (
+              <div>
+                <Button onClick={() => openOrPushRoute(swapRoute)}>
+                  {getLocale(S.BRAVE_WALLET_SWAP)}
                 </Button>
               </div>
             )}

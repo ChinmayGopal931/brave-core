@@ -46,6 +46,8 @@ class WalletPageUI : public web::WebUIIOSController,
       mojo::PendingReceiver<brave_wallet::mojom::CardanoWalletService>
           cardano_wallet_service_receiver,
       mojo::PendingReceiver<brave_wallet::mojom::SwapService> swap_service,
+      mojo::PendingReceiver<brave_wallet::mojom::SimulationService>
+          simulation_service,
       mojo::PendingReceiver<brave_wallet::mojom::AssetRatioService>
           asset_ratio_service,
       mojo::PendingReceiver<brave_wallet::mojom::KeyringService>

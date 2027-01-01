@@ -42,6 +42,12 @@ export type QuoteOption = {
   networkFee: Amount
 
   networkFeeFiat: string
+
+  /**
+   * Set for gasless swaps only: what the relayer takes out of the sold tokens
+   * for paying the network fee.
+   */
+  gaslessFee?: string
   provider: BraveWallet.SwapProvider
   executionDuration?: string
   tags: RouteTagsType[]
@@ -111,6 +117,16 @@ export type SwapParams = {
   needsAddressResolution?: boolean
 }
 
+/** A gasless swap that is ready to be signed. */
+export type GaslessSwap = {
+  network: BraveWallet.NetworkInfo
+  fromToken: BraveWallet.BlockchainToken
+  toToken: BraveWallet.BlockchainToken
+  params: BraveWallet.SwapQuoteParams
+  route: BraveWallet.Gate3SwapRoute
+  order: BraveWallet.Gate3SwapGaslessTransactionParams
+}
+
 export type SwapParamsOverrides = {
   fromAmount?: string
   toAmount?: string
@@ -119,5 +135,4 @@ export type SwapParamsOverrides = {
   toAccountId?: BraveWallet.AccountId
   provider?: BraveWallet.SwapProvider
   slippage?: string
-  selectedQuoteOptionId?: string
 }

@@ -32,6 +32,7 @@ export const SegmentedControl = styled(LeoSegmentedControl).attrs({
 })<SegmentedControlProps>``
 
 export const AddressText = styled(Text)`
+  user-select: all;
   word-break: break-all;
   max-width: 500px;
 `
@@ -67,6 +68,15 @@ export const QRCodeImage = styled.img`
   @media (prefers-color-scheme: dark) {
     filter: invert(1);
   }
+`
+
+// Two pixels per module, including the quiet zone. Stay black on white
+// even in dark mode.
+export const StealthQRCode = styled.img`
+  width: 346px;
+  max-width: 100%;
+  aspect-ratio: 1;
+  background: ${leo.color.white};
 `
 
 export const ScrollContainer = styled.div`
@@ -124,4 +134,9 @@ export const FilterTokenRow = styled.div<{
   padding: 0px
     ${(p) => (p.horizontalPadding !== undefined ? p.horizontalPadding : 0)}px;
   margin-bottom: ${(p) => (p.isV2 ? '16px' : 0)};
+`
+
+export const NewAddressText = styled(Text)`
+  max-width: 340px;
+  text-align: center;
 `

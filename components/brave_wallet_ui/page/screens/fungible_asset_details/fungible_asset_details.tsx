@@ -45,10 +45,12 @@ import {
   getDoesTokenSupportDeposit,
 } from '../../../utils/asset-utils'
 import { getLocale } from '../../../../common/locale'
+import { findEarnOption } from '$wallet/utils/earn_utils'
 import { isRewardsAssetId } from '../../../utils/rewards_utils'
 import {
   makeDepositRoute,
   makeBuyRoute,
+  makeEarnRoute,
   makeSendRoute,
   makeSwapOrBridgeRoute,
 } from '../../../utils/routes-utils'
@@ -291,12 +293,17 @@ export const FungibleAssetDetails = () => {
     querySubscriptionOptions60s,
   )
 
+  const isSwapNetwork =
+    selectedAssetFromParams !== undefined
+    && !!networksRegistry?.swapChainIds.includes(
+      selectedAssetFromParams.chainId,
+    )
+  const earnOption =
+    selectedAssetFromParams && findEarnOption(selectedAssetFromParams)
   const isSwapSupported =
-    selectedAssetFromParams !== undefined
-    && getDoesTokenSupportSwap(selectedAssetFromParams)
+    isSwapNetwork && getDoesTokenSupportSwap(selectedAssetFromParams)
   const isBridgeSupported =
-    selectedAssetFromParams !== undefined
-    && getDoesTokenSupportBridge(selectedAssetFromParams)
+    isSwapNetwork && getDoesTokenSupportBridge(selectedAssetFromParams)
 
   const selectedAssetTransactions = React.useMemo(() => {
     if (selectedAssetFromParams && tokensList && networksRegistry) {
@@ -517,6 +524,13 @@ export const FungibleAssetDetails = () => {
                 text={getLocale(S.BRAVE_WALLET_SWAP)}
                 icon='currency-exchange'
                 onClick={() => onClickSwapOrBridge('swap')}
+              />
+            )}
+            {earnOption && (
+              <FungibleAssetActionButton
+                text={getLocale(S.BRAVE_WALLET_TOP_NAV_EARN)}
+                icon='hand-coins'
+                onClick={() => openOrPushRoute(makeEarnRoute(earnOption.id))}
               />
             )}
             {!isIOS && isBridgeSupported && (

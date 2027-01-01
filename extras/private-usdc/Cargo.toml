@@ -1,0 +1,40 @@
+[package]
+name = "shield"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "MPL-2.0"
+publish = false
+description = "A private USDC balance in Privacy Pools, with a C interface. The caller makes every network request."
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+ark-bn254 = "0.6.0"
+ark-ec = { version = "0.6.0", default-features = false }
+ark-ff = { version = "0.6.0", default-features = false, features = ["asm"] }
+ark-groth16 = { version = "0.6.0", default-features = false }
+ark-poly = { version = "0.6.0", default-features = false }
+ark-relations = { version = "0.6.0", default-features = false }
+getrandom = "0.4"
+hex = "0.4.3"
+hmac = "0.12"
+k256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
+poseidon-rust = { git = "https://github.com/ethereum/kohaku-rs", rev = "6d07da3b1d07fa739ddf370652e597b0c77110ee" }
+ruint = { version = "1.20.0", features = ["ark-ff-06"] }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = { version = "1.0.151", features = ["raw_value"] }
+sha2 = "0.10.9"
+sha3 = "0.10"
+thiserror = "2.0"
+wasmi = { version = "2.0.6", default-features = false, features = ["std", "validate", "auto-dispatch"] }
+zeroize = { version = "1.9.0", features = ["derive"] }
+
+[profile.release]
+debug = 0
+strip = true
+lto = "fat"
+codegen-units = 1
+
+[workspace]

@@ -123,7 +123,7 @@ export const BuyQuote = ({
         >
           {providerImageUrl ? (
             <ProviderImage
-              src={`chrome://image?url=${encodeURIComponent(providerImageUrl)}&staticEncode=true`}
+              src={`chrome://wallet-image?url=${encodeURIComponent(providerImageUrl)}&staticEncode=true`}
             />
           ) : null}
 

@@ -581,6 +581,20 @@ std::optional<std::string> RevertHex(const std::string& hex) {
   return ToHex(bytes);
 }
 
+std::string ZCashTxIdToHex(ZCashTxId tx_id) {
+  std::ranges::reverse(tx_id);
+  return base::HexEncodeLower(tx_id);
+}
+
+std::optional<ZCashTxId> ZCashTxIdFromHex(std::string_view hex) {
+  ZCashTxId tx_id;
+  if (!base::HexStringToSpan(hex, tx_id)) {
+    return std::nullopt;
+  }
+  std::ranges::reverse(tx_id);
+  return tx_id;
+}
+
 std::optional<std::string> GetMergedUnifiedAddress(
     const std::vector<ParsedAddress>& parts,
     bool is_testnet) {

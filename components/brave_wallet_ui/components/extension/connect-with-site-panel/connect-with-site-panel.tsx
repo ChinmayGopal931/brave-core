@@ -22,6 +22,7 @@ import {
 // Components
 import { ConnectWithSiteHeader } from './connect-with-site-header/connect-with-site-header'
 import { SelectAccountItem } from './select-account-item/select-account-item'
+import { SiteSafetyChecks } from '../safety_checks/safety_checks'
 import { PermissionDurationDropdown } from './permission-duration-dropdown/permission-duration-dropdown'
 
 // Styled Components
@@ -33,6 +34,7 @@ import {
   ButtonRow,
   PermissionsWrapper,
   PermissionsContainer,
+  SafetyChecksContainer,
   SectionLabel,
   SectionPoint,
   BulletContainer,
@@ -207,6 +209,9 @@ export const ConnectWithSite = (props: Props) => {
         {!isReadyToConnect && (
           <>
             <SelectAddressContainer>
+              <SafetyChecksContainer>
+                <SiteSafetyChecks originInfo={originInfo} />
+              </SafetyChecksContainer>
               <ConnectPanelButton
                 border='bottom'
                 onClick={onClickAddAccount}
@@ -260,6 +265,9 @@ export const ConnectWithSite = (props: Props) => {
             fullWidth={true}
             padding='0px 16px 20px 16px'
           >
+            <SafetyChecksContainer>
+              <SiteSafetyChecks originInfo={originInfo} />
+            </SafetyChecksContainer>
             <PermissionsContainer
               fullHeight={true}
               fullWidth={true}

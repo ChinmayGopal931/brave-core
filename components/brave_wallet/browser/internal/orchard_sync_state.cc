@@ -15,6 +15,7 @@
 #include "base/strings/string_number_conversions.h"
 #include "base/task/thread_pool.h"
 #include "base/types/expected_macros.h"
+#include "brave/components/brave_wallet/browser/zcash/rust/orchard_note_memo.h"
 #include "brave/components/brave_wallet/common/common_utils.h"
 #include "brave/components/brave_wallet/common/zcash_utils.h"
 
@@ -43,6 +44,13 @@ OrchardSyncState::SpendableNotesBundle::SpendableNotesBundle(
 OrchardSyncState::SpendableNotesBundle&
 OrchardSyncState::SpendableNotesBundle::operator=(
     OrchardSyncState::SpendableNotesBundle&&) = default;
+
+OrchardSyncState::WitnessBundle::WitnessBundle() = default;
+OrchardSyncState::WitnessBundle::~WitnessBundle() = default;
+OrchardSyncState::WitnessBundle::WitnessBundle(
+    OrchardSyncState::WitnessBundle&&) = default;
+OrchardSyncState::WitnessBundle& OrchardSyncState::WitnessBundle::operator=(
+    OrchardSyncState::WitnessBundle&&) = default;
 
 OrchardSyncState::OrchardSyncState(
     const base::FilePath& path_to_database_folder)
@@ -198,6 +206,46 @@ OrchardSyncState::GetNullifiers(OrchardPool pool,
   return storage_.GetNullifiers(pool, account_id);
 }
 
+base::expected<std::vector<OrchardReceivedPayment>, OrchardStorage::Error>
+OrchardSyncState::GetReceivedPayments(
+    const mojom::AccountIdPtr& account_id,
+    const OrchardAddrRawPart& change_address) {
+  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+  return storage_.GetReceivedPayments(account_id, change_address);
+}
+
+base::expected<std::vector<std::string>, OrchardStorage::Error>
+OrchardSyncState::GetReceivedMemos(
+    const mojom::AccountIdPtr& account_id,
+    const OrchardFullViewKey& fvk,
+    const ZCashTxId& tx_id,
+    const std::vector<uint8_t>& raw_transaction) {
+  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+  ASSIGN_OR_RETURN(auto nullifiers,
+                   storage_.GetNullifiersOfTransaction(account_id, tx_id));
+  auto note_memos = orchard::ReadOrchardNoteMemos(raw_transaction, fvk);
+  if (nullifiers.empty() || !note_memos) {
+    return base::unexpected(
+        OrchardStorage::Error{OrchardStorage::ErrorCode::kConsistencyError,
+                              "Failed to read transaction"});
+  }
+
+  std::vector<std::string> result;
+  for (const auto& nullifier : nullifiers) {
+    auto note_memo = std::ranges::find(*note_memos, nullifier,
+                                       &orchard::OrchardNoteMemo::nullifier);
+    if (note_memo == note_memos->end()) {
+      return base::unexpected(
+          OrchardStorage::Error{OrchardStorage::ErrorCode::kConsistencyError,
+                                "Transaction doesn't contain received note"});
+    }
+    if (!note_memo->text.empty()) {
+      result.push_back(std::move(note_memo->text));
+    }
+  }
+  return base::ok(std::move(result));
+}
+
 base::expected<OrchardStorage::Result, OrchardStorage::Error>
 OrchardSyncState::ApplyScanResults(
     const mojom::AccountIdPtr& account_id,
@@ -338,6 +386,28 @@ OrchardSyncState::CalculateWitnessForCheckpoint(
     result.push_back(input);
     result.back().witness = std::move(witness.value());
   }
+  return base::ok(std::move(result));
+}
+
+base::expected<OrchardSyncState::WitnessBundle, OrchardStorage::Error>
+OrchardSyncState::CalculateWitnessForLatestAnchor(
+    OrchardPool pool,
+    const mojom::AccountIdPtr& account_id,
+    const OrchardAddrRawPart& change_address,
+    const std::vector<OrchardInput>& notes) {
+  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+  ASSIGN_OR_RETURN(auto spendable_notes,
+                   GetSpendableNotes(pool, account_id, change_address));
+  if (!spendable_notes || !spendable_notes->anchor_block_id) {
+    return base::unexpected(OrchardStorage::Error{
+        OrchardStorage::ErrorCode::kInternalError, "Failed to select anchor"});
+  }
+
+  WitnessBundle result;
+  result.anchor_block_id = *spendable_notes->anchor_block_id;
+  ASSIGN_OR_RETURN(result.inputs,
+                   CalculateWitnessForCheckpoint(pool, account_id, notes,
+                                                 result.anchor_block_id));
   return base::ok(std::move(result));
 }
 

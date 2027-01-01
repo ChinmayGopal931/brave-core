@@ -25,7 +25,7 @@ export const AssetNameAndIcon = (props: Props) => {
   return (
     <StyledWrapper>
       <AssetIcon
-        src={`chrome-untrusted://image?url=${encodeURIComponent(
+        src={`chrome-untrusted://wallet-image?url=${encodeURIComponent(
           assetLogo,
         )}&staticEncode=true`}
         loading='lazy'

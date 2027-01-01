@@ -456,6 +456,8 @@ std::optional<mojom::SwapProvider> ParseProvider(
       return mojom::SwapProvider::kLiFi;
     case swap_responses::Gate3Provider::kSquid:
       return mojom::SwapProvider::kSquid;
+    case swap_responses::Gate3Provider::kGasless:
+      return mojom::SwapProvider::kGasless;
     default:
       return std::nullopt;
   }
@@ -699,6 +701,36 @@ mojom::Gate3SwapTransactionParamsUnionPtr ParseTransactionParams(
         std::move(zcash_result));
   }
 
+  // Check for the order of a gasless swap
+  if (const auto* gasless_value = dict.Find("gasless");
+      gasless_value && !gasless_value->is_none()) {
+    auto gasless_params =
+        swap_responses::Gate3SwapGaslessTransactionParams::FromValue(
+            *gasless_value);
+    if (!gasless_params) {
+      return nullptr;
+    }
+    auto chain = ParseChainId(gasless_params->chain);
+    if (!chain) {
+      return nullptr;
+    }
+    auto gasless_result = mojom::Gate3SwapGaslessTransactionParams::New();
+    gasless_result->chain = std::move(chain);
+    gasless_result->contract = gasless_params->contract;
+    gasless_result->user = gasless_params->user;
+    gasless_result->sell_token = gasless_params->sell_token;
+    gasless_result->sell_amount = gasless_params->sell_amount;
+    gasless_result->buy_token = gasless_params->buy_token;
+    gasless_result->min_buy_amount = gasless_params->min_buy_amount;
+    gasless_result->recipient = gasless_params->recipient;
+    gasless_result->network_fee = gasless_params->network_fee;
+    gasless_result->swap_fee = gasless_params->swap_fee;
+    gasless_result->deadline = gasless_params->deadline;
+    gasless_result->salt = gasless_params->salt;
+    return mojom::Gate3SwapTransactionParamsUnion::NewGaslessTransactionParams(
+        std::move(gasless_result));
+  }
+
   return nullptr;
 }
 
@@ -850,6 +882,15 @@ mojom::Gate3SwapStatusPtr ParseStatusResponse(const base::Value& json_value) {
   }
 
   return result;
+}
+
+std::optional<std::string> ParseGaslessSwapResponse(
+    const base::Value& json_value) {
+  auto value = swap_responses::Gate3GaslessSwapResponse::FromValue(json_value);
+  if (!value) {
+    return std::nullopt;
+  }
+  return value->tx_hash;
 }
 
 }  // namespace gate3

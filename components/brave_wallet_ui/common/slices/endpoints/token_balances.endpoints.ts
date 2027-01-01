@@ -382,6 +382,27 @@ export const tokenBalancesEndpoints = ({
             })
           }
 
+          function addLastKnownBalances(
+            accountId: BraveWallet.AccountId,
+            chainId: string,
+          ) {
+            const key = getAccountBalancesKey(accountId)
+            const lastKnown = getPersistedTokenBalances(arg.isSpamRegistry)
+              .accounts[key]?.chains[chainId]
+            if (!lastKnown) {
+              return
+            }
+            const { chains } = (tokenBalancesRegistry.accounts[key] ??= {
+              chains: {},
+            })
+            chains[chainId] = {
+              tokenBalances: {
+                ...lastKnown.tokenBalances,
+                ...chains[chainId]?.tokenBalances,
+              },
+            }
+          }
+
           function onAnkrBalances(
             accountId: BraveWallet.AccountId,
             ankrAssetBalances: BraveWallet.AnkrAssetBalance[],
@@ -485,6 +506,9 @@ export const tokenBalancesEndpoints = ({
                       })
                     } catch (error) {
                       console.error(error)
+                      // Otherwise coins look spent while their network doesn't
+                      // answer.
+                      addLastKnownBalances(accountId, network.chainId)
                     }
                   },
                 )
@@ -704,10 +728,15 @@ async function fetchAccountCurrentNativeBalance({
 }): Promise<string> {
   switch (accountId.coin) {
     case BraveWallet.CoinType.SOL: {
-      const { balance } = await jsonRpcService.getSolanaBalance(
-        accountId.address,
-        token.chainId,
-      )
+      const { balance, error, errorMessage } =
+        await jsonRpcService.getSolanaBalance(accountId.address, token.chainId)
+
+      if (error && errorMessage) {
+        throw new Error(
+          `getSolanaBalance (${token.chainId}) error: ${errorMessage}`,
+        )
+      }
+
       return Amount.normalize(balance.toString())
     }
 

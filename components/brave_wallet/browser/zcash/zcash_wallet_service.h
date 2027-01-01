@@ -16,6 +16,7 @@
 #include "base/functional/callback_forward.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/types/expected.h"
+#include "brave/components/brave_wallet/browser/internal/orchard_storage/orchard_storage.h"
 #include "brave/components/brave_wallet/browser/keyring_service.h"
 #include "brave/components/brave_wallet/browser/keyring_service_observer_base.h"
 #include "brave/components/brave_wallet/browser/zcash/zcash_action_context.h"
@@ -43,6 +44,7 @@ class ZCashCreateTransparentTransactionTask;
 class ZCashGetTransparentUtxosContext;
 class ZCashGetZCashChainTipStatusTask;
 class ZCashResolveBalanceTask;
+class ZCashPrivateStatusClient;
 class ZCashResolveTransactionStatusTask;
 class ZCashTxMeta;
 
@@ -65,6 +67,7 @@ class ZCashWalletService : public mojom::ZCashWalletService,
   using CreateTransactionCallback =
       base::OnceCallback<void(base::expected<ZCashTransaction, std::string>)>;
   using GetTransactionStatusCallback = base::OnceCallback<void(
+      mojom::ZCashStatusLookup,
       base::expected<ResolveTransactionStatusResult, std::string>)>;
   using SignAndPostTransactionCallback =
       base::OnceCallback<void(std::string, ZCashTransaction, std::string)>;
@@ -75,6 +78,9 @@ class ZCashWalletService : public mojom::ZCashWalletService,
   ZCashWalletService(KeyringService& keyring_service,
                      std::unique_ptr<ZCashRpc> zcash_rpc);
   ~ZCashWalletService() override;
+
+  void SetPrivateStatusClient(
+      std::unique_ptr<ZCashPrivateStatusClient> private_status_client);
 
   // Bind `sync_state` with `sequence` into `sync_state_`. Must be called after
   // service is constructed.
@@ -88,6 +94,8 @@ class ZCashWalletService : public mojom::ZCashWalletService,
 
   void GetZCashAccountInfo(mojom::AccountIdPtr account_id,
                            GetZCashAccountInfoCallback callback) override;
+  void RenewShieldedAddress(mojom::AccountIdPtr account_id,
+                            RenewShieldedAddressCallback callback) override;
 
   void MakeAccountShielded(mojom::AccountIdPtr account_id,
                            uint32_t account_birthday_block,
@@ -104,6 +112,12 @@ class ZCashWalletService : public mojom::ZCashWalletService,
 
   void GetChainTipStatus(mojom::AccountIdPtr account_id,
                          GetChainTipStatusCallback callback) override;
+
+  void GetReceivedPayments(mojom::AccountIdPtr account_id,
+                           GetReceivedPaymentsCallback callback) override;
+  void GetReceivedMemos(mojom::AccountIdPtr account_id,
+                        const std::string& tx_id,
+                        GetReceivedMemosCallback callback) override;
 
   /**
    * Used for internal transfers between own accounts
@@ -304,8 +318,8 @@ class ZCashWalletService : public mojom::ZCashWalletService,
       mojom::AccountIdPtr account_id,
       bool persist_flag_on_success,
       ResetSyncStateToIronwoodActivationCallback callback);
+  bool IsPendingShieldSync(const mojom::AccountIdPtr& account_id) const;
   void OnIronwoodRewindBeforeShieldSync(
-      mojom::AccountIdPtr account_id,
       uint32_t to,
       const std::optional<std::string>& error);
 
@@ -340,6 +354,18 @@ class ZCashWalletService : public mojom::ZCashWalletService,
       ZCashGetZCashChainTipStatusTask* task,
       GetChainTipStatusCallback callback,
       base::expected<mojom::ZCashChainTipStatusPtr, std::string> result);
+
+  void OnGetReceivedPayments(GetReceivedPaymentsCallback callback,
+                             base::expected<std::vector<OrchardReceivedPayment>,
+                                            OrchardStorage::Error> result);
+  void OnGetTransactionForReceivedMemos(
+      mojom::AccountIdPtr account_id,
+      const ZCashTxId& tx_id,
+      GetReceivedMemosCallback callback,
+      base::expected<zcash::mojom::RawTransactionPtr, std::string> result);
+  void OnGetReceivedMemos(
+      GetReceivedMemosCallback callback,
+      base::expected<std::vector<std::string>, OrchardStorage::Error> result);
 
   void CreateShieldAllTransaction(mojom::AccountIdPtr account_id,
                                   CreateTransactionCallback callback);
@@ -437,6 +463,8 @@ class ZCashWalletService : public mojom::ZCashWalletService,
 
   raw_ref<KeyringService> keyring_service_;
   std::unique_ptr<ZCashRpc> zcash_rpc_;
+  // Null if transactions are looked up in public.
+  std::unique_ptr<ZCashPrivateStatusClient> private_status_client_;
 
   TaskContainer<ZCashCompleteTransactionTaskV5> complete_transaction_tasks_v5_;
   TaskContainer<ZCashCompleteTransactionTaskV6> complete_transaction_tasks_v6_;
@@ -459,8 +487,9 @@ class ZCashWalletService : public mojom::ZCashWalletService,
       create_ironwood_to_transparent_transaction_tasks_;
   std::map<mojom::AccountIdPtr, std::unique_ptr<ZCashShieldSyncService>>
       shield_sync_services_;
-  // StartShieldSync callback waiting on an in-flight Ironwood rewind.
-  StartShieldSyncCallback pending_sync_callback_;
+  // Only one sync can be waiting on an Ironwood rewind at a time.
+  struct PendingShieldSync;
+  std::unique_ptr<PendingShieldSync> pending_sync_;
   std::map<mojom::AccountIdPtr, std::unique_ptr<ZCashAutoSyncManager>>
       auto_sync_managers_;
   TaskContainer<ZCashGetZCashChainTipStatusTask>

@@ -75,16 +75,28 @@ export const entityIdFromAccountId = (
   return accountId.uniqueKey
 }
 
+// Ethereum checksum capitalization is optional. Base58 is case-sensitive.
+export const addressesMatch = (
+  first: string,
+  second: string,
+  coin: BraveWallet.CoinType,
+) =>
+  first === second
+  || (coin === BraveWallet.CoinType.ETH
+    && first.toLowerCase() === second.toLowerCase())
+
 export const findAccountByAddress = (
   address: string,
   accounts: EntityState<BraveWallet.AccountInfo> | undefined,
 ): BraveWallet.AccountInfo | undefined => {
   if (!address || !accounts) return undefined
   for (const id of accounts.ids) {
+    const account = accounts.entities[id]
     if (
-      accounts.entities[id]?.address.toLowerCase() === address.toLowerCase()
+      account
+      && addressesMatch(account.address, address, account.accountId.coin)
     ) {
-      return accounts.entities[id]
+      return account
     }
   }
   return undefined

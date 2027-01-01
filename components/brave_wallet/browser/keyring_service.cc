@@ -54,6 +54,8 @@
 #include "brave/components/brave_wallet/browser/polkadot/polkadot_utils.h"
 #include "brave/components/brave_wallet/browser/pref_names.h"
 #include "brave/components/brave_wallet/browser/solana_keyring.h"
+#include "brave/components/brave_wallet/browser/stealth_wallet.h"
+#include "brave/components/brave_wallet/browser/stealth_wallet_library.h"
 #include "brave/components/brave_wallet/browser/wallet_data_files_installer.h"
 #include "brave/components/brave_wallet/browser/zcash/zcash_keyring.h"
 #include "brave/components/brave_wallet/common/bitcoin_utils.h"
@@ -67,11 +69,13 @@
 #include "brave/components/brave_wallet/common/fil_address.h"
 #include "brave/components/brave_wallet/common/hex_utils.h"
 #include "brave/components/brave_wallet/common/solana_utils.h"
+#include "brave/components/brave_wallet/common/switches.h"
 #include "components/grit/brave_components_strings.h"
 #include "components/prefs/pref_change_registrar.h"
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
 #include "crypto/random.h"
+#include "crypto/secure_util.h"
 #include "ui/base/l10n/l10n_util.h"
 
 namespace brave_wallet {
@@ -474,6 +478,11 @@ struct DerivedAccountInfo {
     if (zcash_ironwood_sync_state_reset) {
       derived_account.SetByDottedPath(kZcashIronwoodSyncStateReset, true);
     }
+    if (zcash_next_shielded_address_index) {
+      derived_account.SetByDottedPath(
+          kZcashNextShieldedIndex,
+          base::NumberToString(*zcash_next_shielded_address_index));
+    }
     if (cardano_next_external_address_index) {
       derived_account.SetByDottedPath(
           kCardanoNextExternalIndex,
@@ -547,6 +556,15 @@ struct DerivedAccountInfo {
       account_info.zcash_ironwood_sync_state_reset = *ironwood_sync_state_reset;
     }
 
+    if (auto zcash_shielded_string =
+            value_dict->FindStrByDottedPath(kZcashNextShieldedIndex)) {
+      uint32_t zcash_shielded_value = 0;
+      if (!base::StringToUint(*zcash_shielded_string, &zcash_shielded_value)) {
+        return std::nullopt;
+      }
+      account_info.zcash_next_shielded_address_index = zcash_shielded_value;
+    }
+
     if (auto* cardano_external_string =
             value_dict->FindStringByDottedPath(kCardanoNextExternalIndex)) {
       uint32_t cardano_external_value = 0;
@@ -578,6 +596,7 @@ struct DerivedAccountInfo {
   std::optional<uint32_t> cardano_next_external_address_index;
   std::optional<uint32_t> cardano_next_internal_address_index;
   std::optional<std::pair<uint64_t, std::string>> zcash_account_birthday;
+  std::optional<uint32_t> zcash_next_shielded_address_index;
   bool zcash_ironwood_sync_state_reset = false;
 };
 
@@ -1371,9 +1390,15 @@ void KeyringService::CreateKeyrings(const KeyringSeed& keyring_seed) {
     polkadot_import_testnet_keyring_ = std::make_unique<PolkadotImportKeyring>(
         KeyringId::kPolkadotImportTestnet, is_address_allowed);
   }
+
+  if (IsPrivateBalanceEnabled()) {
+    privacy_pools_key_ =
+        EthereumKeyring::DerivePrivacyPoolsKey(keyring_seed.seed);
+  }
 }
 
 void KeyringService::ClearKeyrings() {
+  stealth_wallet_.reset();
   ethereum_keyring_.reset();
 
   solana_keyring_.reset();
@@ -1398,6 +1423,9 @@ void KeyringService::ClearKeyrings() {
   polkadot_testnet_keyring_.reset();
   polkadot_import_mainnet_keyring_.reset();
   polkadot_import_testnet_keyring_.reset();
+
+  crypto::SecureZeroBuffer(privacy_pools_key_);
+  privacy_pools_key_.clear();
 }
 
 bool KeyringService::CreateDefaultAccounts() {
@@ -1863,6 +1891,59 @@ mojom::RecoverWalletResult KeyringService::RecoverWalletSync(
   return ReEncryptWallet(mnemonic, new_password, is_legacy_eth_seed_format)
              ? mojom::RecoverWalletResult::kSuccess
              : mojom::RecoverWalletResult::kInternalError;
+}
+
+void KeyringService::GetStealthMetaAddress(
+    const std::string& chain_id,
+    GetStealthMetaAddressCallback callback) {
+  if (!IsStealthReceiveEnabled() || !ethereum_keyring_ || !encryptor_ ||
+      !json_rpc_service_) {
+    std::move(callback).Run(std::nullopt);
+    return;
+  }
+  if (!stealth_wallet_) {
+    stealth_wallet_ = std::make_unique<StealthWallet>(
+        *json_rpc_service_,
+        base::CommandLine::ForCurrentProcess()->GetSwitchValuePath(
+            switches::kStealthLibraryDir),
+        ethereum_keyring_->DeriveStealthKey(),
+        base::BindRepeating(
+            [](base::WeakPtr<KeyringService> service,
+               const StealthAccount& account) {
+              return service && service->SaveStealthAccount(account);
+            },
+            weak_ptr_factory_.GetWeakPtr()));
+  }
+  stealth_wallet_->GetMetaAddress(chain_id, std::move(callback));
+}
+
+void KeyringService::ScanStealthPayments(const std::string& chain_id,
+                                         uint32_t through_block,
+                                         ScanStealthPaymentsCallback callback) {
+  if (!IsStealthReceiveEnabled() || !stealth_wallet_) {
+    std::move(callback).Run(nullptr);
+    return;
+  }
+  stealth_wallet_->Scan(chain_id, through_block, std::move(callback));
+}
+
+bool KeyringService::SaveStealthAccount(const StealthAccount& account) {
+  if (!encryptor_ || !ethereum_keyring_) {
+    return false;
+  }
+  for (const auto& existing : GetAllAccountInfos()) {
+    if (IsEthereumAccount(existing->account_id) &&
+        base::EqualsCaseInsensitiveASCII(existing->address, account.address)) {
+      return existing->account_id->kind != mojom::AccountKind::kHardware;
+    }
+  }
+  // Rescanning must never select a new account for a connected website.
+  auto name = l10n_util::GetStringFUTF8(
+      IDS_BRAVE_WALLET_STEALTH_ACCOUNT,
+      base::ASCIIToUTF16(account.address.substr(account.address.size() - 6)));
+  auto added = ImportAccountForKeyring(mojom::KeyringId::kDefault, name,
+                                       account.key, /*select_account=*/false);
+  return added && added->address == account.address;
 }
 
 void KeyringService::AddAccount(mojom::CoinType coin,
@@ -2424,7 +2505,8 @@ std::optional<std::string> KeyringService::AddHDAccountForKeyringInternal(
 mojom::AccountInfoPtr KeyringService::ImportAccountForKeyring(
     mojom::KeyringId keyring_id,
     const std::string& account_name,
-    base::span<const uint8_t> private_key) {
+    base::span<const uint8_t> private_key,
+    bool select_account) {
   std::optional<std::string> address;
   if (auto* ethereum_keyring = GetKeyring<EthereumKeyring>(keyring_id)) {
     address = ethereum_keyring->ImportAccount(private_key);
@@ -2449,8 +2531,9 @@ mojom::AccountInfoPtr KeyringService::ImportAccountForKeyring(
   NotifyAccountsChanged();
 
   // TODO(apaymyshev): ui should select account after importing.
-  SetSelectedAccountInternal(*account_info);
-
+  if (select_account) {
+    SetSelectedAccountInternal(*account_info);
+  }
   NotifyAccountsAdded(*account_info);
   return account_info;
 }
@@ -3677,6 +3760,24 @@ bool KeyringService::SetZCashIronwoodSyncStateReset(
   return false;
 }
 
+bool KeyringService::RenewShieldedAddressForZCashAccount(
+    const mojom::AccountIdPtr& account_id) {
+  CHECK(IsZCashAccount(account_id));
+
+  const auto keyring_id = account_id->keyring_id;
+  auto accounts = GetDerivedAccountsForKeyring(profile_prefs_, keyring_id);
+  for (auto& account : accounts) {
+    if (account_id == account.GetAccountId()) {
+      account.zcash_next_shielded_address_index =
+          account.zcash_next_shielded_address_index.value_or(0) + 1;
+      SetDerivedAccountsForKeyring(profile_prefs_, keyring_id, accounts);
+      NotifyAccountsChanged();
+      return true;
+    }
+  }
+  return false;
+}
+
 void KeyringService::UpdateNextUnusedAddressForZCashAccount(
     const mojom::AccountIdPtr& account_id,
     std::optional<uint32_t> next_receive_index,
@@ -3893,14 +3994,17 @@ mojom::ZCashAccountInfoPtr KeyringService::GetZCashAccountInfo(
           derived_account_info.zcash_account_birthday->second);
     }
 
-    auto unified_address = zcash_keyring->GetUnifiedAddress(
-        *receive_key_id,
-        *mojom::ZCashKeyId::New(account_id->account_index, 0, 0));
+    // The full viewing key of the account finds payments to all of its shielded
+    // addresses, so earlier ones stay valid.
+    auto shielded_key_id = mojom::ZCashKeyId::New(
+        account_id->account_index, 0,
+        derived_account_info.zcash_next_shielded_address_index.value_or(0));
+    auto unified_address =
+        zcash_keyring->GetUnifiedAddress(*receive_key_id, *shielded_key_id);
     if (unified_address) {
       result->unified_address = *unified_address;
     }
-    auto orchard_address = zcash_keyring->GetShieldedAddress(
-        *mojom::ZCashKeyId::New(account_id->account_index, 0, 0));
+    auto orchard_address = zcash_keyring->GetShieldedAddress(*shielded_key_id);
     if (orchard_address) {
       result->orchard_address = orchard_address->address_string;
     }

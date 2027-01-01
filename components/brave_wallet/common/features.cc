@@ -74,7 +74,7 @@ BASE_FEATURE(kBraveWalletAnkrBalancesFeature,
 
 BASE_FEATURE(kBraveWalletTransactionSimulationsFeature,
              "BraveWalletTransactionSimulations",
-             base::FEATURE_DISABLED_BY_DEFAULT);
+             base::FEATURE_ENABLED_BY_DEFAULT);
 
 BASE_FEATURE(kBraveWalletMojoForLedgerFeature,
              base::FEATURE_ENABLED_BY_DEFAULT);
@@ -100,5 +100,34 @@ BASE_FEATURE(kBraveWalletCardStackUiFeature, base::FEATURE_DISABLED_BY_DEFAULT);
 
 BASE_FEATURE(kBraveWalletAccountObjectPermissions,
              base::FEATURE_DISABLED_BY_DEFAULT);
+
+BASE_FEATURE(kBraveWalletEarnFeature,
+#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_IOS)
+             base::FEATURE_ENABLED_BY_DEFAULT
+#else
+             base::FEATURE_DISABLED_BY_DEFAULT
+#endif
+);
+
+BASE_FEATURE(kBraveWalletStocksFeature,
+#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_IOS)
+             base::FEATURE_ENABLED_BY_DEFAULT
+#else
+             base::FEATURE_DISABLED_BY_DEFAULT
+#endif
+);
+
+BASE_FEATURE(kBraveWalletGaslessSwapFeature,
+#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_IOS)
+             base::FEATURE_ENABLED_BY_DEFAULT
+#else
+             base::FEATURE_DISABLED_BY_DEFAULT
+#endif
+);
+
+#if BUILDFLAG(ENABLE_BRAVE_WALLET_PRIVATE_BALANCE)
+BASE_FEATURE(kBraveWalletPrivateBalanceFeature,
+             base::FEATURE_ENABLED_BY_DEFAULT);
+#endif
 
 }  // namespace brave_wallet::features

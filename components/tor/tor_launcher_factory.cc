@@ -300,6 +300,7 @@ void TorLauncherFactory::RemoveObserver(TorLauncherObserver* observer) {
 void TorLauncherFactory::OnTorLauncherCrashed() {
   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
   LOG(INFO) << "Tor Launcher Crashed";
+  is_connected_ = false;
   for (auto& observer : observers_) {
     observer.OnTorLauncherCrashed();
   }
@@ -309,6 +310,7 @@ void TorLauncherFactory::OnTorLauncherCrashed() {
 void TorLauncherFactory::OnTorCrashed(int64_t pid) {
   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
   LOG(INFO) << "Tor Process(" << pid << ") Crashed";
+  is_connected_ = false;
   for (auto& observer : observers_) {
     observer.OnTorCrashed(pid);
   }
@@ -504,13 +506,14 @@ void TorLauncherFactory::OnTorEvent(
       }
     } else if (initial.find(kStatusClientCircuitEstablished) !=
                std::string::npos) {
+      is_connected_ = true;
       for (auto& observer : observers_) {
         last_init_message_.reset();
         observer.OnTorCircuitEstablished(true);
       }
-      is_connected_ = true;
     } else if (initial.find(kStatusClientCircuitNotEstablished) !=
                std::string::npos) {
+      is_connected_ = false;
       for (auto& observer : observers_) {
         last_init_message_.reset();
         observer.OnTorCircuitEstablished(false);

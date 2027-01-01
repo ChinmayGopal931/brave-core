@@ -63,6 +63,11 @@ std::string GetBlockByNumberPayload(std::string_view quantity_tag,
 std::string GetTransactionReceiptPayload(std::string_view transaction_hash);
 // Returns an array of all logs matching a given filter object.
 std::string GetLogsPayload(base::DictValue filter_options);
+// Simulates `block_state_call`, an eth_simulateV1 block of calls and state
+// overrides, on top of the selected block. Native transfers are traced as ERC-20
+// style Transfer logs.
+std::string GetSimulateV1Payload(base::DictValue block_state_call,
+                                 std::string_view block);
 
 }  // namespace brave_wallet::eth
 

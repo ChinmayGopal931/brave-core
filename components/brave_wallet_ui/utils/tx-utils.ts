@@ -10,6 +10,7 @@ import { EntityState } from '@reduxjs/toolkit'
 // types
 import {
   BraveWallet,
+  ReceivedPayment,
   SerializableTransactionInfo,
   SortingOrder,
   TransactionInfo,
@@ -22,7 +23,7 @@ import {
 } from '../common/constants/magics'
 
 // utils
-import { getLocale } from '../../common/locale'
+import { formatLocale, getLocale } from '$web-common/locale'
 import {
   getSolInstructionAccountParamsObj,
   getSolInstructionParamsObj,
@@ -47,6 +48,14 @@ import {
   networkSelectors,
 } from '../common/slices/entities/network.entity'
 import { Uint128ToBigInt } from './polkadot-utils'
+import { getEarnAction } from './earn_transaction_utils'
+import { describeEarnAction } from './earn_utils'
+import {
+  formatUsdc,
+  getShieldDeposit,
+  getShieldExit,
+  PRIVACY_POOLS,
+} from './shield_utils'
 
 type TxDataUnionAllUndefined = {
   ethTxData: undefined
@@ -180,6 +189,33 @@ export const sortTransactionByDate = <T extends { createdTime: JSTime }>(
   return [...transactions].sort(transactionSortByDateComparer<T>(order))
 }
 
+export const isReceivedPayment = (
+  item: TransactionInfo | ReceivedPayment,
+): item is ReceivedPayment => {
+  return 'toAccountId' in item
+}
+
+/**
+ * Merges the payments into the transactions, latest first. A payment that is
+ * the other side of one of the transactions is left out.
+ */
+export const addReceivedPayments = <
+  T extends TransactionInfo,
+  P extends ReceivedPayment,
+>(
+  transactions: T[],
+  receivedPayments: P[],
+): Array<T | P> => {
+  const sentHashes = new Set(transactions.map(({ txHash }) => txHash))
+  return sortTransactionByDate<T | P>(
+    [
+      ...transactions,
+      ...receivedPayments.filter(({ txHash }) => !sentHashes.has(txHash)),
+    ],
+    'descending',
+  )
+}
+
 export const getLocaleKeyForTxStatus = (
   status: BraveWallet.TransactionStatus,
 ) => {
@@ -246,6 +282,25 @@ export function isZCashTransaction(
     return false
   }
   return tx.txDataUnion.zecTxData !== undefined
+}
+
+export function getZCashLookupMessage(
+  tx: Pick<TransactionInfo, 'txDataUnion' | 'txStatus'>,
+): string | undefined {
+  const lookup = tx.txDataUnion.zecTxData?.statusLookup
+  if (lookup === BraveWallet.ZCashStatusLookup.kById) {
+    return getLocale(S.BRAVE_WALLET_ZCASH_LOOKUP_BY_ID)
+  }
+  if (tx.txStatus !== BraveWallet.TransactionStatus.Submitted) {
+    return undefined
+  }
+  if (lookup === BraveWallet.ZCashStatusLookup.kPrivateDelayed) {
+    return getLocale(S.BRAVE_WALLET_ZCASH_LOOKUP_DELAYED)
+  }
+  if (lookup === BraveWallet.ZCashStatusLookup.kPrivate) {
+    return getLocale(S.BRAVE_WALLET_ZCASH_LOOKUP_PRIVATE)
+  }
+  return undefined
 }
 
 export function isCardanoTransaction(
@@ -536,9 +591,31 @@ export const findTransactionToken = <
     )
   }
 
+  // Shield
+  if (getShieldDeposit(tx) || getShieldExit(tx)) {
+    return findTokenByChainAndContractAddress(
+      PRIVACY_POOLS[tx.chainId]?.usdc ?? '',
+      tx.chainId,
+      tx.fromAccountId.coin,
+      tokensList,
+    )
+  }
+
+  // Earn
+  const earnedAssetAddress = getEarnAction(tx)?.option.assetAddress
+  if (earnedAssetAddress) {
+    return findTokenByChainAndContractAddress(
+      earnedAssetAddress,
+      tx.chainId,
+      tx.fromAccountId.coin,
+      tokensList,
+    )
+  }
+
   // Native Asset Send
   if (
     tx.txType === BraveWallet.TransactionType.SolanaSystemTransfer
+    || tx.txType === BraveWallet.TransactionType.SolanaStake
     || tx.txType
       === BraveWallet.TransactionType.SolanaDappSignAndSendTransaction
     || tx.txType === BraveWallet.TransactionType.SolanaDappSignTransaction
@@ -562,9 +639,12 @@ export const findTransactionToken = <
   }
 
   // Solana SPL
-  if (isSolanaSplTransaction(tx)) {
+  if (
+    isSolanaSplTransaction(tx)
+    || tx.txType === BraveWallet.TransactionType.SolanaRevokeTokenDelegate
+  ) {
     return findTokenByContractAddress(
-      tx.txDataUnion.solanaTxData.tokenAddress ?? '',
+      tx.txDataUnion.solanaTxData?.tokenAddress ?? '',
       tokensList,
     )
   }
@@ -828,13 +908,23 @@ export function getTransactionTransferredValue(
     }
   }
 
+  // Earn
+  const earnAction = getEarnAction(tx)
+  if (earnAction) {
+    const wei = new Amount(earnAction.amount ?? '')
+    return { wei, normalized: wei.divideByDecimals(earnAction.option.decimals) }
+  }
+
+  // Shield
   // ERC20 Approvals
   // ERC20 Transfers
+  const shieldAmount = getShieldDeposit(tx) ?? getShieldExit(tx)
   if (
-    tx.txType === BraveWallet.TransactionType.ERC20Approve
+    shieldAmount
+    || tx.txType === BraveWallet.TransactionType.ERC20Approve
     || tx.txType === BraveWallet.TransactionType.ERC20Transfer
   ) {
-    const [, amount] = tx.txArgs
+    const amount = shieldAmount ?? tx.txArgs[1]
     const wei = new Amount(amount)
     return {
       wei,
@@ -1426,6 +1516,24 @@ export const accountHasInsufficientFundsForTransaction = ({
     return sourceTokenBalance !== '' && sourceAmount.gt(sourceTokenBalance)
   }
 
+  // Shield
+  const shieldDeposit = getShieldDeposit(tx)
+  if (shieldDeposit) {
+    return (
+      accountTokenBalance !== ''
+      && new Amount(shieldDeposit).gt(accountTokenBalance)
+    )
+  }
+
+  // Earn
+  const earnAction = getEarnAction(tx)
+  if (earnAction?.type === 'deposit' && earnAction.option.assetAddress) {
+    return (
+      accountTokenBalance !== ''
+      && new Amount(earnAction.amount ?? '').gt(accountTokenBalance)
+    )
+  }
+
   if (
     tx.chainId === BraveWallet.Z_CASH_MAINNET
     || tx.chainId === BraveWallet.Z_CASH_TESTNET
@@ -1465,7 +1573,10 @@ export function getTransactionTransferredToken({
   }
 
   if (
-    tx.txType === BraveWallet.TransactionType.ERC20Approve
+    getShieldDeposit(tx)
+    || getShieldExit(tx)
+    || getEarnAction(tx)?.option.assetAddress
+    || tx.txType === BraveWallet.TransactionType.ERC20Approve
     || tx.txType === BraveWallet.TransactionType.ERC20Transfer
     || tx.txType === BraveWallet.TransactionType.ERC721TransferFrom
     || tx.txType === BraveWallet.TransactionType.ERC721SafeTransferFrom
@@ -1536,6 +1647,35 @@ export const getTransactionIntent = ({
   transactionNetwork?: BraveWallet.NetworkInfo
   tx: TransactionInfo
 }): string => {
+  // Shield
+  const shieldDeposit = getShieldDeposit(tx)
+  if (shieldDeposit) {
+    return formatLocale(S.BRAVE_WALLET_TRANSACTION_INTENT_SHIELD, {
+      $1: formatUsdc(shieldDeposit),
+    })
+  }
+  if (getShieldExit(tx)) {
+    return getLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_TOOK_BACK)
+  }
+
+  // Earn
+  const earnAction = getEarnAction(tx)
+  if (earnAction) {
+    return describeEarnAction(earnAction)
+  }
+
+  // Revoke
+  if (tx.txType === BraveWallet.TransactionType.EthRemoveDelegation) {
+    return getLocale(S.BRAVE_WALLET_TRANSACTION_INTENT_REMOVE_DELEGATION)
+  }
+  if (isRevokeTransaction(tx)) {
+    return token
+      ? formatLocale(S.BRAVE_WALLET_TRANSACTION_INTENT_REVOKE_ACCESS, {
+          $1: token.symbol,
+        })
+      : getLocale(S.BRAVE_WALLET_TRANSACTION_TYPE_NAME_REVOKE_ACCESS)
+  }
+
   // ERC20 Approve
   if (tx.txType === BraveWallet.TransactionType.ERC20Approve) {
     return (
@@ -1657,6 +1797,16 @@ export const getIsTxApprovalUnlimited = (tx: TransactionInfo): boolean => {
 
   return false
 }
+
+/**
+ * Tells if a transaction takes back a permission of a contract. If a site
+ * approves 0, it doesn't count, because this can also give access to an NFT
+ * with the ID 0.
+ */
+export const isRevokeTransaction = (tx: TransactionInfo): boolean =>
+  (getIsRevokeApprovalTx(tx) && !tx.dappOriginInfo)
+  || tx.txType === BraveWallet.TransactionType.EthRemoveDelegation
+  || tx.txType === BraveWallet.TransactionType.SolanaRevokeTokenDelegate
 
 export const getIsRevokeApprovalTx = (tx: TransactionInfo): boolean => {
   if (tx.txType === BraveWallet.TransactionType.ERC20Approve) {
@@ -2115,6 +2265,16 @@ export const isCancelTransaction = (
   )
 }
 
+/** Tells if the user has agreed and the network can still confirm it. */
+export const isTransactionInProgress = ({
+  txStatus,
+}: Pick<SerializableTransactionInfo, 'txStatus'>) =>
+  [
+    BraveWallet.TransactionStatus.Approved,
+    BraveWallet.TransactionStatus.Signed,
+    BraveWallet.TransactionStatus.Submitted,
+  ].includes(txStatus)
+
 /**
  * Detects ERC-721/ERC-1155 `setApprovalForAll(operator, approved)` transactions
  * that are *granting* approval (approved === true).
@@ -2241,6 +2401,10 @@ export function getTransactionTypeName(txType: BraveWallet.TransactionType) {
     case BraveWallet.TransactionType.ERC20Approve:
       return getLocale(S.BRAVE_WALLET_TRANSACTION_TYPE_NAME_ERC_20_APPROVE)
 
+    case BraveWallet.TransactionType.EthRemoveDelegation:
+    case BraveWallet.TransactionType.SolanaRevokeTokenDelegate:
+      return getLocale(S.BRAVE_WALLET_TRANSACTION_TYPE_NAME_REVOKE_ACCESS)
+
     case BraveWallet.TransactionType.ERC20Transfer:
       return getLocale(S.BRAVE_WALLET_TRANSACTION_TYPE_NAME_TOKEN_TRANSFER)
 
@@ -2291,6 +2455,9 @@ export function getTransactionTypeName(txType: BraveWallet.TransactionType) {
       return getLocale(
         S.BRAVE_WALLET_TRANSACTION_TYPE_NAME_SPL_TOKEN_TRANSFER_WITH_ASSOCIATED_TOKEN_ACCOUNT_CREATION,
       )
+
+    case BraveWallet.TransactionType.SolanaStake:
+      return getLocale(S.BRAVE_WALLET_TRANSACTION_TYPE_NAME_STAKE)
 
     case BraveWallet.TransactionType.SolanaSwap:
       return getLocale(S.BRAVE_WALLET_SWAP)

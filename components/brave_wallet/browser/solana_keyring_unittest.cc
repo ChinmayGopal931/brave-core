@@ -255,6 +255,29 @@ TEST(SolanaKeyringUnitTest, GetAssociatedTokenAccount) {
   }
 }
 
+TEST(SolanaKeyringUnitTest, CreateAddressWithSeed) {
+  // https://github.com/solana-foundation/solana-web3.js/blob/v1.98.2/test/publickey.test.ts
+  EXPECT_EQ(SolanaKeyring::CreateAddressWithSeed(mojom::kSolanaSystemProgramId,
+                                                 "limber chicken: 4/45",
+                                                 mojom::kSolanaSystemProgramId),
+            "9h1HyLCW5dZnBVap8C5egQ9Z6pHyjsh5MNy83iPqqRuq");
+
+  const std::string base_address =
+      "BrG44HdsEhzapvs8bEqzvkq4egwevS3fRE6ze2ENo6S8";
+  EXPECT_EQ(SolanaKeyring::CreateAddressWithSeed(base_address, "stake:0",
+                                                 mojom::kSolanaStakeProgramId),
+            "G63UkAjDKdt9bkerd4ensbfmBzAa8iUZZm7KPwnjquny");
+
+  EXPECT_TRUE(SolanaKeyring::CreateAddressWithSeed(
+      base_address, std::string(32, 'a'), mojom::kSolanaStakeProgramId));
+  EXPECT_FALSE(SolanaKeyring::CreateAddressWithSeed(
+      base_address, std::string(33, 'a'), mojom::kSolanaStakeProgramId));
+  EXPECT_FALSE(SolanaKeyring::CreateAddressWithSeed(
+      "", "stake:0", mojom::kSolanaStakeProgramId));
+  EXPECT_FALSE(
+      SolanaKeyring::CreateAddressWithSeed(base_address, "stake:0", ""));
+}
+
 TEST(SolanaKeyringUnitTest, AddNewHDAccount_RestrictedAddress) {
   auto* registry = BlockchainRegistry::GetInstance();
   CHECK(registry);

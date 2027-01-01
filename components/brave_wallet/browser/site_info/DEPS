@@ -1,0 +1,5 @@
+include_rules = [
+  "+components/history/core",
+  "+components/lookalikes/core",
+  "+components/url_formatter",
+]

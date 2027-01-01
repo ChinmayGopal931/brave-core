@@ -12,6 +12,7 @@
 
 #include "base/functional/callback.h"
 #include "brave/components/brave_wallet/browser/zcash/zcash_action_context.h"
+#include "brave/components/brave_wallet/browser/zcash/zcash_private_status_client.h"
 #include "brave/components/brave_wallet/browser/zcash/zcash_wallet_service.h"
 #include "brave/components/brave_wallet/common/brave_wallet.mojom.h"
 
@@ -37,6 +38,7 @@ class ZCashResolveTransactionStatusTask {
   ~ZCashResolveTransactionStatusTask();
 
   void Start(ZCashResolveTransactionStatusTaskCallback callback);
+  mojom::ZCashStatusLookup status_lookup() const { return status_lookup_; }
 
  private:
   void ScheduleWorkOnTask();
@@ -50,10 +52,16 @@ class ZCashResolveTransactionStatusTask {
   void OnGetTransactionResult(
       base::expected<zcash::mojom::RawTransactionPtr, std::string> result);
 
+  // Returns false if only a public lookup is possible.
+  bool GetTransactionInPrivate();
+  void OnPrivateStatus(
+      base::expected<ZCashPrivateStatusClient::Status, std::string> result);
+
   ZCashActionContext context_;
   raw_ref<ZCashWalletService> zcash_wallet_service_;
   std::unique_ptr<ZCashTxMeta> tx_meta_;
   ZCashResolveTransactionStatusTaskCallback callback_;
+  mojom::ZCashStatusLookup status_lookup_ = mojom::ZCashStatusLookup::kUnknown;
 
   std::optional<std::string> error_;
   std::optional<zcash::mojom::BlockIDPtr> chain_tip_;

@@ -5,9 +5,7 @@
 
 #include "brave/components/brave_domains/urls.h"
 
-#include "base/strings/strcat.h"
 #include "brave/components/brave_domains/service_domains.h"
-#include "url/url_constants.h"
 
 namespace brave_domains {
 
@@ -16,8 +14,7 @@ constexpr char kGate3DomainPrefix[] = "gate3.wallet";
 }  // namespace
 
 GURL GetGate3URL() {
-  return GURL(base::StrCat({url::kHttpsScheme, url::kStandardSchemeSeparator,
-                            GetServicesDomain(kGate3DomainPrefix)}));
+  return GetServicesOrigin(kGate3DomainPrefix);
 }
 
 }  // namespace brave_domains

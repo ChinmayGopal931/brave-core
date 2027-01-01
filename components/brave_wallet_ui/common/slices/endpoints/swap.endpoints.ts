@@ -8,6 +8,9 @@ import { BraveWallet } from '../../../constants/types'
 import { WalletApiEndpointBuilderParams } from '../api-base.slice'
 
 // utils
+import { isGaslessSwapPair } from '$wallet/utils/asset-utils'
+import { isHardwareAccount } from '$wallet/utils/account-utils'
+import { isGaslessSwapEnabled } from '$wallet/utils/feature_utils'
 import { handleEndpointError } from '../../../utils/api-utils'
 
 export const swapEndpoints = ({
@@ -31,6 +34,18 @@ export const swapEndpoints = ({
 
           if (result.errorString) {
             console.log(`generateSwapQuote API error: ${result.errorString}`)
+          }
+
+          // The browser signs gasless swaps itself, so it needs the key.
+          const canSwapGasless =
+            isGaslessSwapEnabled()
+            && !isHardwareAccount(params.fromAccountId)
+            && isGaslessSwapPair(params)
+          const gate3Quote = result.response?.gate3Quote
+          if (gate3Quote && !canSwapGasless) {
+            gate3Quote.routes = gate3Quote.routes.filter(
+              ({ provider }) => provider !== BraveWallet.SwapProvider.kGasless,
+            )
           }
 
           return {
@@ -65,6 +80,38 @@ export const swapEndpoints = ({
           return handleEndpointError(
             endpoint,
             'Unable to generate Brave Swap transaction',
+            error,
+          )
+        }
+      },
+    }),
+
+    submitGaslessSwap: mutation<
+      {
+        txHash: string
+        error: BraveWallet.Gate3SwapError | null
+        errorString: string
+      },
+      {
+        params: BraveWallet.SwapQuoteParams
+        route: BraveWallet.Gate3SwapRoute
+      }
+    >({
+      queryFn: async (
+        { params, route },
+        { endpoint },
+        extraOptions,
+        baseQuery,
+      ) => {
+        const { swapService } = baseQuery(undefined).data
+        try {
+          return {
+            data: await swapService.submitGaslessSwap(params, route),
+          }
+        } catch (error) {
+          return handleEndpointError(
+            endpoint,
+            'Unable to submit gasless swap',
             error,
           )
         }

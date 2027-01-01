@@ -13,6 +13,7 @@ import { BraveWallet } from '../../../../constants/types'
 import Amount from '../../../../utils/amount'
 import { hexStrToNumberArray } from '../../../../utils/hex-utils'
 import { toMojoUnion } from '../../../../utils/mojo-utils'
+import { makeGate3Error, makeGate3QuoteParams } from '../swap.utils'
 
 // Query hooks
 import {
@@ -35,8 +36,6 @@ export function useGate3(params: SwapParams) {
     toAccountId,
     toToken,
     toAmount,
-    slippageTolerance,
-    fromAccountAddress,
     toAccountAddress,
     needsAddressResolution,
   } = params
@@ -99,38 +98,10 @@ export function useGate3(params: SwapParams) {
           firmRouteResponse = await generateSwapTransaction(
             toMojoUnion(
               {
-                gate3TransactionParams: {
-                  fromAccountId: {
-                    ...fromAccount.accountId,
-                    // Use fetched address for UTXO accounts where address field
-                    // is empty
-                    address:
-                      fromAccount.accountId.address || fromAccountAddress || '',
-                  },
-                  fromChainId: fromToken.chainId,
-                  fromAmount:
-                    fromAmount
-                    && new Amount(fromAmount)
-                      .multiplyByDecimals(fromToken.decimals)
-                      .format(),
-                  fromToken: fromToken.contractAddress,
-                  toAccountId: {
-                    ...toAccountId,
-                    // Use fetched address for UTXO accounts where address field
-                    // is empty
-                    address: toAccountId.address || toAccountAddress || '',
-                  },
-                  toChainId: toToken.chainId,
-                  toAmount:
-                    toAmount
-                    && new Amount(toAmount)
-                      .multiplyByDecimals(toToken.decimals)
-                      .format(),
-                  toToken: toToken.contractAddress,
-                  slippagePercentage: slippageTolerance,
-                  routePriority: BraveWallet.RoutePriority.kCheapest,
-                  provider: indicativeRoute.provider,
-                },
+                gate3TransactionParams: makeGate3QuoteParams(
+                  params,
+                  indicativeRoute.provider,
+                ),
                 jupiterTransactionParams: undefined,
                 zeroExTransactionParams: undefined,
               },
@@ -166,17 +137,6 @@ export function useGate3(params: SwapParams) {
       }
 
       return undefined
-
-      function makeGate3Error(message: string): BraveWallet.SwapErrorUnion {
-        return {
-          jupiterError: undefined,
-          zeroExError: undefined,
-          gate3Error: {
-            message,
-            kind: BraveWallet.Gate3SwapErrorKind.kUnknown,
-          },
-        }
-      }
 
       async function sendTransaction(firmRoute: BraveWallet.Gate3SwapRoute) {
         const { transactionParams } = firmRoute
@@ -408,12 +368,12 @@ export function useGate3(params: SwapParams) {
     },
     [
       fromAccount,
-      fromAccountAddress,
       fromAmount,
       fromNetwork,
       fromToken,
       generateSwapTransaction,
       needsAddressResolution,
+      params,
       sendEvmTransaction,
       sendSolTransaction,
       sendSPLTransfer,
@@ -421,7 +381,6 @@ export function useGate3(params: SwapParams) {
       sendBtcTransaction,
       sendCardanoTransaction,
       sendZecTransaction,
-      slippageTolerance,
       toAccountId,
       toAccountAddress,
       toAmount,

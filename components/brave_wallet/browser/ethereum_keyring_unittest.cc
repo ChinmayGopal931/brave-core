@@ -16,6 +16,7 @@
 #include "brave/components/brave_wallet/browser/bip39.h"
 #include "brave/components/brave_wallet/browser/blockchain_registry.h"
 #include "brave/components/brave_wallet/browser/eth_transaction.h"
+#include "brave/components/brave_wallet/browser/test_utils.h"
 #include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
@@ -168,6 +169,12 @@ TEST(EthereumKeyringUnitTest, SignMessage) {
   EXPECT_EQ(base::HexEncodeLower(*sig),
             "789c0e9025bbf9410b58c2ca43ea1add3c6cfed66001300b9c102f78022cf6e21b"
             "bf3780d68ff28e72c0ccb4f515b3d527c585abf59bc03531f5047b0357ef3329");
+}
+
+TEST(EthereumKeyringUnitTest, DerivePrivacyPoolsKey) {
+  EXPECT_EQ(base::HexEncodeLower(EthereumKeyring::DerivePrivacyPoolsKey(
+                *MnemonicToSeed(kMnemonicAbandonAbandon))),
+            "e5cf22ed877aa6a7a3426440ae4a233e3e3ac6517472ae5dc2c36629db769f15");
 }
 
 TEST(EthereumKeyringUnitTest, ImportedAccounts) {

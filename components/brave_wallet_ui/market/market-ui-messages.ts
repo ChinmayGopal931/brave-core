@@ -24,9 +24,11 @@ export const enum MarketUiCommand {
   UpdateCoinMarkets = 'update-coin-markets',
   SelectCoinMarket = 'select-coin-market',
   SelectBuy = 'select-buy',
+  SelectSwap = 'select-swap',
   SelectDeposit = 'select-deposit',
   UpdateTradableAssets = 'update-tradable-assets',
   UpdateBuyableAssets = 'update-buyable-assets',
+  UpdateSwappableCoins = 'update-swappable-coins',
   UpdateDepositableAssets = 'update-depositable-assets',
   UpdateIframeHeight = 'update-iframe-height',
 }
@@ -50,12 +52,21 @@ export type SelectBuyMessage = MarketCommandMessage & {
   payload: BraveWallet.CoinMarket
 }
 
+export type SelectSwapMessage = MarketCommandMessage & {
+  payload: BraveWallet.CoinMarket
+}
+
 export type SelectDepositMessage = MarketCommandMessage & {
   payload: BraveWallet.CoinMarket
 }
 
 export type UpdateBuyableAssetsMessage = MarketCommandMessage & {
   payload: MeldCryptoCurrency[] | undefined
+}
+
+/** The payload is the IDs of the coins. */
+export type UpdateSwappableCoinsMessage = MarketCommandMessage & {
+  payload: string[]
 }
 
 export type UpdateDepositableAssetsMessage = MarketCommandMessage & {

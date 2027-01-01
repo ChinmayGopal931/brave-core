@@ -6,19 +6,24 @@
 import * as React from 'react'
 import { useHistory } from 'react-router'
 
+import Alert from '@brave/nala/react/alert'
+import { showAlert } from '@brave/nala/react/alertCenter'
 import Button from '@brave/nala/react/button'
+import Checkbox from '@brave/nala/react/checkbox'
+import Icon from '@brave/nala/react/icon'
 
 // Constants
 import {
   LOCAL_STORAGE_KEYS, //
 } from '../../../common/constants/local-storage-keys'
-import { WalletRoutes } from '../../../constants/types'
+import { BraveWallet, WalletRoutes } from '$wallet/constants/types'
 
 // Utils
 import { getLocale } from '../../../../common/locale'
 import { openWalletRouteTab } from '../../../utils/routes-utils'
 import { UISelectors } from '../../../common/selectors'
 import { useSafeUISelector } from '../../../common/hooks/use-safe-selector'
+import { useTouchId } from '$wallet/common/hooks/use_touch_id'
 import { useUnlockWalletMutation } from '../../../common/slices/api.slice'
 import getWalletAPIProxy from '../../../common/async/bridge'
 
@@ -42,6 +47,10 @@ import {
 } from './unlock_wallet.style'
 import { VerticalSpace, Row, Text } from '../../../components/shared/style'
 
+// Touch ID only asks by itself on a page that was just opened, not when the
+// wallet locks itself.
+const JUST_OPENED_MS = 5000
+
 export const UnlockWallet = () => {
   // redux
   const isPanel = useSafeUISelector(UISelectors.isPanel)
@@ -53,6 +62,12 @@ export const UnlockWallet = () => {
   // state
   const [password, setPassword] = React.useState('')
   const [hasIncorrectPassword, setHasIncorrectPassword] = React.useState(false)
+  const [shouldEnableTouchId, setShouldEnableTouchId] = React.useState(false)
+  const [hasTouchIdFailed, setHasTouchIdFailed] = React.useState(false)
+
+  // hooks
+  const touchId = useTouchId()
+  const { enable: enableTouchId, unlock: unlockWithTouchId } = touchId
 
   // mutations
   const [attemptUnlockWallet] = useUnlockWalletMutation()
@@ -61,18 +76,61 @@ export const UnlockWallet = () => {
   const disabled = password === ''
 
   // methods
+  const onUnlocked = React.useCallback(() => {
+    const sessionRoute = window.localStorage.getItem(
+      LOCAL_STORAGE_KEYS.SAVED_SESSION_ROUTE,
+    )
+    history.push(sessionRoute || WalletRoutes.PortfolioAssets)
+  }, [history])
+
   const unlockWallet = React.useCallback(async () => {
     const success = await attemptUnlockWallet(password).unwrap()
     setPassword('')
     if (success) {
-      const sessionRoute = window.localStorage.getItem(
-        LOCAL_STORAGE_KEYS.SAVED_SESSION_ROUTE,
-      )
-      history.push(sessionRoute || WalletRoutes.PortfolioAssets)
+      onUnlocked()
+      if (shouldEnableTouchId && !(await enableTouchId(password))) {
+        // The lock screen is gone, so it can't show the error itself.
+        showAlert({
+          type: 'error',
+          content: getLocale(S.BRAVE_WALLET_TOUCH_ID_NOT_TURNED_ON),
+          actions: [],
+        })
+      }
     } else {
       setHasIncorrectPassword(true)
     }
-  }, [attemptUnlockWallet, password, history])
+  }, [
+    attemptUnlockWallet,
+    password,
+    shouldEnableTouchId,
+    enableTouchId,
+    onUnlocked,
+  ])
+
+  const onUseTouchId = React.useCallback(async () => {
+    const result = await unlockWithTouchId()
+    if (result === BraveWallet.WalletTouchIdResult.kUnlocked) {
+      onUnlocked()
+      return
+    }
+    const hasFailed = result === BraveWallet.WalletTouchIdResult.kFailed
+    setHasTouchIdFailed(hasFailed)
+    setShouldEnableTouchId(hasFailed)
+  }, [unlockWithTouchId, onUnlocked])
+
+  // effects
+  React.useEffect(() => {
+    const askForFingerprint = async () => {
+      const { keyringService } = getWalletAPIProxy()
+      // A website that opens the wallet must not open the prompt as well.
+      if (!(await keyringService.hasPendingUnlockRequest()).pending) {
+        await onUseTouchId()
+      }
+    }
+    if (touchId.isEnabled && performance.now() < JUST_OPENED_MS) {
+      askForFingerprint()
+    }
+  }, [touchId.isEnabled, onUseTouchId])
 
   const handleKeyDown = React.useCallback(
     async (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -159,6 +217,27 @@ export const UnlockWallet = () => {
           autoFocus={true}
           value={password}
         />
+        {touchId.isAvailable && !touchId.isEnabled && (
+          <Row
+            justifyContent='flex-start'
+            margin='16px 0px 0px 0px'
+          >
+            <Checkbox
+              size='small'
+              checked={shouldEnableTouchId}
+              onChange={({ checked }) => setShouldEnableTouchId(checked)}
+            >
+              {getLocale(S.BRAVE_WALLET_USE_TOUCH_ID_NEXT_TIME)}
+            </Checkbox>
+          </Row>
+        )}
+        {hasTouchIdFailed && (
+          <Row margin='16px 0px 0px 0px'>
+            <Alert type='warning'>
+              {getLocale(S.BRAVE_WALLET_TOUCH_ID_FAILED)}
+            </Alert>
+          </Row>
+        )}
         <VerticalSpace space='24px' />
         <UnlockButton
           onClick={unlockWallet}
@@ -168,6 +247,28 @@ export const UnlockWallet = () => {
         >
           {getLocale(S.BRAVE_WALLET_LOCK_SCREEN_BUTTON)}
         </UnlockButton>
+        {touchId.isEnabled && (
+          <>
+            <UnlockButton
+              onClick={onUseTouchId}
+              kind='outline'
+              size={isPanel ? 'medium' : 'large'}
+            >
+              <Icon
+                slot='icon-before'
+                name='biometric-login'
+              />
+              {getLocale(S.BRAVE_WALLET_UNLOCK_WITH_TOUCH_ID)}
+            </UnlockButton>
+            <Button
+              onClick={touchId.disable}
+              kind='plain-faint'
+              size='small'
+            >
+              {getLocale(S.BRAVE_WALLET_TURN_OFF_TOUCH_ID)}
+            </Button>
+          </>
+        )}
         <Button
           onClick={onShowRestore}
           kind='plain'

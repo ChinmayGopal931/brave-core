@@ -199,7 +199,8 @@ std::optional<EthTransaction> EthTransaction::FromValue(
   tx.type_ = static_cast<EthTransactionType>(*type);
   if (tx.type_ != EthTransactionType::kLegacy &&
       tx.type_ != EthTransactionType::kEip2930 &&
-      tx.type_ != EthTransactionType::kEip1559) {
+      tx.type_ != EthTransactionType::kEip1559 &&
+      tx.type_ != EthTransactionType::kEip7702) {
     return std::nullopt;
   }
   return tx;
@@ -330,8 +331,8 @@ std::vector<uint8_t> EthTransaction::Serialize() const {
   list.Append(RLPUint256ToBlob(value_));
   list.Append(base::Value(data_));
   list.Append(RLPUint256ToBlob(v_));
-  list.Append(base::Value(r_));
-  list.Append(base::Value(s_));
+  list.Append(RLPUint256ToBlob(r_));
+  list.Append(RLPUint256ToBlob(s_));
 
   return RLPEncode(base::Value(std::move(list)));
 }

@@ -3,6 +3,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this file,
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
+mod note_memos;
+
 use std::{
     collections::BTreeSet, convert::TryFrom, error, fmt, io::Cursor, marker::PhantomData, vec,
 };
@@ -56,9 +58,10 @@ use zcash_client_backend::serialization::shardtree::{read_shard, write_shard};
 use pasta_curves::{group::ff::Field, pallas};
 
 use crate::ffi::{
-    CxxOrchardCheckpoint, CxxOrchardCheckpointBundle, CxxOrchardCompactAction, CxxOrchardOutput,
-    CxxOrchardShard, CxxOrchardShardAddress, CxxOrchardShardTreeCap, CxxOrchardShardTreeDelegate,
-    CxxOrchardShardTreeLeafs, CxxOrchardShardTreeState, CxxOrchardSpend,
+    CxxOrchardCheckpoint, CxxOrchardCheckpointBundle, CxxOrchardCompactAction, CxxOrchardNoteMemo,
+    CxxOrchardOutput, CxxOrchardShard, CxxOrchardShardAddress, CxxOrchardShardTreeCap,
+    CxxOrchardShardTreeDelegate, CxxOrchardShardTreeLeafs, CxxOrchardShardTreeState,
+    CxxOrchardSpend,
 };
 
 // The rest of the wallet code should be updated to use this version of unwrap
@@ -319,6 +322,13 @@ mod ffi {
         checkpoint: CxxOrchardCheckpoint,
     }
 
+    // Memo of a note that belongs to the account.
+    struct CxxOrchardNoteMemo {
+        nullifier: [u8; 32], // kOrchardNullifierSize
+        // Empty if the sender wrote no text.
+        text: String,
+    }
+
     extern "Rust" {
         // Extended spending key is a key used to derive new keys in the Orchard
         // protocol. https://zips.z.cash/zip-0032#orchard-extended-keys
@@ -338,6 +348,8 @@ mod ffi {
         type CxxOrchardTestingShardTree;
         // Merkle path in the shard tree for the provided leaf position.
         type CxxOrchardWitness;
+        // Memos of the notes that a transaction paid to the account.
+        type CxxOrchardNoteMemos;
 
         type CxxOrchardExtendedSpendingKeyResult;
         type CxxOrchardUnauthorizedBundleResult;
@@ -346,6 +358,7 @@ mod ffi {
         type CxxOrchardDecodedBlocksBundleResult;
         type CxxOrchardTestingShardTreeResult;
         type CxxOrchardShardTreeResult;
+        type CxxOrchardNoteMemosResult;
 
         type CxxOrchardShardResultWrapper;
         type CxxBoolResultWrapper;
@@ -404,6 +417,17 @@ mod ffi {
             prior_tree_state: CxxOrchardShardTreeState,
             actions: Vec<CxxOrchardCompactAction>,
         ) -> Box<CxxOrchardDecodedBlocksBundleResult>;
+
+        // Reads the memos of a raw v5, v6 or v7 transaction.
+        fn read_orchard_note_memos(
+            transaction: &[u8],
+            fvk_bytes: &[u8; 96], // Array size should match kOrchardFullViewKeySize
+        ) -> Box<CxxOrchardNoteMemosResult>;
+
+        fn is_ok(self: &CxxOrchardNoteMemosResult) -> bool;
+        fn error_message(self: &CxxOrchardNoteMemosResult) -> String;
+        fn unwrap(self: &mut CxxOrchardNoteMemosResult) -> Box<CxxOrchardNoteMemos>;
+        fn memos(self: &CxxOrchardNoteMemos) -> &Vec<CxxOrchardNoteMemo>;
 
         fn derive(
             self: &CxxOrchardExtendedSpendingKey,
@@ -611,6 +635,7 @@ pub enum Error {
     OrchardBuilder(OrchardBuildError),
     WitnessError,
     SpendError,
+    TransactionFormatError,
 }
 
 impl_error!(Zip32Error, Zip32);
@@ -629,6 +654,7 @@ impl fmt::Display for Error {
             Error::WrongInputError => write!(f, "Wrong input error"),
             Error::WitnessError => write!(f, "Witness error"),
             Error::SpendError => write!(f, "Spend error"),
+            Error::TransactionFormatError => write!(f, "Transaction format error"),
         }
     }
 }
@@ -689,6 +715,8 @@ pub struct OrchardWitnessValue {
     path: MarkleHashVec,
 }
 
+type OrchardNoteMemosValue = Vec<CxxOrchardNoteMemo>;
+
 pub struct OrchardGenericShardTreeBundleValue<const T: u8, const S: u8, const P: u8> {
     tree: ShardTree<ShardStoreImpl<orchard::tree::MerkleHashOrchard, S>, T, S>,
 }
@@ -721,6 +749,7 @@ struct CxxOrchardDecodedBlocksBundle(OrchardDecodedBlocksBundleValue);
 struct CxxOrchardShardTree(OrchardShardTreeValue);
 struct CxxOrchardTestingShardTree(OrchardTestingShardTreeValue);
 struct CxxOrchardWitness(OrchardWitnessValue);
+struct CxxOrchardNoteMemos(OrchardNoteMemosValue);
 
 struct CxxOrchardExtendedSpendingKeyResult(Result<Option<CxxOrchardExtendedSpendingKey>, Error>);
 struct CxxOrchardAuthorizedBundleResult(Result<Option<CxxOrchardAuthorizedBundle>, Error>);
@@ -729,6 +758,7 @@ struct CxxOrchardDecodedBlocksBundleResult(Result<Option<CxxOrchardDecodedBlocks
 struct CxxOrchardShardTreeResult(Result<Option<CxxOrchardShardTree>, Error>);
 struct CxxOrchardWitnessResult(Result<Option<CxxOrchardWitness>, Error>);
 struct CxxOrchardTestingShardTreeResult(Result<Option<CxxOrchardTestingShardTree>, Error>);
+struct CxxOrchardNoteMemosResult(Result<Option<CxxOrchardNoteMemos>, Error>);
 
 impl_result!(
     CxxOrchardExtendedSpendingKey,
@@ -757,6 +787,7 @@ impl_result!(
     OrchardTestingShardTreeValue
 );
 impl_result!(CxxOrchardWitness, CxxOrchardWitnessResult, OrchardWitnessValue);
+impl_result!(CxxOrchardNoteMemos, CxxOrchardNoteMemosResult, OrchardNoteMemosValue);
 
 // Shard store interface results
 struct CxxOrchardShardResultWrapper(Result<Option<CxxOrchardShard>, Error>);
@@ -1371,6 +1402,19 @@ impl CxxOrchardDecodedBlocksBundle {
 
     fn note_commitment_tree_position(self: &CxxOrchardDecodedBlocksBundle, index: usize) -> u32 {
         self.0.outputs[index].commitment_tree_position
+    }
+}
+
+fn read_orchard_note_memos(
+    transaction: &[u8],
+    fvk_bytes: &[u8; 96],
+) -> Box<CxxOrchardNoteMemosResult> {
+    Box::new(CxxOrchardNoteMemosResult::from(note_memos::read_note_memos(transaction, fvk_bytes)))
+}
+
+impl CxxOrchardNoteMemos {
+    fn memos(self: &CxxOrchardNoteMemos) -> &Vec<CxxOrchardNoteMemo> {
+        &self.0
     }
 }
 

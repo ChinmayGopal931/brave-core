@@ -50,6 +50,9 @@ import {
 } from '../confirmation_token_info/confirmation_token_info'
 import { ConfirmationHeader } from '../confirmation_header/confirmation_header'
 import { LoadingPanel } from '../loading_panel/loading_panel'
+import {
+  TransactionPreview, //
+} from '../transaction_preview/transaction_preview'
 import { BottomSheet } from '../../shared/bottom_sheet/bottom_sheet'
 import {
   PendingTransactionDetails, //
@@ -227,6 +230,7 @@ export function ConfirmSwapTransaction() {
             gap='8px'
             justifyContent='flex-start'
           >
+            <TransactionPreview transaction={selectedPendingTransaction} />
             <InfoBox width='100%'>
               {/* Swap details */}
               <Card

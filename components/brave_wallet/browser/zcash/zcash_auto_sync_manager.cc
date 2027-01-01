@@ -26,12 +26,21 @@ bool ZCashAutoSyncManager::IsStarted() {
 }
 
 void ZCashAutoSyncManager::Start() {
+  Resume();
+  OnTimerHit();
+}
+
+void ZCashAutoSyncManager::Pause() {
+  // Discard any outstanding chain tip response, even if it arrives after
+  // Resume.
+  weak_ptr_factory_.InvalidateWeakPtrs();
+  timer_.Stop();
+  started_ = false;
+}
+
+void ZCashAutoSyncManager::Resume() {
   CHECK(!started_);
   started_ = true;
-  zcash_wallet_service_->GetChainTipStatus(
-      zcash_action_context_.account_id.Clone(),
-      base::BindOnce(&ZCashAutoSyncManager::OnGetChainTipStatus,
-                     weak_ptr_factory_.GetWeakPtr()));
   timer_.Start(FROM_HERE, kZCashAutoSyncRefreshInterval,
                base::BindRepeating(&ZCashAutoSyncManager::OnTimerHit,
                                    weak_ptr_factory_.GetWeakPtr()));
@@ -51,7 +60,8 @@ void ZCashAutoSyncManager::OnGetChainTipStatus(
     return;
   }
 
-  if (status->chain_tip < status->latest_scanned_block) {
+  // A sync without new blocks fails.
+  if (status->chain_tip <= status->latest_scanned_block) {
     return;
   }
 

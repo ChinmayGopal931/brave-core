@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "base/containers/flat_map.h"
@@ -55,6 +56,11 @@ class SolanaKeyring {
       const std::string& spl_token_mint_address,
       const std::string& wallet_address,
       mojom::SPLTokenProgram spl_token_program);
+
+  static std::optional<std::string> CreateAddressWithSeed(
+      const std::string& base_address,
+      std::string_view seed,
+      const std::string& owner_program_id);
 
   std::optional<std::string> GetDiscoveryAddress(size_t index) const;
 

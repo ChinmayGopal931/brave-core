@@ -59,6 +59,8 @@ interface Props {
   onClick?: (token: BraveWallet.BlockchainToken) => void
   token: BraveWallet.BlockchainToken
   isPanel?: boolean
+  /** Set this if the item stands for the token on several networks */
+  networkCount?: number
   /** Set this to a currency-code to fetch & display the token's price */
   selectedCurrency?: string
 }
@@ -71,7 +73,7 @@ const AssetIconWithPlaceholder = withPlaceholderIcon(
 const NftAssetIconWithPlaceholder = withPlaceholderIcon(NftIcon, ICON_CONFIG)
 
 export const BuyAssetOptionItem = React.forwardRef<HTMLDivElement, Props>(
-  ({ onClick, token, isPanel, selectedCurrency }, ref) => {
+  ({ onClick, token, isPanel, networkCount = 1, selectedCurrency }, ref) => {
     // routing
     const { assetId: selectedOnRampAssetId } = useParams<{ assetId: string }>()
 
@@ -99,13 +101,18 @@ export const BuyAssetOptionItem = React.forwardRef<HTMLDivElement, Props>(
 
     // memos
     const networkDescription: string = React.useMemo(() => {
+      if (networkCount > 1) {
+        return getLocale(S.BRAVE_WALLET_TOKEN_ON_SEVERAL_NETWORKS)
+          .replace('$1', token.symbol)
+          .replace('$2', networkCount.toString())
+      }
       if (tokenNetwork && !isPanel) {
         return getLocale(S.BRAVE_WALLET_PORTFOLIO_ASSET_NETWORK_DESCRIPTION)
           .replace('$1', token.symbol)
           .replace('$2', tokenNetwork.chainName ?? '')
       }
       return token.symbol
-    }, [tokenNetwork, isPanel, token])
+    }, [tokenNetwork, isPanel, networkCount, token])
 
     const price = React.useMemo(() => {
       return spotPrices
@@ -146,6 +153,7 @@ export const BuyAssetOptionItem = React.forwardRef<HTMLDivElement, Props>(
               )}
               {tokenNetwork
                 && !isPanel
+                && networkCount === 1
                 && checkIfTokenNeedsNetworkIcon(
                   tokenNetwork,
                   token.contractAddress,

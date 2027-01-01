@@ -53,10 +53,8 @@ import {
   getPriceRequestsForTokens,
   getTokenPriceAmountFromRegistry,
 } from '../../../../utils/pricing-utils'
+import { openCrossSiteUrl } from '../../../../utils/block-explorer-utils'
 import { getLocale } from '../../../../../common/locale'
-
-// Proxy
-import getWalletPageApiProxy from '../../../../page/wallet_page_api_proxy'
 
 export type BuyParamOverrides = {
   country?: string
@@ -536,21 +534,7 @@ export const useBuy = () => {
           return
         }
 
-        const { widgetUrl } = widget
-        if (chrome.tabs !== undefined) {
-          chrome.tabs.create({ url: widgetUrl }, () => {
-            if (chrome.runtime.lastError) {
-              console.error(
-                'tabs.create failed: ' + chrome.runtime.lastError.message,
-              )
-            }
-          })
-        } else {
-          // Tabs.create is desktop specific.
-          getWalletPageApiProxy().pageHandler.openTab({
-            url: widgetUrl,
-          })
-        }
+        openCrossSiteUrl(widget.widgetUrl)
       } catch (error) {
         console.error('createMeldBuyWidget failed', error)
         setIsCreatingWidgetFor(undefined)

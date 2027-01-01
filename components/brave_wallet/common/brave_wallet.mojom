@@ -449,6 +449,7 @@ interface PageHandlerFactory {
       pending_receiver<ZCashWalletService> zcash_wallet_service,
       pending_receiver<CardanoWalletService> cardano_wallet_service,
       pending_receiver<SwapService> swap_service,
+      pending_receiver<SimulationService> simulation_service,
       pending_receiver<AssetRatioService> asset_ratio_service,
       pending_receiver<KeyringService> keyring_service,
       pending_receiver<BlockchainRegistry> blockchain_registry,
@@ -645,6 +646,10 @@ enum SwapProvider {
   kCowSwap,
   kJupiterLegacy,  // Direct Jupiter API (legacy, for iOS)
   kZeroExLegacy,  // Direct 0x API (legacy, for iOS/Android)
+
+  // The user signs an order and a relayer pays for the gas. Needs a relayer in
+  // Gate3, which doesn't have one yet.
+  kGasless,
 };
 
 struct SwapQuoteParams {
@@ -768,12 +773,32 @@ struct Gate3SwapZCashTransactionParams {
   string refund_to;
 };
 
+// Order that the user signs instead of sending a transaction. Both fees are
+// taken from the tokens the user sells.
+struct Gate3SwapGaslessTransactionParams {
+  ChainId chain;
+  string contract;
+  string user;
+  string sell_token;
+  string sell_amount;
+  // Empty for the native token.
+  string buy_token;
+  string min_buy_amount;
+  string recipient;
+  string network_fee;
+  string swap_fee;
+  // Unix timestamp in seconds.
+  string deadline;
+  string salt;
+};
+
 union Gate3SwapTransactionParamsUnion {
   Gate3SwapEvmTransactionParams evm_transaction_params;
   Gate3SwapSolanaTransactionParams solana_transaction_params;
   Gate3SwapBitcoinTransactionParams bitcoin_transaction_params;
   Gate3SwapCardanoTransactionParams cardano_transaction_params;
   Gate3SwapZCashTransactionParams zcash_transaction_params;
+  Gate3SwapGaslessTransactionParams gasless_transaction_params;
 };
 
 struct Gate3SwapNetworkFee {
@@ -1236,6 +1261,18 @@ interface BlockchainRegistry {
       => (string? coingecko_id);
 };
 
+// First block of the ERC-5564 announcer on each network that has stealth
+// payments.
+const uint32 kMainnetStealthAnnouncerBlock = 20042207;
+const uint32 kSepoliaStealthAnnouncerBlock = 5486597;
+
+// A match identifies an account, not a confirmed transfer or a balance.
+struct StealthScan {
+  uint32 from_block;
+  uint32 to_block;
+  array<string> addresses;
+};
+
 // Implements the HD wallet, Ledger & Trezor integration, account management,
 // and signing.
 interface KeyringService {
@@ -1409,6 +1446,14 @@ interface KeyringService {
   // Note that there is no need for an API to notify unlocked
   // because the KeyringServiceObserver Unlocked event can be used for that.
   HasPendingUnlockRequest() => (bool pending);
+
+  // Wallet-wide ID on a network for Kohaku scheme 3 senders.
+  GetStealthMetaAddress(string chain_id) => (string? meta_address);
+
+  // Scan a bounded range ending at this block (zero for the latest block).
+  // Keys stay in the browser process. Null indicates an incomplete scan.
+  ScanStealthPayments(string chain_id, uint32 through_block)
+      => (StealthScan? scan);
 };
 
 // Used for cryptocurrency prices over time.
@@ -1442,6 +1487,11 @@ interface SwapService {
   GetStatus(Gate3SwapStatusParams params) => (Gate3SwapStatus? response,
                                               Gate3SwapError? error,
                                               string error_string);
+
+  // Signs the order in `route` and hands it to the relayer. Fails if the order
+  // does anything else than what the user has asked for in `params`.
+  SubmitGaslessSwap(SwapQuoteParams params, Gate3SwapRoute route)
+      => (string tx_hash, Gate3SwapError? error, string error_string);
 };
 
 interface IpfsService {
@@ -1499,6 +1549,12 @@ const string kSolanaAssociatedTokenProgramId =
 const string kSolanaSysvarRentProgramId =
     "SysvarRent111111111111111111111111111111111";
 
+const string kSolanaSysvarClockProgramId =
+    "SysvarC1ock11111111111111111111111111111111";
+
+const string kSolanaSysvarStakeHistoryProgramId =
+    "SysvarStakeHistory1111111111111111111111111";
+
 const string kSolanaMetadataProgramId =
     "metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s";
 
@@ -1513,6 +1569,9 @@ const string kSolanaConfigProgramId =
 
 const string kSolanaStakeProgramId =
     "Stake11111111111111111111111111111111111111";
+
+const string kSolanaStakeConfigId =
+    "StakeConfig11111111111111111111111111111111";
 
 const string kSolanaVoteProgramId =
     "Vote111111111111111111111111111111111111111";
@@ -1772,6 +1831,64 @@ struct ERC20BalanceResult {
   string? balance;
 };
 
+enum EvmSimulationAssetKind {
+  kNative,
+  kErc20,
+  kErc721,
+  kErc1155,
+};
+
+// Net change of one asset for the simulated account.
+struct EvmSimulationBalanceChange {
+  EvmSimulationAssetKind kind;
+  // Empty for the native asset.
+  string contract_address;
+  // Hex. Only set for kErc721 and kErc1155.
+  string token_id;
+  // Hex magnitude in base units.
+  string amount;
+  bool is_incoming;
+};
+
+enum EvmSimulationApprovalKind {
+  kErc20,
+  kErc721,
+  kApprovalForAll,
+};
+
+// Final approval state granted by the simulated account.
+struct EvmSimulationApproval {
+  EvmSimulationApprovalKind kind;
+  string contract_address;
+  string spender;
+  // Hex. Only set for kErc721.
+  string token_id;
+  // Hex. Only set for kErc20; zero is a revoke.
+  string amount;
+  // Only meaningful for kApprovalForAll; false is a revoke.
+  bool approved;
+};
+
+struct EvmSimulationResult {
+  // Whether the transaction would succeed.
+  bool success;
+  // Revert message, if it would fail.
+  string revert_reason;
+  array<EvmSimulationBalanceChange> balance_changes;
+  array<EvmSimulationApproval> approvals;
+};
+
+// An SPL token account that somebody else is allowed to spend from.
+struct SolanaTokenDelegate {
+  string token_account;
+  string token_program_id;
+  string mint;
+  string delegate;
+  string delegated_amount;
+  string balance;
+  int32 decimals;
+};
+
 struct SPLTokenAmount {
   string mint;
   string amount;
@@ -1875,6 +1992,11 @@ interface JsonRpcService {
   // Obtains the associated bytecode for the contract
   GetCode(string address, CoinType coin, string chain_id)
       => (string bytecode, ProviderError error, string error_message);
+
+  // Tells if a contract is new. `max_age_days` is 1 or 30 if the contract
+  // didn't exist that many days ago. It is 0 if the contract is older than 30
+  // days or if the network doesn't know.
+  GetMaxContractAge(string address, string chain_id) => (uint32 max_age_days);
 
   // Obtains the contract's ERC20 compatible balance for an address
   // Supported by all EVM chains.
@@ -2020,6 +2142,18 @@ interface JsonRpcService {
   // Fetches balances of all SPL tokens held by an address.
   GetSPLTokenBalances(string pubkey, string chain_id)
       => (array<SPLTokenAmount> balances,
+          SolanaProviderError error,
+          string error_message);
+
+  // Sends a request that only reads from the network. `params` and `result` are
+  // JSON. Fails for every method which isn't needed to find ways to earn.
+  ReadFromNetwork(
+      string chain_id, CoinType coin, string method, string params)
+      => (string result, string error_message);
+
+  // Fetches the SPL token accounts of an address that have a delegate.
+  GetSolanaTokenDelegates(string pubkey, string chain_id)
+      => (array<SolanaTokenDelegate> delegates,
           SolanaProviderError error,
           string error_message);
 
@@ -2228,6 +2362,14 @@ struct ZCashChainTipStatus {
   uint32 chain_tip;
 };
 
+// What one transaction paid to the shielded addresses of an account in one pool.
+struct ZCashReceivedPayment {
+  string tx_id;
+  ZCashTokenType zcash_token_type;
+  uint64 amount;
+  mojo_base.mojom.JSTime block_time;
+};
+
 interface ZCashWalletServiceObserver {
   OnSyncStart(AccountId account_id);
 
@@ -2246,6 +2388,11 @@ interface ZCashWalletService {
       => (ZCashAddress? address, string? error_message);
 
   GetZCashAccountInfo(AccountId account_id)
+      => (ZCashAccountInfo? account_info);
+
+  // Gives the account a new shielded address. The account keeps receiving
+  // funds on its earlier addresses.
+  RenewShieldedAddress(AccountId account_id)
       => (ZCashAccountInfo? account_info);
 
   ShieldAllFunds(AccountId account_id)
@@ -2280,6 +2427,17 @@ interface ZCashWalletService {
 
   GetChainTipStatus(AccountId account_id)
       => (ZCashChainTipStatus? status, string? error_message);
+
+  // Returns the shielded payments from outside the account that the last sync
+  // knows, latest first.
+  GetReceivedPayments(AccountId account_id)
+      => (array<ZCashReceivedPayment> payments, string? error_message);
+
+  // Returns the text memos of a payment from GetReceivedPayments. Asks the
+  // server for the transaction, which shows it that the payment is of interest
+  // to this wallet.
+  GetReceivedMemos(AccountId account_id, string tx_id)
+      => (array<string> memos, string? error_message);
 };
 
 struct uint128 {
@@ -2397,6 +2555,11 @@ enum TransactionType {
   CardanoSendLovelace = 16,
   CardanoSendToken = 17,
   ERC721SetApprovalForAll = 18,
+  // Removes the smart contract that an account is delegated to (EIP-7702).
+  EthRemoveDelegation = 19,
+  SolanaRevokeTokenDelegate = 20,
+  // Starts, stops or withdraws a stake.
+  SolanaStake = 21,
 };
 
 struct FilTxData {
@@ -2442,6 +2605,14 @@ struct ZecTxOutput {
   ZCashTokenType pool = kNone;
 };
 
+// Saved with the transaction. Keep the numeric values stable.
+enum ZCashStatusLookup {
+  kUnknown = 0,
+  kPrivate = 1,
+  kPrivateDelayed = 2,
+  kById = 3,
+};
+
 struct ZecTxData {
   ZCashTokenType zcash_token_type = kNone;
   string to;
@@ -2452,6 +2623,7 @@ struct ZecTxData {
   uint64 fee;
   array<ZecTxInput> inputs;
   array<ZecTxOutput> outputs;
+  ZCashStatusLookup status_lookup = kUnknown;
 };
 
 struct CardanoTxTokenValue {
@@ -2760,6 +2932,11 @@ interface EthTxManagerProxy {
   MakeFilForwarderTransferData(string to_address_fil)
       => (bool success, array<uint8> data);
 
+  // Adds a transaction which removes the smart contract that the account is
+  // delegated to (EIP-7702).
+  AddUnapprovedRemoveDelegationTransaction(string chain_id, AccountId from)
+      => (bool success, string tx_meta_id, string error_message);
+
   // Gas estimation API via eth_feeHistory API
   GetGasEstimation1559(string chain_id) => (GasEstimation1559? estimation);
 
@@ -2807,6 +2984,37 @@ interface SolanaTxManagerProxy {
                                  uint8 decimals) => (SolanaTxData? tx_data,
                                                      SolanaProviderError error,
                                                      string error_message);
+
+  // Get transaction data for removing the delegate of an SPL token account.
+  MakeTokenProgramRevokeTxData(string token_program_id,
+                               string token_account_address,
+                               string spl_token_mint_address,
+                               string from_wallet_address)
+      => (SolanaTxData? tx_data,
+          SolanaProviderError error,
+          string error_message);
+
+  // Get transaction data for moving `lamports` to a new stake account which
+  // belongs to `from_wallet_address`, and for staking them with a validator.
+  MakeStakeTxData(string from_wallet_address,
+                  string vote_account_address,
+                  uint64 lamports) => (SolanaTxData? tx_data,
+                                       SolanaProviderError error,
+                                       string error_message);
+
+  // Get transaction data for ending a stake. It can be withdrawn when the
+  // current epoch is over.
+  MakeDeactivateStakeTxData(
+      string from_wallet_address, string stake_account_address)
+      => (SolanaTxData? tx_data,
+          SolanaProviderError error,
+          string error_message);
+
+  MakeWithdrawStakeTxData(string from_wallet_address,
+                          string stake_account_address,
+                          uint64 lamports) => (SolanaTxData? tx_data,
+                                               SolanaProviderError error,
+                                               string error_message);
 
   GetSolanaTxFeeEstimation(string chain_id, string tx_meta_id)
       => (SolanaFeeEstimation fee,
@@ -3261,8 +3469,10 @@ interface BraveWalletService {
   // Resets the keyring and the related preferences
   Reset();
 
-  // Used for UI to trigger the allowance discovery
-  DiscoverEthAllowances() => (array<AllowanceInfo> allowances);
+  // Used for UI to trigger the allowance discovery. `incomplete_chain_ids` are
+  // the networks that could only be searched in part or not at all.
+  DiscoverEthAllowances() => (array<AllowanceInfo> allowances,
+                              array<string> incomplete_chain_ids);
 
   // Converts a set of ETH addresses to FIL delegated addresses
   ConvertFEVMToFVMAddress(bool is_mainnet, array<string> fevm_addresses)
@@ -3319,6 +3529,16 @@ enum SolanaSystemInstruction {
   kAssignWithSeed = 10,
   kTransferWithSeed = 11,
   kUpgradeNonceAccount = 12,
+};
+
+// https://github.com/solana-program/stake/blob/main/interface/src/instruction.rs
+enum SolanaStakeInstruction {
+  kInitialize = 0,
+  kAuthorize = 1,
+  kDelegateStake = 2,
+  kSplit = 3,
+  kWithdraw = 4,
+  kDeactivate = 5,
 };
 
 // https://docs.rs/spl-token/latest/spl_token/instruction/enum.TokenInstruction.html
@@ -3915,9 +4135,15 @@ struct SolanaSimulationResponse {
   array<BlowfishSolanaStateChange> expected_state_changes;
 };
 
-// Implements transaction and message scanning functionality through the
-// Blowfish API.
+// Simulates transactions with eth_simulateV1, and implements transaction and
+// message scanning through the Blowfish API.
 interface SimulationService {
+  // Simulates a pending EVM transaction with eth_simulateV1 on the network's
+  // RPC. Returns kMethodNotFound when the RPC does not support eth_simulateV1.
+  SimulateEvmTransaction(string tx_meta_id) => (EvmSimulationResult? result,
+                                                ProviderError error,
+                                                string error_message);
+
   HasTransactionScanSupport(ChainId chain_id) => (bool result);
 
   HasMessageScanSupport(ChainId chain_id) => (bool result);

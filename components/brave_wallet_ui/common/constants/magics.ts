@@ -2,6 +2,8 @@
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this file,
 // You can obtain one at https://mozilla.org/MPL/2.0/.
+export const MAX_UINT64 = '18446744073709551615'
+
 export const MAX_UINT256 =
   '0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff'
 
@@ -9,6 +11,9 @@ export const MAX_UINT256 =
 // CoW protocol, etc.
 export const NATIVE_EVM_ASSET_CONTRACT_ADDRESS =
   '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
+
+export const MAINNET_USDC_CONTRACT_ADDRESS =
+  '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48'
 
 export const WRAPPED_SOL_CONTRACT_ADDRESS =
   'So11111111111111111111111111111111111111112'

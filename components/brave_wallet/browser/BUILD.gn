@@ -157,6 +157,8 @@ static_library("browser") {
     "fil_tx_meta.h",
     "fil_tx_state_manager.cc",
     "fil_tx_state_manager.h",
+    "gasless_swap.cc",
+    "gasless_swap.h",
     "json_keystore_parser.cc",
     "json_keystore_parser.h",
     "json_rpc_requests_helper.cc",
@@ -262,6 +264,10 @@ static_library("browser") {
     "solana_tx_meta.h",
     "solana_tx_state_manager.cc",
     "solana_tx_state_manager.h",
+    "stealth_wallet.cc",
+    "stealth_wallet.h",
+    "stealth_wallet_library.cc",
+    "stealth_wallet_library.h",
     "swap_request_helper.cc",
     "swap_request_helper.h",
     "swap_response_parser.cc",
@@ -306,6 +312,10 @@ static_library("browser") {
     "zcash/zcash_get_transparent_utxos_context.h",
     "zcash/zcash_grpc_utils.cc",
     "zcash/zcash_grpc_utils.h",
+    "zcash/zcash_pir_library.cc",
+    "zcash/zcash_pir_library.h",
+    "zcash/zcash_private_status_client.cc",
+    "zcash/zcash_private_status_client.h",
     "zcash/zcash_resolve_balance_task.cc",
     "zcash/zcash_resolve_balance_task.h",
     "zcash/zcash_resolve_transaction_status_task.cc",
@@ -359,6 +369,8 @@ static_library("browser") {
     "//brave/components/services/brave_wallet/public/cpp/utils",
     "//brave/components/services/brave_wallet/public/mojom",
     "//brave/components/services/brave_wallet/public/proto:zcash_proto",
+    "//brave/extras/stealth",
+    "//brave/extras/zcash-pir",
     "//brave/net/base:utils",
     "//build:blink_buildflags",
     "//components/cbor",
@@ -576,6 +588,8 @@ source_set("transaction") {
     "eip1559_transaction.h",
     "eip2930_transaction.cc",
     "eip2930_transaction.h",
+    "eip7702_transaction.cc",
+    "eip7702_transaction.h",
     "eth_transaction.cc",
     "eth_transaction.h",
     "fil_transaction.cc",
@@ -768,6 +782,7 @@ source_set("unit_tests") {
     "cardano/cardano_wallet_service_unittest.cc",
     "eip1559_transaction_unittest.cc",
     "eip2930_transaction_unittest.cc",
+    "eip7702_transaction_unittest.cc",
     "ens_address_utils_unittest.cc",
     "eth_abi_decoder_unittest.cc",
     "eth_data_builder_unittest.cc",
@@ -789,6 +804,7 @@ source_set("unit_tests") {
     "fil_tx_meta_unittest.cc",
     "fil_tx_state_manager_unittest.cc",
     "filecoin_keyring_unittest.cc",
+    "gasless_swap_unittest.cc",
     "internal/hd_key_common_unittest.cc",
     "internal/hd_key_ed25519_slip23_unittest.cc",
     "internal/hd_key_ed25519_unittest.cc",
@@ -860,6 +876,7 @@ source_set("unit_tests") {
     "zcash/v6_zcash_serializer_unittest.cc",
     "zcash/zcash_grpc_utils_unittest.cc",
     "zcash/zcash_keyring_unittest.cc",
+    "zcash/zcash_private_status_client_unittest.cc",
     "zcash/zcash_resolve_transaction_status_task_unittest.cc",
     "zcash/zcash_serializer_utils_unittest.cc",
     "zcash/zcash_transaction_unittest.cc",
@@ -991,6 +1008,21 @@ source_set("unit_tests") {
 
   if (is_ios) {
     deps += [ ":unit_tests_bundle_data" ]
+  } else {
+    deps += [
+      "//brave/components/brave_wallet/browser/privacy:unit_tests",
+      "//brave/components/brave_wallet/browser/site_info:unit_tests",
+    ]
+  }
+
+  if (is_mac) {
+    deps += [ "//brave/components/brave_wallet/browser/touch_id:unit_tests" ]
+  }
+
+  if (enable_brave_wallet_private_balance) {
+    deps += [
+      "//brave/components/brave_wallet/browser/shielded_balance:unit_tests",
+    ]
   }
 
   data = [

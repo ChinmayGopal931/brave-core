@@ -9,6 +9,18 @@ import {
   TrezorFrameCommand,
 } from './trezor-messages'
 
+export type TrezorTransport = Pick<
+  TrezorBridgeTransport,
+  'closeBridge' | 'sendCommandToTrezorFrame'
+>
+
+// Takes the place of the iframe in lockdown mode, because the iframe loads a
+// website without Tor.
+export const blockedTrezorTransport: TrezorTransport = {
+  closeBridge: () => {},
+  sendCommandToTrezorFrame: async () => TrezorErrorsCodes.LockdownMode,
+}
+
 // Handles sending messages to the Trezor library iframe and subscribing for
 // responses.
 export class TrezorBridgeTransport extends MessagingTransport {
@@ -95,6 +107,6 @@ export async function createTrezorBridge(
   return element
 }
 
-export async function closeTrezorBridge(transport: TrezorBridgeTransport) {
+export async function closeTrezorBridge(transport: TrezorTransport) {
   return transport.closeBridge()
 }

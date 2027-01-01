@@ -268,12 +268,89 @@ export const addressEndpoints = ({
       },
     }),
 
+    // Partition the cache by wallet. Only the browser derives the ID.
+    getStealthMetaAddress: query<
+      string,
+      { chainId: string; walletKey: string }
+    >({
+      keepUnusedDataFor: 0,
+      queryFn: async ({ chainId }, { endpoint }, _extra, baseQuery) => {
+        try {
+          const { keyringService } = baseQuery(undefined).data
+          const { metaAddress } =
+            await keyringService.getStealthMetaAddress(chainId)
+          if (!metaAddress) {
+            return { error: 'Stealth receive unavailable' }
+          }
+          return { data: metaAddress }
+        } catch (error) {
+          return handleEndpointError(
+            endpoint,
+            'Could not load stealth ID',
+            error,
+          )
+        }
+      },
+    }),
+
+    scanStealthPayments: mutation<
+      BraveWallet.StealthScan,
+      { chainId: string; throughBlock: number }
+    >({
+      queryFn: async (
+        { chainId, throughBlock },
+        { endpoint },
+        _extra,
+        baseQuery,
+      ) => {
+        try {
+          const { cache, data } = baseQuery(undefined)
+          const { scan } = await data.keyringService.scanStealthPayments(
+            chainId,
+            throughBlock,
+          )
+          if (!scan) {
+            return { error: 'Incomplete stealth scan' }
+          }
+          if (scan.addresses.length) {
+            cache.clearAccountsRegistry()
+          }
+          return { data: scan }
+        } catch (error) {
+          return handleEndpointError(
+            endpoint,
+            'Could not check stealth payments',
+            error,
+          )
+        }
+      },
+      invalidatesTags: (scan) =>
+        scan?.addresses.length
+          ? [
+              'AccountInfos',
+              'TokenBalances',
+              'TokenBalancesForChainId',
+              'AccountTokenCurrentBalance',
+            ]
+          : [],
+    }),
+
     generateReceiveAddress: mutation<string, BraveWallet.AccountId>({
       queryFn: async (accountId, { endpoint }, extraOptions, baseQuery) => {
         try {
-          const { braveWalletService } = baseQuery(undefined).data
+          const { bitcoinWalletService, braveWalletService } =
+            baseQuery(undefined).data
           const { address, errorMessage } =
             await braveWalletService.generateReceiveAddress(accountId)
+
+          // Without an answer from the server, the latest address still works.
+          if (!address && accountId.coin === BraveWallet.CoinType.BTC) {
+            const { accountInfo } =
+              await bitcoinWalletService.getBitcoinAccountInfo(accountId)
+            if (accountInfo) {
+              return { data: accountInfo.nextReceiveAddress.addressString }
+            }
+          }
 
           if (!address || errorMessage) {
             throw new Error(errorMessage ?? 'Unknown error')

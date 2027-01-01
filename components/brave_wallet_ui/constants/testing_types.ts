@@ -15,6 +15,7 @@ export interface WalletApiDataOverrides {
   networks?: BraveWallet.NetworkInfo[]
   defaultBaseCurrency?: string
   transactionInfos?: BraveWallet.TransactionInfo[]
+  allowances?: BraveWallet.AllowanceInfo[]
   blockchainTokens?: BraveWallet.BlockchainToken[]
   userAssets?: BraveWallet.BlockchainToken[]
   accountInfos?: BraveWallet.AccountInfo[]

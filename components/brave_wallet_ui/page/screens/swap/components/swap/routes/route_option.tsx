@@ -300,6 +300,8 @@ export const RouteOption = (props: Props) => {
         <Row
           width='unset'
           gap='4px'
+          justifyContent='flex-start'
+          $wrap={true}
         >
           {option.tags.length > 0
             && option.tags.map((tag) => (
@@ -314,6 +316,13 @@ export const RouteOption = (props: Props) => {
                 )}
               </Label>
             ))}
+          {option.gaslessFee && fromTokensNetwork && (
+            <Label color='green'>
+              {formatLocale(S.BRAVE_WALLET_GASLESS_ROUTE_LABEL, {
+                $1: fromTokensNetwork.symbol,
+              })}
+            </Label>
+          )}
           {durationTime && (
             <Text
               textSize='10px'
@@ -334,7 +343,7 @@ export const RouteOption = (props: Props) => {
             isBold={true}
             textColor='primary'
           >
-            {option.networkFeeFiat}
+            {option.gaslessFee ?? option.networkFeeFiat}
           </Text>
         </GasFeeBubble>
       </Row>

@@ -101,6 +101,10 @@ class EthTxManager : public TxManager, public EthBlockTracker::Observer {
   using MakeFilForwarderDataCallback =
       mojom::EthTxManagerProxy::MakeFilForwarderTransferDataCallback;
 
+  void AddUnapprovedRemoveDelegationTransaction(
+      const std::string& chain_id,
+      const mojom::AccountIdPtr& from,
+      AddUnapprovedEvmTransactionCallback callback);
   void MakeFilForwarderTransferData(const FilAddress& fil_address,
                                     MakeFilForwarderDataCallback callback);
   void MakeERC20TransferData(const std::string& to_address,

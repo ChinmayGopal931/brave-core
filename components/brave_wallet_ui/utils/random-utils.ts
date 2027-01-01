@@ -15,3 +15,13 @@ export function unbiasedRandom(min: number, max: number) {
   } while (value >= cutoff)
   return min + (value % range)
 }
+
+/** Returns up to `count` different items in a random order. */
+export function pickRandom<T>(items: T[], count: number): T[] {
+  const rest = [...items]
+  const picked: T[] = []
+  while (picked.length < count && rest.length) {
+    picked.push(...rest.splice(unbiasedRandom(0, rest.length - 1), 1))
+  }
+  return picked
+}

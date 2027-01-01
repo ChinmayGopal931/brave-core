@@ -1,0 +1,23 @@
+// Copyright (c) 2026 The Brave Authors. All rights reserved.
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
+module brave_wallet.mojom;
+
+import "mojo/public/mojom/base/time.mojom";
+import "url/mojom/url.mojom";
+
+// What the browser knows about a website.
+struct WalletSiteInfo {
+  bool is_popular;
+  // A popular website with nearly the same name.
+  string? similar_host;
+  uint32 visit_count;
+  mojo_base.mojom.JSTime? first_visit_time;
+};
+
+// Checks a website that asks for something. Nothing leaves the device.
+interface WalletSiteHandler {
+  GetSiteInfo(url.mojom.Url url) => (WalletSiteInfo site_info);
+};

@@ -4,6 +4,7 @@
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import * as React from 'react'
+import { useLocation } from 'react-router-dom'
 
 // Local Storage
 import {
@@ -23,7 +24,10 @@ import { UISelectors } from '$wallet/common/selectors'
 import { WalletRoutes } from '$wallet/constants/types'
 
 // Utils
-import { openWalletRouteTab } from '$wallet/utils/routes-utils'
+import {
+  expandWalletRoute,
+  openWalletRouteTab,
+} from '$wallet/utils/routes-utils'
 import { getLocale } from '$web-common/locale'
 
 // Components
@@ -53,6 +57,9 @@ export const DefaultPanelHeader = (props: Props) => {
   const { title, expandRoute, actionIconName, onClickActionButton, onBack } =
     props
 
+  // Routing
+  const location = useLocation()
+
   // UI Selectors (safe)
   const isMobile = useSafeUISelector(UISelectors.isMobile)
   const isSidePanel = useSafeUISelector(UISelectors.isSidePanel)
@@ -73,11 +80,11 @@ export const DefaultPanelHeader = (props: Props) => {
 
   const onClickExpand = React.useCallback(() => {
     if (expandRoute) {
-      openWalletRouteTab(expandRoute)
+      expandWalletRoute(expandRoute, location)
       return
     }
     openWalletRouteTab(WalletRoutes.PortfolioAssets)
-  }, [expandRoute])
+  }, [expandRoute, location])
 
   const onClickClose = React.useCallback(() => {
     closeSidePanelUI()

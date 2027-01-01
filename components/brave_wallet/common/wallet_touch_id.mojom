@@ -1,0 +1,27 @@
+// Copyright (c) 2026 The Brave Authors. All rights reserved.
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
+module brave_wallet.mojom;
+
+enum WalletTouchIdResult {
+  kUnlocked,
+  // The user closed the prompt or the fingerprint wasn't recognized.
+  kCancelled,
+  // The stored password can't be decrypted, for example because a fingerprint
+  // was added.
+  kFailed,
+};
+
+// Unlocks the wallet with a fingerprint. Only available on macOS.
+interface WalletTouchIdHandler {
+  GetStatus() => (bool is_available, bool is_enabled);
+
+  // Stores the password encrypted, so that a fingerprint can replace it.
+  Enable(string password) => (bool success);
+
+  Disable() => ();
+
+  Unlock() => (WalletTouchIdResult result);
+};

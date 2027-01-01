@@ -15,29 +15,43 @@
 #include "brave/browser/brave_wallet/blockchain_images_source.h"
 #include "brave/browser/brave_wallet/brave_wallet_context_utils.h"
 #include "brave/browser/brave_wallet/brave_wallet_service_factory.h"
+#include "brave/browser/ui/webui/brave_wallet/wallet_image_source.h"
+#include "brave/browser/ui/webui/brave_wallet/wallet_privacy_handler.h"
 #include "brave/components/brave_ads/buildflags/buildflags.h"
 #include "brave/components/brave_rewards/core/buildflags/buildflags.h"
 #include "brave/components/brave_wallet/browser/blockchain_registry.h"
 #include "brave/components/brave_wallet/browser/brave_wallet_service.h"
+#include "brave/components/brave_wallet/browser/site_info/wallet_site_handler.h"
 #include "brave/components/brave_wallet/common/common_utils.h"
 #include "brave/components/brave_wallet/common/web_ui_constants.h"
+#include "brave/components/brave_wallet/common/web_ui_features.h"
 #include "brave/components/brave_wallet_panel/resources/grit/brave_wallet_panel_generated_map.h"
+#include "chrome/browser/history/history_service_factory.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/webui/favicon_source.h"
 #include "chrome/browser/ui/webui/plural_string_handler.h"
-#include "chrome/browser/ui/webui/sanitized_image/sanitized_image_source.h"
 #include "chrome/browser/ui/webui/theme_source.h"
 #include "chrome/browser/ui/webui/webui_embedding_context.h"
 #include "components/favicon_base/favicon_url_parser.h"
 #include "components/grit/brave_components_resources.h"
 #include "components/grit/brave_components_strings.h"
 #include "components/grit/brave_components_webui_strings.h"
+#include "components/keyed_service/core/service_access_type.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_ui.h"
 #include "content/public/browser/web_ui_data_source.h"
 #include "content/public/common/url_constants.h"
 #include "ui/base/webui/web_ui_util.h"
 #include "ui/webui/webui_util.h"
+
+#if BUILDFLAG(IS_MAC)
+#include "brave/components/brave_wallet/browser/touch_id/touch_id_cipher.h"
+#include "brave/components/brave_wallet/browser/touch_id/wallet_touch_id_handler.h"
+#endif
+
+#if BUILDFLAG(ENABLE_BRAVE_WALLET_PRIVATE_BALANCE)
+#include "brave/browser/ui/webui/brave_wallet/wallet_shield_handler.h"
+#endif
 
 #if BUILDFLAG(ENABLE_BRAVE_ADS)
 #include "brave/browser/brave_ads/ads_service_factory.h"
@@ -83,11 +97,10 @@ WalletPanelUI::WalletPanelUI(content::WebUI* web_ui)
       "style-src 'self' 'unsafe-inline' chrome://resources chrome://theme;");
   source->OverrideContentSecurityPolicy(
       network::mojom::CSPDirectiveName::ImgSrc,
-      base::JoinString(
-          {"img-src", "'self'", "chrome://resources",
-           "chrome://erc-token-images", "chrome://favicon2", "chrome://image",
-           "https://assets.cgproxy.brave.com", base::StrCat({"data:", ";"})},
-          " "));
+      base::JoinString({"img-src", "'self'", "chrome://resources",
+                        "chrome://erc-token-images", "chrome://favicon2",
+                        "chrome://wallet-image", base::StrCat({"data:", ";"})},
+                       " "));
   source->AddString("braveWalletTrezorBridgeUrl", kUntrustedTrezorURL);
   source->AddString("braveWalletNftBridgeUrl", kUntrustedNftURL);
   source->AddString("braveWalletLineChartBridgeUrl", kUntrustedLineChartURL);
@@ -105,9 +118,11 @@ WalletPanelUI::WalletPanelUI(content::WebUI* web_ui)
   source->AddBoolean("isPolkadotDAppSupportEnabled",
                      brave_wallet::IsPolkadotDAppSupportEnabled());
   source->AddBoolean("walletDebug", brave_wallet::IsWalletDebugEnabled());
+  source->AddLocalizedStrings(brave_wallet::GetWebUIFeatures());
 
   content::URLDataSource::Add(profile,
-                              std::make_unique<SanitizedImageSource>(profile));
+                              std::make_unique<brave_wallet::WalletImageSource>(
+                                  profile, /*serve_untrusted=*/false));
   content::URLDataSource::Add(profile, std::make_unique<ThemeSource>(profile));
   content::URLDataSource::Add(
       profile, std::make_unique<FaviconSource>(
@@ -174,6 +189,42 @@ void WalletPanelUI::BindInterface(
       nullptr, profile->GetPrefs());
 }
 #endif  // BUILDFLAG(ENABLE_BRAVE_REWARDS)
+
+void WalletPanelUI::BindInterface(
+    mojo::PendingReceiver<brave_wallet::mojom::WalletPrivacyHandler> receiver) {
+  privacy_handler_ = std::make_unique<brave_wallet::WalletPrivacyHandler>(
+      std::move(receiver), Profile::FromWebUI(web_ui()));
+}
+
+void WalletPanelUI::BindInterface(
+    mojo::PendingReceiver<brave_wallet::mojom::WalletSiteHandler> receiver) {
+  site_handler_ = std::make_unique<brave_wallet::WalletSiteHandler>(
+      std::move(receiver),
+      HistoryServiceFactory::GetForProfile(Profile::FromWebUI(web_ui()),
+                                           ServiceAccessType::EXPLICIT_ACCESS));
+}
+
+#if BUILDFLAG(IS_MAC)
+void WalletPanelUI::BindInterface(
+    mojo::PendingReceiver<brave_wallet::mojom::WalletTouchIdHandler> receiver) {
+  auto* profile = Profile::FromWebUI(web_ui());
+  if (auto* wallet_service =
+          brave_wallet::BraveWalletServiceFactory::GetServiceForContext(
+              profile)) {
+    touch_id_handler_ = std::make_unique<brave_wallet::WalletTouchIdHandler>(
+        std::move(receiver), *wallet_service->keyring_service(),
+        *profile->GetPrefs(), brave_wallet::TouchIdCipher::Create());
+  }
+}
+#endif  // BUILDFLAG(IS_MAC)
+
+#if BUILDFLAG(ENABLE_BRAVE_WALLET_PRIVATE_BALANCE)
+void WalletPanelUI::BindInterface(
+    mojo::PendingReceiver<brave_wallet::mojom::WalletShieldHandler> receiver) {
+  shield_handler_ = std::make_unique<brave_wallet::WalletShieldHandler>(
+      std::move(receiver), Profile::FromWebUI(web_ui()));
+}
+#endif  // BUILDFLAG(ENABLE_BRAVE_WALLET_PRIVATE_BALANCE)
 
 void WalletPanelUI::CreatePanelHandler(
     mojo::PendingReceiver<brave_wallet::mojom::PanelHandler> panel_receiver,

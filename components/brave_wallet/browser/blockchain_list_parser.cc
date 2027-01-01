@@ -403,4 +403,45 @@ std::optional<PolkadotRpcUrlsMap> ParsePolkadotRpcUrls(
   return rpc_urls_map;
 }
 
+std::optional<std::vector<std::string>> ParsePopularAppHosts(
+    const std::string& json) {
+  // {
+  //   "ethereum": {
+  //     "results": [
+  //       {
+  //         "name": "Uniswap V3",
+  //         "website": "https://app.uniswap.org/#/swap",
+  //         ...
+  //       },
+  //       ...
+  //     ],
+  //     ...
+  //   },
+  //   ...
+  // }
+  std::optional<base::DictValue> records = ParseJsonToDict(json);
+  if (!records) {
+    return std::nullopt;
+  }
+
+  std::vector<std::string> hosts;
+  for (const auto [chain, chain_record] : *records) {
+    const auto* apps = chain_record.is_dict()
+                           ? chain_record.GetDict().FindList("results")
+                           : nullptr;
+    if (!apps) {
+      return std::nullopt;
+    }
+    for (const auto& app : *apps) {
+      const auto website =
+          app.is_dict() ? app.GetDict().FindStr("website") : std::nullopt;
+      const GURL url(website.value_or(""));
+      if (url.SchemeIsHTTPOrHTTPS()) {
+        hosts.emplace_back(url.host());
+      }
+    }
+  }
+  return hosts;
+}
+
 }  // namespace brave_wallet

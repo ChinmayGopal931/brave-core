@@ -19,6 +19,7 @@
 #include "base/files/scoped_temp_dir.h"
 #include "base/functional/callback_helpers.h"
 #include "base/json/json_writer.h"
+#include "base/path_service.h"
 #include "base/run_loop.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
@@ -28,6 +29,7 @@
 #include "base/test/metrics/histogram_tester.h"
 #include "base/test/mock_callback.h"
 #include "base/test/run_until.h"
+#include "base/test/scoped_command_line.h"
 #include "base/test/scoped_feature_list.h"
 #include "base/test/task_environment.h"
 #include "base/test/test_future.h"
@@ -60,7 +62,9 @@
 #include "brave/components/brave_wallet/common/encoding_utils.h"
 #include "brave/components/brave_wallet/common/features.h"
 #include "brave/components/brave_wallet/common/hex_utils.h"
+#include "brave/components/brave_wallet/common/switches.h"
 #include "brave/components/brave_wallet/common/test_utils.h"  // IWYU pragma: keep
+#include "brave/components/brave_wallet/common/zcash_utils.h"
 #include "components/grit/brave_components_strings.h"
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
@@ -229,6 +233,8 @@ class KeyringServiceUnitTest : public testing::Test {
   PrefService* GetLocalState() { return &local_state_; }
 
   JsonRpcService* json_rpc_service() { return json_rpc_service_.get(); }
+
+  NetworkManager* network_manager() { return network_manager_.get(); }
 
   network::TestURLLoaderFactory& url_loader_factory() {
     return url_loader_factory_;
@@ -1496,6 +1502,148 @@ TEST_F(KeyringServiceUnitTest, AddAccount) {
   EXPECT_EQ(account_infos[0]->name, "Account 1");
   EXPECT_FALSE(account_infos[1]->address.empty());
   EXPECT_EQ(account_infos[1]->name, "Account5566");
+}
+
+TEST_F(KeyringServiceUnitTest, StealthReceiveUnavailable) {
+  base::test::ScopedCommandLine command_line;
+  command_line.GetProcessCommandLine()->RemoveSwitch(
+      switches::kStealthLibraryDir);
+  KeyringService service(json_rpc_service(), GetPrefs(), GetLocalState());
+  ASSERT_TRUE(RestoreWallet(&service, kMnemonicAbandonAbandon, "brave", false));
+  const auto before = service.GetAllAccountsSync();
+  TestFuture<const std::optional<std::string>&> id;
+  service.GetStealthMetaAddress(mojom::kMainnetChainId, id.GetCallback());
+  EXPECT_FALSE(id.Take());
+  base::ScopedTempDir empty;
+  ASSERT_TRUE(empty.CreateUniqueTempDir());
+  command_line.GetProcessCommandLine()->AppendSwitchPath(
+      switches::kStealthLibraryDir, empty.GetPath());
+  service.GetStealthMetaAddress(mojom::kMainnetChainId, id.GetCallback());
+  EXPECT_FALSE(id.Take());
+  TestFuture<mojom::StealthScanPtr> result;
+  service.ScanStealthPayments(mojom::kMainnetChainId, 0, result.GetCallback());
+  EXPECT_FALSE(result.Take());
+  EXPECT_EQ(before, service.GetAllAccountsSync());
+  EXPECT_EQ(url_loader_factory().NumPending(), 0);
+}
+
+TEST_F(KeyringServiceUnitTest, StealthReceiveAndRestore) {
+  if (!IsStealthReceiveEnabled()) {
+    GTEST_SKIP()
+        << "Set --wallet-stealth-library-dir to the built Rust library";
+  }
+  // An announcement from the companion sender for the public BIP39 test
+  // mnemonic. The same fixture is checked by the Rust receiver.
+  std::string log;
+  ASSERT_TRUE(base::ReadFileToString(
+      base::PathService::CheckedGet(base::DIR_SRC_TEST_DATA_ROOT)
+          .AppendASCII("brave")
+          .AppendASCII("extras")
+          .AppendASCII("stealth")
+          .AppendASCII("tests")
+          .AppendASCII("announcement.json"),
+      &log));
+  constexpr char kAddress[] = "0xdA68152aAdd0546949E9d0B5F35b18dc1f4f8b27";
+  KeyringService service(json_rpc_service(), GetPrefs(), GetLocalState());
+  ASSERT_TRUE(RestoreWallet(&service, kMnemonicAbandonAbandon, "brave", false));
+  TestFuture<const std::optional<std::string>&> id;
+  service.GetStealthMetaAddress(mojom::kMainnetChainId, id.GetCallback());
+  const auto code = id.Take();
+  ASSERT_TRUE(code);
+  EXPECT_TRUE(code->starts_with("st:eth:0x0325ff324f763d19"));
+  EXPECT_EQ(code->size(), 2509u);
+  service.GetStealthMetaAddress(mojom::kSepoliaChainId, id.GetCallback());
+  EXPECT_EQ(id.Take(), base::StrCat({"st:sep:", code->substr(7)}));
+  service.GetStealthMetaAddress(mojom::kBaseMainnetChainId, id.GetCallback());
+  EXPECT_FALSE(id.Take());
+  auto selected = service.GetSelectedWalletAccount();
+  auto dapp = service.GetSelectedEthereumDappAccount();
+  std::string chain_id;
+  size_t queries = 0;
+  url_loader_factory().SetInterceptor(
+      base::BindLambdaForTesting([&](const network::ResourceRequest& request) {
+        EXPECT_EQ(request.url, network_manager()->GetNetworkURL(
+                                   chain_id, mojom::CoinType::ETH));
+        auto body = GetRpcRequestBody(request);
+        EXPECT_EQ(body.find(*code), std::string_view::npos);
+        const auto dict = ParseJsonDict(body);
+        const auto* method = dict.FindString("method");
+        ASSERT_TRUE(method);
+        url_loader_factory().ClearResponses();
+        if (*method == "eth_blockNumber") {
+          url_loader_factory().AddResponse(
+              request.url.spec(),
+              R"({"jsonrpc":"2.0","id":1,"result":"0x15ef3c0"})");
+          return;
+        }
+        ASSERT_EQ(*method, "eth_getLogs");
+        auto* params = dict.FindList("params");
+        ASSERT_TRUE(params && params->size() == 1u &&
+                    params->front().is_dict());
+        EXPECT_EQ(params->front().GetDict(), ParseJsonDict(R"({
+          "address": "0x55649E01B5Df198D18D95b5cc5051630cfD45564",
+          "fromBlock": "0x15ee039", "toBlock": "0x15ef3c0",
+          "topics": [
+            "0x5f0eab8057630ba7676c49b4f21a0231414e79474595be8e4c432fbf6bf0f4e7",
+            "0x0000000000000000000000000000000000000000000000000000000000000003"
+          ]
+        })"));
+        ++queries;
+        url_loader_factory().AddResponse(
+            request.url.spec(),
+            base::StrCat({R"({"jsonrpc":"2.0","id":1,"result":[)", log, ",",
+                          log, "]}"}));
+      }));
+  TestFuture<mojom::StealthScanPtr> result;
+  for (const auto* network : {mojom::kMainnetChainId, mojom::kSepoliaChainId}) {
+    chain_id = network;
+    service.ScanStealthPayments(chain_id, 0, result.GetCallback());
+    const auto scan = result.Take();
+    ASSERT_TRUE(scan);
+    EXPECT_THAT(scan->addresses, ElementsAre(kAddress));
+    EXPECT_EQ(scan->from_block, 22'995'001u);
+    EXPECT_EQ(scan->to_block, 23'000'000u);
+  }
+  EXPECT_EQ(queries, 2u);
+  // Before the first block, or without stealth payments.
+  service.ScanStealthPayments(mojom::kMainnetChainId, 20'042'206,
+                              result.GetCallback());
+  EXPECT_FALSE(result.Take());
+  service.ScanStealthPayments(mojom::kSepoliaChainId, 5'486'596,
+                              result.GetCallback());
+  EXPECT_FALSE(result.Take());
+  service.ScanStealthPayments(mojom::kBaseMainnetChainId, 0,
+                              result.GetCallback());
+  EXPECT_FALSE(result.Take());
+  EXPECT_EQ(queries, 2u);
+  EXPECT_EQ(service.GetSelectedWalletAccount(), selected);
+  EXPECT_EQ(service.GetSelectedEthereumDappAccount(), dapp);
+  const auto accounts = GetAccountUtils(&service).AllEthAccounts();
+  ASSERT_EQ(accounts.size(), 2u);
+  auto account = accounts[1]->account_id.Clone();
+  ASSERT_EQ(account->kind, mojom::AccountKind::kImported);
+  ASSERT_EQ(account->address, kAddress);
+  service.Lock();
+  ASSERT_TRUE(service.UnlockSync("brave"));
+  const std::array<uint8_t, 3> message = {1, 2, 3};
+  const auto signature =
+      service.SignMessageByDefaultKeyring(account, message, false);
+  ASSERT_TRUE(signature.has_value());
+  EXPECT_EQ(service.RecoverAddressByDefaultKeyring(message, *signature),
+            kAddress);
+
+  service.Reset();
+  ASSERT_TRUE(RestoreWallet(&service, kMnemonicAbandonAbandon, "other", false));
+  service.GetStealthMetaAddress(mojom::kMainnetChainId, id.GetCallback());
+  EXPECT_EQ(id.Take(), code);
+  chain_id = mojom::kMainnetChainId;
+  service.ScanStealthPayments(chain_id, 23'000'000, result.GetCallback());
+  ASSERT_TRUE(result.Take());
+  EXPECT_EQ(service.SignMessageByDefaultKeyring(account, message, false),
+            signature);
+  service.ScanStealthPayments(chain_id, 0, result.GetCallback());
+  service.Lock();
+  EXPECT_FALSE(result.Take());
 }
 
 TEST_F(KeyringServiceUnitTest, ImportedAccounts) {
@@ -5914,6 +6062,75 @@ TEST_F(KeyringServiceUnitTest, UpdateNextUnusedAddressForZCashAccount) {
   EXPECT_EQ(mojom::ZCashKeyId::New(0, 1, 9),
             service.GetZCashAccountInfo(zec_acc->account_id)
                 ->next_transparent_change_address->key_id);
+}
+
+#if BUILDFLAG(ENABLE_BRAVE_WALLET_PRIVATE_BALANCE)
+TEST_F(KeyringServiceUnitTest, PrivacyPoolsKeyIsEmptyWhileLocked) {
+  base::test::ScopedFeatureList feature_list{
+      features::kBraveWalletPrivateBalanceFeature};
+  base::test::ScopedCommandLine command_line;
+  command_line.GetProcessCommandLine()->AppendSwitch(
+      switches::kShieldLibraryDir);
+
+  KeyringService service(json_rpc_service(), GetPrefs(), GetLocalState());
+  EXPECT_TRUE(service.privacy_pools_key().empty());
+
+  ASSERT_TRUE(RestoreWallet(&service, kMnemonicAbandonAbandon, "brave", false));
+  EXPECT_FALSE(service.privacy_pools_key().empty());
+
+  service.Lock();
+  EXPECT_TRUE(service.privacy_pools_key().empty());
+
+  EXPECT_TRUE(service.UnlockSync("brave"));
+  EXPECT_FALSE(service.privacy_pools_key().empty());
+}
+#endif  // BUILDFLAG(ENABLE_BRAVE_WALLET_PRIVATE_BALANCE)
+
+TEST_F(KeyringServiceUnitTest, PrivacyPoolsKeyIsEmptyWithoutPrivateBalance) {
+  KeyringService service(json_rpc_service(), GetPrefs(), GetLocalState());
+  ASSERT_TRUE(RestoreWallet(&service, kMnemonicAbandonAbandon, "brave", false));
+  EXPECT_TRUE(service.privacy_pools_key().empty());
+}
+
+TEST_F(KeyringServiceUnitTest, RenewShieldedAddressForZCashAccount) {
+  base::test::ScopedFeatureList feature_list;
+  feature_list.InitWithFeaturesAndParameters(
+      {{features::kBraveWalletZCashFeature,
+        {{"zcash_shielded_transactions_enabled", "true"}}}},
+      {});
+
+  KeyringService service(json_rpc_service(), GetPrefs(), GetLocalState());
+
+  ASSERT_TRUE(RestoreWallet(&service, kMnemonicAbandonAbandon, "brave", false));
+  auto zec_acc = GetAccountUtils(&service).EnsureZecAccount(0);
+  ASSERT_TRUE(zec_acc);
+  const auto& account_id = zec_acc->account_id;
+
+  auto first = service.GetZCashAccountInfo(account_id);
+  EXPECT_EQ(
+      GetOrchardRawBytes(*first->orchard_address, false),
+      service.GetOrchardRawBytes(account_id, mojom::ZCashKeyId::New(0, 0, 0)));
+
+  NiceMock<TestKeyringServiceObserver> observer(service);
+  EXPECT_CALL(observer, AccountsChanged());
+  EXPECT_TRUE(service.RenewShieldedAddressForZCashAccount(account_id));
+  observer.WaitAndVerify();
+
+  auto second = service.GetZCashAccountInfo(account_id);
+  EXPECT_EQ(
+      GetOrchardRawBytes(*second->orchard_address, false),
+      service.GetOrchardRawBytes(account_id, mojom::ZCashKeyId::New(0, 0, 1)));
+  EXPECT_NE(first->orchard_address, second->orchard_address);
+  EXPECT_NE(first->unified_address, second->unified_address);
+  // The transparent addresses and the one for shielding are not affected.
+  EXPECT_EQ(first->next_transparent_receive_address,
+            second->next_transparent_receive_address);
+  EXPECT_EQ(first->orchard_internal_address, second->orchard_internal_address);
+
+  // An account that doesn't exist.
+  auto other_account_id = account_id.Clone();
+  other_account_id->account_index = 5;
+  EXPECT_FALSE(service.RenewShieldedAddressForZCashAccount(other_account_id));
 }
 
 TEST_F(KeyringServiceUnitTest, ZCashIronwoodSyncStateResetPref) {

@@ -26,6 +26,7 @@
 #include "brave/components/brave_wallet/browser/brave_wallet_constants.h"
 #include "brave/components/brave_wallet/browser/brave_wallet_utils.h"
 #include "brave/components/brave_wallet/browser/eip1559_transaction.h"
+#include "brave/components/brave_wallet/browser/eip7702_transaction.h"
 #include "brave/components/brave_wallet/browser/eth_data_builder.h"
 #include "brave/components/brave_wallet/browser/eth_data_parser.h"
 #include "brave/components/brave_wallet/browser/eth_nonce_tracker.h"
@@ -41,6 +42,7 @@
 #include "brave/components/brave_wallet/browser/tx_service.h"
 #include "brave/components/brave_wallet/browser/tx_storage.h"
 #include "brave/components/brave_wallet/common/brave_wallet.mojom.h"
+#include "brave/components/brave_wallet/common/common_utils.h"
 #include "brave/components/brave_wallet/common/hex_utils.h"
 #include "components/grit/brave_components_strings.h"
 #include "components/sync_preferences/testing_pref_service_syncable.h"
@@ -446,6 +448,10 @@ class EthTxManagerUnitTest : public testing::Test {
     meta.set_status(mojom::TransactionStatus::Submitted);
     meta.set_dapp_origin(GetOrigin());
     ASSERT_TRUE(eth_tx_manager()->tx_state_manager().AddOrUpdateTx(meta));
+  }
+
+  bool AddOrUpdateTx(const EthTxMeta& meta) {
+    return eth_tx_manager()->tx_state_manager().AddOrUpdateTx(meta);
   }
 
   std::string DoSpeedupOrCancel(const std::string& orig_meta_id, bool cancel) {
@@ -2390,6 +2396,85 @@ TEST_F(EthTxManagerUnitTest, CancelTransaction) {
                                       true);
 }
 
+TEST_F(EthTxManagerUnitTest, AddUnapprovedRemoveDelegationTransaction) {
+  base::test::TestFuture<bool, const std::string&, const std::string&> future;
+  eth_tx_manager()->AddUnapprovedRemoveDelegationTransaction(
+      mojom::kMainnetChainId, from(), future.GetCallback());
+  ASSERT_TRUE(future.Get<0>());
+
+  auto tx_meta = eth_tx_manager()->GetTxForTesting(future.Get<1>());
+  ASSERT_TRUE(tx_meta);
+  EXPECT_EQ(tx_meta->ToTransactionInfo()->tx_type,
+            mojom::TransactionType::EthRemoveDelegation);
+  ASSERT_EQ(tx_meta->tx()->type(), EthTransactionType::kEip7702);
+  auto* tx = static_cast<Eip7702Transaction*>(tx_meta->tx());
+  EXPECT_EQ(tx->GetToChecksumAddress(), from()->address);
+  EXPECT_EQ(tx->value(), 0u);
+  EXPECT_TRUE(tx->data().empty());
+  EXPECT_EQ(tx->gas_limit(), 100000u);
+  EXPECT_EQ(tx->max_priority_fee_per_gas(), 2000000000ULL);  // 2 gwei
+  EXPECT_EQ(tx->max_fee_per_gas(), 48000000000ULL);          // 48 gwei
+}
+
+TEST_F(EthTxManagerUnitTest, AddUnapprovedRemoveDelegationTransaction_Error) {
+  const std::pair<std::string, mojom::AccountKind> kInvalidParams[] = {
+      {mojom::kMainnetChainId, mojom::AccountKind::kHardware},
+      {"mainnet", mojom::AccountKind::kDerived},
+  };
+  for (const auto& [chain_id, account_kind] : kInvalidParams) {
+    base::test::TestFuture<bool, const std::string&, const std::string&> future;
+    eth_tx_manager()->AddUnapprovedRemoveDelegationTransaction(
+        chain_id,
+        MakeAccountId(mojom::CoinType::ETH, mojom::KeyringId::kDefault,
+                      account_kind, from()->address),
+        future.GetCallback());
+    EXPECT_FALSE(future.Get<0>());
+    EXPECT_FALSE(future.Get<2>().empty());
+  }
+}
+
+TEST_F(EthTxManagerUnitTest, RetryRemoveDelegationTransaction) {
+  base::test::TestFuture<bool, const std::string&, const std::string&> future;
+  eth_tx_manager()->AddUnapprovedRemoveDelegationTransaction(
+      mojom::kMainnetChainId, from(), future.GetCallback());
+  auto tx_meta = eth_tx_manager()->GetTxForTesting(future.Get<1>());
+  ASSERT_TRUE(tx_meta);
+  tx_meta->set_status(mojom::TransactionStatus::Error);
+  ASSERT_TRUE(AddOrUpdateTx(*tx_meta));
+
+  future.Clear();
+  eth_tx_manager()->RetryTransaction(tx_meta->id(), future.GetCallback());
+  tx_meta = eth_tx_manager()->GetTxForTesting(future.Get<1>());
+  ASSERT_TRUE(tx_meta);
+  EXPECT_EQ(tx_meta->tx()->type(), EthTransactionType::kEip7702);
+}
+
+TEST_F(EthTxManagerUnitTest, SpeedupOrCancelRemoveDelegationTransaction) {
+  base::test::TestFuture<bool, const std::string&, const std::string&> future;
+  eth_tx_manager()->AddUnapprovedRemoveDelegationTransaction(
+      mojom::kMainnetChainId, from(), future.GetCallback());
+  const std::string orig_meta_id = future.Get<1>();
+  auto orig_tx_meta = eth_tx_manager()->GetTxForTesting(orig_meta_id);
+  ASSERT_TRUE(orig_tx_meta);
+  orig_tx_meta->tx()->set_nonce(uint256_t(5));
+  orig_tx_meta->set_status(mojom::TransactionStatus::Submitted);
+  ASSERT_TRUE(AddOrUpdateTx(*orig_tx_meta));
+
+  auto tx_meta = eth_tx_manager()->GetTxForTesting(
+      DoSpeedupOrCancel(orig_meta_id, /*cancel=*/false));
+  ASSERT_TRUE(tx_meta);
+  EXPECT_EQ(tx_meta->tx()->type(), EthTransactionType::kEip7702);
+  EXPECT_EQ(tx_meta->tx()->nonce(), uint256_t(5));
+
+  // The delegation stays if its removal is cancelled.
+  tx_meta = eth_tx_manager()->GetTxForTesting(
+      DoSpeedupOrCancel(orig_meta_id, /*cancel=*/true));
+  ASSERT_TRUE(tx_meta);
+  EXPECT_EQ(tx_meta->tx()->type(), EthTransactionType::kEip1559);
+  EXPECT_EQ(tx_meta->tx()->nonce(), uint256_t(5));
+  EXPECT_EQ(tx_meta->tx()->GetToChecksumAddress(), from()->address);
+}
+
 TEST_F(EthTxManagerUnitTest, RetryTransaction) {
   auto tx_data =
       mojom::TxData::New(mojom::kMainnetChainId, "0x07", "0x17fcf18322",
@@ -2778,6 +2863,16 @@ TEST_F(EthTxManagerUnitTest,
   EXPECT_EQ(eth_tx_manager()->GetTransactionInfo(tx_meta_id)->tx_status,
             mojom::TransactionStatus::Rejected);
   EXPECT_EQ(eth_tx_manager()->GetSignedTransaction(tx_meta_id), std::nullopt);
+}
+
+TEST_F(EthTxManagerUnitTest, CannotRejectSubmittedTransaction) {
+  const auto id = TxMeta::GenerateMetaID();
+  AddSubmittedDappTx(id, "0x1");
+  base::test::TestFuture<bool> rejected;
+  eth_tx_manager()->RejectTransaction(id, rejected.GetCallback());
+  EXPECT_FALSE(rejected.Get());
+  EXPECT_EQ(eth_tx_manager()->GetTransactionInfo(id)->tx_status,
+            mojom::TransactionStatus::Submitted);
 }
 
 TEST_F(EthTxManagerUnitTest, ApproveTransaction_RejectedDuringNonceFetch) {

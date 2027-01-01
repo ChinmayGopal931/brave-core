@@ -620,7 +620,8 @@ extension BraveWallet.TransactionInfo {
                 amount: 1_000_000,
                 fee: 100_000,
                 inputs: [],
-                outputs: []
+                outputs: [],
+                statusLookup: .unknown
               )
         ),
     txStatus: .unapproved,

@@ -23,6 +23,7 @@ import {
 } from '../../../common/slices/api.slice'
 
 // Components
+import { TransactionSafetyChecks } from '../safety_checks/safety_checks'
 import CreateSiteOrigin from '../../shared/create-site-origin/index'
 import { Tooltip } from '../../shared/tooltip/index'
 import { withPlaceholderIcon } from '../../shared/create-placeholder-icon'
@@ -42,6 +43,9 @@ import {
 import { TransactionQueueSteps } from './common/queue'
 import { EditPendingTransactionGas } from './common/gas'
 import { LoadingPanel } from '../loading_panel/loading_panel'
+import {
+  TransactionPreview, //
+} from '../transaction_preview/transaction_preview'
 import {
   PendingTransactionNetworkFeeAndSettings, //
 } from '../pending-transaction-network-fee/pending-transaction-network-fee'
@@ -95,6 +99,7 @@ export const ConfirmTransactionPanel = () => {
     isERC721TransferFrom,
     isEthereumTransaction,
     isAssociatedTokenAccountCreation,
+    toAccount,
     toOrb,
     transactionDetails,
     transactionsNetwork,
@@ -367,6 +372,18 @@ export const ConfirmTransactionPanel = () => {
                   )}
                 </TransactionFiatAmountBig>
               )}
+
+              <Column
+                fullWidth
+                padding='8px 16px'
+                gap='8px'
+              >
+                <TransactionSafetyChecks
+                  transaction={selectedPendingTransaction}
+                  ownAccountName={toAccount?.name}
+                />
+                <TransactionPreview transaction={selectedPendingTransaction} />
+              </Column>
             </>
           )}
 

@@ -36,6 +36,13 @@ class EthereumKeyring : public Secp256k1HDKeyring {
       base::span<const uint8_t> message,
       base::span<const uint8_t> eth_signature);
 
+  // Returns the key that controls the private balance in Privacy Pools, or an
+  // empty vector on failure.
+  static std::vector<uint8_t> DerivePrivacyPoolsKey(
+      base::span<const uint8_t> seed);
+
+  std::vector<uint8_t> DeriveStealthKey() const;
+
   std::optional<std::vector<uint8_t>> SignMessage(
       const std::string& address,
       base::span<const uint8_t> message,

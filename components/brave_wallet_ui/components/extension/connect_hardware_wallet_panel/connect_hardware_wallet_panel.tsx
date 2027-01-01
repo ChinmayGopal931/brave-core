@@ -117,7 +117,10 @@ export const ConnectHardwareWalletPanel = ({ hardwareWalletCode }: Props) => {
 
   // memos
   const isConnected = React.useMemo((): boolean => {
-    return hardwareWalletCode !== 'deviceNotConnected'
+    return (
+      hardwareWalletCode !== 'deviceNotConnected'
+      && hardwareWalletCode !== 'lockdownMode'
+    )
   }, [hardwareWalletCode])
 
   const title = React.useMemo(() => {
@@ -137,6 +140,10 @@ export const ConnectHardwareWalletPanel = ({ hardwareWalletCode }: Props) => {
         '$1',
         account.name,
       )
+    }
+
+    if (hardwareWalletCode === 'lockdownMode') {
+      return getLocale(S.BRAVE_WALLET_TREZOR_LOCKDOWN_MODE_ERROR)
     }
 
     const network = getAppName(account.accountId.coin)

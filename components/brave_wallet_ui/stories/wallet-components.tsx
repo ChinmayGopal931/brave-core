@@ -144,8 +144,10 @@ export const _MarketGrid = () => {
         }
         onSelectCoinMarket={() => {}}
         isBuySupported={() => true}
+        isSwapSupported={() => true}
         isDepositSupported={() => false}
         onClickBuy={() => {}}
+        onClickSwap={() => {}}
         onClickDeposit={() => {}}
         onUpdateIframeHeight={() => {}}
         fiatCurrency={'USD'}

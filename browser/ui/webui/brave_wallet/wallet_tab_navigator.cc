@@ -5,6 +5,8 @@
 
 #include "brave/browser/ui/webui/brave_wallet/wallet_tab_navigator.h"
 
+#include "brave/components/tor/buildflags/buildflags.h"
+#include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
@@ -17,12 +19,23 @@
 #include "url/gurl.h"
 #include "url/origin.h"
 
+#if BUILDFLAG(ENABLE_TOR)
+#include "brave/browser/ui/webui/brave_wallet/wallet_tor_window.h"
+#endif
+
 namespace brave_wallet {
 
 void OpenTabWithWalletInitiator(content::WebContents* source, const GURL& url) {
   if (!source || !url.is_valid() || !url.SchemeIsHTTPOrHTTPS()) {
     return;
   }
+
+#if BUILDFLAG(ENABLE_TOR)
+  if (MaybeOpenInTorWindow(
+          Profile::FromBrowserContext(source->GetBrowserContext()), url)) {
+    return;
+  }
+#endif
 
   auto* browser = webui::GetBrowserWindowInterface(source);
   if (!browser) {

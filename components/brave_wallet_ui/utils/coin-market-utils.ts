@@ -47,18 +47,21 @@ export const searchCoinMarkets = (
 
 export const filterCoinMarkets = (
   coins: BraveWallet.CoinMarket[],
-  tradableAssets: MeldCryptoCurrency[] | undefined,
+  buyableAssets: MeldCryptoCurrency[] | undefined,
+  swappableCoinIds: string[],
   filter: MarketAssetFilterOption,
 ) => {
-  const tradableAssetsSymbols = tradableAssets?.map((asset) =>
+  const buyableAssetsSymbols = buyableAssets?.map((asset) =>
     asset.symbol.toLowerCase(),
   )
 
   if (filter === 'all') {
     return coins
   } else if (filter === 'tradable') {
-    return coins.filter((asset) =>
-      tradableAssetsSymbols?.includes(asset.symbol.toLowerCase()),
+    return coins.filter(
+      (asset) =>
+        buyableAssetsSymbols?.includes(asset.symbol.toLowerCase())
+        || swappableCoinIds.includes(asset.id),
     )
   }
 

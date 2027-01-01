@@ -21,8 +21,10 @@
 namespace brave_wallet {
 
 namespace {
-constexpr uint32_t kBlockDownloadBatchSize = 10u;
-}
+// A batch is only requested after the one before it has arrived, so small ones
+// make a sync slow.
+constexpr uint32_t kBlockDownloadBatchSize = 100u;
+}  // namespace
 
 bool ZCashBlocksBatchScanTask::ScanRange::operator==(
     const ScanRange& other) const = default;

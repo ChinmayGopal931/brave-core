@@ -4,6 +4,7 @@
 # You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import("//brave/components/brave_wallet/common/buildflags/buildflags.gni")
+import("//brave/components/tor/buildflags/buildflags.gni")
 
 assert(enable_brave_wallet)
 
@@ -31,6 +32,129 @@ source_set("test_support") {
   ]
 }
 
+source_set("wallet_image_source") {
+  sources = [
+    "wallet_image_source.cc",
+    "wallet_image_source.h",
+  ]
+
+  public_deps = [
+    "//chrome/browser/ui/webui/sanitized_image:sanitized_image_source",
+    "//content/public/browser",
+    "//url",
+  ]
+
+  deps = [
+    "//base",
+    "//brave/browser/brave_wallet",
+    "//brave/components/brave_wallet/common:common_constants",
+    "//chrome/browser/profiles:profile",
+    "//chrome/common",
+  ]
+}
+
+source_set("wallet_privacy_handler") {
+  sources = [
+    "wallet_privacy_handler.cc",
+    "wallet_privacy_handler.h",
+  ]
+
+  public_deps = [
+    "//base",
+    "//brave/components/brave_wallet/common:mojom",
+    "//brave/components/tor/buildflags",
+    "//components/prefs",
+    "//mojo/public/cpp/bindings",
+  ]
+
+  deps = [
+    "//brave/browser/brave_wallet",
+    "//brave/components/brave_wallet/browser:pref_names",
+    "//brave/components/brave_wallet/browser/privacy",
+    "//chrome/browser/profiles:profile",
+    "//net",
+  ]
+
+  if (enable_tor) {
+    public_deps += [ "//brave/components/tor" ]
+    deps += [
+      "//brave/browser/tor",
+      "//brave/components/tor:pref_names",
+      "//chrome/browser:browser_process",
+    ]
+  }
+}
+
+if (enable_tor) {
+  source_set("wallet_tor_window") {
+    sources = [
+      "wallet_tor_window.cc",
+      "wallet_tor_window.h",
+    ]
+
+    deps = [
+      "//brave/browser/brave_wallet",
+      "//brave/browser/tor",
+      "//brave/components/brave_wallet/browser:pref_names",
+      "//chrome/browser/profiles:profile",
+      "//components/prefs",
+      "//url",
+    ]
+  }
+
+  source_set("unit_tests") {
+    testonly = true
+    sources = [
+      "wallet_privacy_handler_unittest.cc",
+      "wallet_tor_window_unittest.cc",
+    ]
+
+    deps = [
+      ":wallet_privacy_handler",
+      ":wallet_tor_window",
+      "//base",
+      "//base/test:test_support",
+      "//brave/browser/tor",
+      "//brave/components/brave_wallet/browser:pref_names",
+      "//brave/components/brave_wallet/common:mojom",
+      "//brave/components/tor",
+      "//brave/components/tor:test_support",
+      "//chrome/browser/profiles:profile",
+      "//chrome/test:test_support",
+      "//chrome/test/base:testing_browser_process",
+      "//components/prefs",
+      "//content/test:test_support",
+      "//mojo/public/cpp/bindings",
+      "//testing/gmock",
+      "//testing/gtest",
+      "//url",
+    ]
+  }
+}
+
+if (enable_brave_wallet_private_balance) {
+  source_set("wallet_shield_handler") {
+    sources = [
+      "wallet_shield_handler.cc",
+      "wallet_shield_handler.h",
+    ]
+
+    public_deps = [
+      "//brave/components/brave_wallet/common:mojom",
+      "//mojo/public/cpp/bindings",
+    ]
+
+    deps = [
+      "//base",
+      "//brave/browser/brave_wallet",
+      "//brave/components/brave_wallet/browser",
+      "//brave/components/brave_wallet/browser/shielded_balance",
+      "//brave/components/brave_wallet/common",
+      "//chrome/browser/profiles:profile",
+    ]
+  }
+}
+
 if (!is_android) {
   source_set("wallet_tab_navigator") {
     sources = [
@@ -39,6 +163,8 @@ if (!is_android) {
     ]
 
     deps = [
+      "//brave/components/tor/buildflags",
+      "//chrome/browser/profiles:profile",
       "//chrome/browser/ui/navigator",
       "//chrome/browser/ui/tabs:tab_enums",
       "//chrome/browser/ui/webui:webui_util",
@@ -47,6 +173,10 @@ if (!is_android) {
       "//ui/base",
       "//url",
     ]
+
+    if (enable_tor) {
+      deps += [ ":wallet_tor_window" ]
+    }
   }
 
   source_set("browser_tests") {

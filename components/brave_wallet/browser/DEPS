@@ -27,6 +27,12 @@ include_rules = [
 ]
 
 specific_include_rules = {
+  "stealth_wallet_library\\.cc": [
+    "+brave/extras/stealth/include",
+  ],
+  "zcash_pir_library(_unittest)?\\.cc": [
+    "+brave/extras/zcash-pir/include",
+  ],
   "bip39\\.cc": [
     "+brave/third_party/bip39wally-core-native/include",
   ],

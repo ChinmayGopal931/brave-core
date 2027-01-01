@@ -3,7 +3,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this file,
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 import styled from 'styled-components'
-import Alert from '@brave/nala/react/alert'
 
 // Shared Styles
 import { Column, Row } from '../../../components/shared/style'
@@ -46,9 +45,12 @@ export const EmptyStateWrapper = styled(Column)`
   }
 `
 
-export const SyncAlertWrapper = styled(Row)`
+export const SyncStatusWrapper = styled(Row)`
   padding: 0px 32px;
   margin: 0px 0px 32px 0px;
+  &:empty {
+    display: none;
+  }
   @media screen and (max-width: ${layoutPanelWidth}px) {
     padding: 16px 16px 0px 16px;
     margin: 0px;
@@ -60,8 +62,4 @@ export const ZCashMigrationBannerWrapper = styled(Column)`
   @media screen and (max-width: ${layoutPanelWidth}px) {
     padding: 16px 16px 0px 16px;
   }
-`
-
-export const SyncAlert = styled(Alert)`
-  width: 100%;
 `

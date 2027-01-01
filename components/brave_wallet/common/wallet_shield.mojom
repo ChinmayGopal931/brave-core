@@ -1,0 +1,73 @@
+// Copyright (c) 2026 The Brave Authors. All rights reserved.
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
+module brave_wallet.mojom;
+
+// All amounts here are whole numbers of millionths of a USDC, as decimal text.
+
+// What is left of one deposit.
+struct ShieldedNote {
+  string value;
+  // True only with verified approval. If totals are unavailable, the
+  // approval status of every note is unknown.
+  bool is_approved;
+  // The number of the deposit, for `CreateExit`.
+  uint32 deposit;
+  // The public account that made the deposit.
+  string depositor;
+};
+
+struct ShieldedTotals {
+  string ready;
+  string waiting;
+};
+
+struct ShieldedBalance {
+  // The Ethereum network of the pool.
+  string chain_id;
+  // Without a verified approval list the notes can only be taken back in
+  // public. There is no reliable split between ready and waiting.
+  ShieldedTotals? totals;
+  array<ShieldedNote> notes;
+  string minimum_deposit;
+  // What the pool keeps of a deposit, in hundredths of a percent.
+  uint32 deposit_fee_bps;
+};
+
+struct ShieldTransaction {
+  string to;
+  array<uint8> data;
+};
+
+struct ShieldedPayment {
+  // What is left for the receiver after the fee.
+  string receives;
+  // What the relayer keeps.
+  string fee;
+};
+
+// A private USDC balance in Privacy Pools. Only available if the library that
+// makes the proofs was built, see `switches::kShieldLibraryDir`.
+interface WalletShieldHandler {
+  // Null if the balance can't be read at the moment.
+  GetBalance() => (ShieldedBalance? balance);
+
+  // Returns the two transactions that a public account has to send: first the
+  // approval of USDC, then the deposit. Empty if the deposit can't be made.
+  CreateDeposit(string amount) => (array<ShieldTransaction> transactions);
+
+  // Returns the transaction that takes a deposit back in public, also if the
+  // pool never approves it. Only the depositor can send it. Null if that
+  // failed.
+  CreateExit(uint32 deposit) => (ShieldTransaction? transaction);
+
+  // Asks for the fee and makes the proof, which takes a few seconds. Null if
+  // that failed.
+  PreparePayment(string to, string amount) => (ShieldedPayment? payment);
+
+  // Sends the payment that was prepared last. Returns false if nobody confirmed
+  // it, but it can still arrive then.
+  SendPayment() => (bool success);
+};

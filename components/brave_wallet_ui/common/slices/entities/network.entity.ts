@@ -39,6 +39,11 @@ const selectNetworksRegistryFromQueryResult = (
   return networksRegistry ?? emptyNetworksRegistry
 }
 
+// A skipped query has no registry. Cache its (empty) list next to the list of
+// the loaded registry. With room for only one of them, two components could
+// replace each other's list on every render and never stop rendering.
+const listSelectorOptions = { memoizeOptions: { maxSize: 2 } }
+
 export const networkSelectors = {
   ...networkEntityAdapter.getSelectors(selectNetworksRegistryFromQueryResult),
   selectVisibleNetworks: createDraftSafeSelector(
@@ -49,10 +54,12 @@ export const networkSelectors = {
           network !== undefined
           && !registry.hiddenIds.includes(network.chainId),
       ),
+    listSelectorOptions,
   ),
   selectSwapNetworks: createDraftSafeSelector(
     [selectNetworksRegistryFromQueryResult],
     (registry) =>
       getEntitiesListFromEntityState(registry, registry.swapChainIds),
+    listSelectorOptions,
   ),
 }

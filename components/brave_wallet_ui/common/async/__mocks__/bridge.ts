@@ -194,6 +194,8 @@ export class MockedWalletApiProxy {
     mockETHTokenSwapWithNativeValueTransaction,
   ]
 
+  allowances: BraveWallet.AllowanceInfo[] = []
+
   // name service lookups
   requireOffchainConsent: number = BraveWallet.ResolveMethod.kAsk
 
@@ -236,6 +238,7 @@ export class MockedWalletApiProxy {
     this.defaultBaseCurrency =
       overrides.defaultBaseCurrency ?? this.defaultBaseCurrency
     this.transactionInfos = overrides.transactionInfos ?? this.transactionInfos
+    this.allowances = overrides.allowances ?? this.allowances
     this.blockchainTokens = overrides.blockchainTokens ?? this.blockchainTokens
     this.userAssets = overrides.userAssets ?? this.userAssets
     this.accountInfos = overrides.accountInfos ?? this.accountInfos
@@ -296,6 +299,10 @@ export class MockedWalletApiProxy {
         ),
       }
     },
+    discoverEthAllowances: async () => ({
+      allowances: this.allowances,
+      incompleteChainIds: [],
+    }),
     getDefaultBaseCurrency: async () => ({
       currency: this.defaultBaseCurrency,
     }),
@@ -427,6 +434,16 @@ export class MockedWalletApiProxy {
     },
   }
 
+  simulationService: Partial<
+    InstanceType<typeof BraveWallet.SimulationServiceInterface>
+  > = {
+    simulateEvmTransaction: async () => ({
+      result: null,
+      error: BraveWallet.ProviderError.kMethodNotFound,
+      errorMessage: '',
+    }),
+  }
+
   swapService: Partial<InstanceType<typeof BraveWallet.SwapServiceInterface>> =
     {
       getTransaction: async (
@@ -509,6 +526,25 @@ export class MockedWalletApiProxy {
   keyringService: Partial<
     InstanceType<typeof BraveWallet.KeyringServiceInterface>
   > = {
+    // Same QR size as a real ID, with an invalid public key.
+    getStealthMetaAddress: async () => ({
+      metaAddress: 'st:eth:0x' + '00'.repeat(1250),
+    }),
+    scanStealthPayments: async (_: string, throughBlock: number) => {
+      const toBlock = throughBlock || 23000000
+      return {
+        scan: {
+          fromBlock: Math.max(
+            BraveWallet.MAINNET_STEALTH_ANNOUNCER_BLOCK,
+            toBlock - 4999,
+          ),
+          toBlock,
+          addresses: throughBlock
+            ? []
+            : [mockEthAccount.address, mockAccount.address],
+        },
+      }
+    },
     getAllAccounts: async (): Promise<{
       allAccounts: BraveWallet.AllAccountsInfo
     }> => {
@@ -1104,6 +1140,13 @@ export class MockedWalletApiProxy {
         errorMessage: '',
       }
     },
+    getSolanaTokenDelegates: async (owner, chainId) => {
+      return {
+        delegates: [],
+        error: BraveWallet.SolanaProviderError.kSuccess,
+        errorMessage: '',
+      }
+    },
     getNftMetadatas: async (nftIdentifiers) => {
       const metadatas: BraveWallet.NftMetadata[] = nftIdentifiers.map((id) => {
         const mockedMetadata = mockNFTMetadata.find((d) => {
@@ -1279,6 +1322,7 @@ export class MockedWalletApiProxy {
         errorMessage: '',
       }
     },
+    getMaxContractAge: async (address, chainId) => ({ maxAgeDays: 0 }),
   }
 
   solanaTxManagerProxy: Partial<
@@ -1583,6 +1627,24 @@ export class MockedWalletApiProxy {
     getBalance: async (_accountId) => {
       return {
         balance: null,
+        errorMessage: null,
+      }
+    },
+    isSyncInProgress: async (_accountId) => {
+      return {
+        result: false,
+        errorMessage: null,
+      }
+    },
+    getReceivedPayments: async (_accountId) => {
+      return {
+        payments: [],
+        errorMessage: null,
+      }
+    },
+    getReceivedMemos: async (_accountId, _txId) => {
+      return {
+        memos: ['Thanks for dinner!'],
         errorMessage: null,
       }
     },

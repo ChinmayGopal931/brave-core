@@ -247,7 +247,7 @@ export const NftScreen = ({ selectedAsset, tokenNetwork }: Props) => {
             <NftMultimedia
               as='img'
               visible={!isFetchingNFTMetadata}
-              src={`chrome-untrusted://image?url=${encodeURIComponent(
+              src={`chrome-untrusted://wallet-image?url=${encodeURIComponent(
                 nftMetadata?.imageURL || '',
               )}&staticEncode=true`}
             />

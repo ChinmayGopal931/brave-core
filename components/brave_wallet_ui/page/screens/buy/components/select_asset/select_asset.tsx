@@ -129,7 +129,7 @@ export const AssetListItem = ({
         >
           <IconsWrapper>
             <AssetImage
-              src={`chrome://image?url=${encodeURIComponent(symbolImageUrl ?? '')}&staticEncode=true`}
+              src={`chrome://wallet-image?url=${encodeURIComponent(symbolImageUrl ?? '')}&staticEncode=true`}
             />
             <NetworkIconWrapper>
               <CreateNetworkIcon

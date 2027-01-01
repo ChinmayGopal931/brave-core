@@ -49,6 +49,7 @@ import { getLocale } from '$web-common/locale'
 import {
   getTransactionGasFee,
   getTransactionStatusString,
+  getZCashLookupMessage,
   getIsTxApprovalUnlimited,
   isSwapTransaction,
   isEthereumTransaction,
@@ -174,6 +175,7 @@ interface Props {
 export const TransactionDetailsModal = ({ onClose, transaction }: Props) => {
   // Constants
   const txCoinType = getCoinFromTxDataUnion(transaction.txDataUnion)
+  const zcashLookup = getZCashLookupMessage(transaction)
   const isEthereumTx = isEthereumTransaction(transaction)
   const isSolanaTx = isSolanaTransaction(transaction)
   const isSwapTx = isSwapTransaction(transaction)
@@ -622,6 +624,21 @@ export const TransactionDetailsModal = ({ onClose, transaction }: Props) => {
             </StatusBoxWrapper>
           </HeroContent>
         </HeroContainer>
+
+        {zcashLookup && (
+          <>
+            <SectionRow padding='16px 0px'>
+              <SectionInfoText
+                role='status'
+                textAlign='left'
+                textSize='14px'
+              >
+                {zcashLookup}
+              </SectionInfoText>
+            </SectionRow>
+            <VerticalDivider />
+          </>
+        )}
 
         {memoText && (
           <>

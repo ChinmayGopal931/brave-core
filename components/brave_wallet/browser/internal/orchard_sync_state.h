@@ -52,6 +52,17 @@ class OrchardSyncState {
     std::optional<uint32_t> anchor_block_id;
   };
 
+  struct WitnessBundle {
+    WitnessBundle();
+    WitnessBundle(const WitnessBundle&) = delete;
+    WitnessBundle(WitnessBundle&&);
+    WitnessBundle& operator=(const WitnessBundle&) = delete;
+    WitnessBundle& operator=(WitnessBundle&&);
+    ~WitnessBundle();
+    std::vector<OrchardInput> inputs;
+    uint32_t anchor_block_id = 0;
+  };
+
   explicit OrchardSyncState(const base::FilePath& path_to_database_folder);
   virtual ~OrchardSyncState();
 
@@ -70,6 +81,20 @@ class OrchardSyncState {
 
   base::expected<std::vector<OrchardNoteSpend>, OrchardStorage::Error>
   GetNullifiers(OrchardPool pool, const mojom::AccountIdPtr& account_id);
+
+  // Returns what others paid to the account, latest first.
+  base::expected<std::vector<OrchardReceivedPayment>, OrchardStorage::Error>
+  GetReceivedPayments(const mojom::AccountIdPtr& account_id,
+                      const OrchardAddrRawPart& change_address);
+
+  // Returns the text memos that came with the transaction `tx_id`.
+  // `raw_transaction` is what a server sent for this id. It must contain the
+  // notes that the scan found, so a server can't pass off another memo.
+  virtual base::expected<std::vector<std::string>, OrchardStorage::Error>
+  GetReceivedMemos(const mojom::AccountIdPtr& account_id,
+                   const OrchardFullViewKey& fvk,
+                   const ZCashTxId& tx_id,
+                   const std::vector<uint8_t>& raw_transaction);
 
   base::expected<OrchardStorage::Result, OrchardStorage::Error>
   ApplyScanResults(const mojom::AccountIdPtr& account_id,
@@ -103,6 +128,14 @@ class OrchardSyncState {
                                 const mojom::AccountIdPtr& account_id,
                                 const std::vector<OrchardInput>& notes,
                                 uint32_t checkpoint_position);
+
+  // Picks the latest anchor and calculates witnesses for it. The anchor a
+  // transaction was created with may already be pruned by a sync.
+  base::expected<WitnessBundle, OrchardStorage::Error>
+  CalculateWitnessForLatestAnchor(OrchardPool pool,
+                                  const mojom::AccountIdPtr& account_id,
+                                  const OrchardAddrRawPart& change_address,
+                                  const std::vector<OrchardInput>& notes);
 
  private:
   friend class OrchardSyncStateTest;

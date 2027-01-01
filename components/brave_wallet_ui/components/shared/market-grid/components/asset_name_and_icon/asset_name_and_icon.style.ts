@@ -14,6 +14,7 @@ export const StyledWrapper = styled.div`
   flex-direction: row;
   height: auto;
   align-items: center;
+  min-width: 0;
 `
 
 export const AssetIcon = styled.img`
@@ -33,6 +34,7 @@ export const NameAndSymbolWrapper = styled.div`
   justify-content: space-between;
   align-items: flex-start;
   height: 100%;
+  min-width: 0;
   padding: 1px 0;
 `
 
@@ -40,11 +42,7 @@ export const AssetName = styled(Text)`
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  width: 160px;
-
-  @media screen and (max-width: ${layoutPanelWidth}px) {
-    width: 140px;
-  }
+  max-width: 100%;
 `
 
 export const AssetSymbol = styled(Text)`

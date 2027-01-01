@@ -61,6 +61,7 @@ import { TokenLists } from './components/token_lists/token_list'
 import {
   PortfolioOverviewChart, //
 } from './components/portfolio_overview_chart/portfolio_overview_chart'
+import { Shortcuts } from './components/shortcuts/shortcuts'
 import ColumnReveal from '../../../components/shared/animated-reveals/column-reveal'
 import { Nfts } from '../nfts/nfts'
 import {
@@ -327,6 +328,8 @@ export const PortfolioOverview = () => {
 
   // Computed
   const hasZeroBalance = fullPortfolioFiatBalance.isZero()
+  // Coins of test networks have no price.
+  const isEmpty = hasZeroBalance && visibleAssetOptions.length === 0
 
   // render
   return (
@@ -358,9 +361,9 @@ export const PortfolioOverview = () => {
             >
               <BalanceAndButtonsWrapper
                 fullWidth={true}
-                hasZeroBalance={hasZeroBalance}
+                hasZeroBalance={isEmpty}
               >
-                <BalanceAndChangeWrapper hasZeroBalance={hasZeroBalance}>
+                <BalanceAndChangeWrapper hasZeroBalance={isEmpty}>
                   {formattedFullPortfolioFiatBalance !== '' ? (
                     <LastPricesUpdatedTooltip>
                       <Text
@@ -391,9 +394,9 @@ export const PortfolioOverview = () => {
                     />
                   )}
                 </BalanceAndChangeWrapper>
-                {!hasZeroBalance && <BuySendSwapDepositNav />}
+                {!isEmpty && <BuySendSwapDepositNav />}
               </BalanceAndButtonsWrapper>
-              {hasZeroBalance && <GettingStarted />}
+              {isEmpty && <GettingStarted />}
               {!hasZeroBalance && (
                 <ColumnReveal hideContent={hidePortfolioGraph}>
                   <PortfolioOverviewChart
@@ -413,6 +416,7 @@ export const PortfolioOverview = () => {
                 </ColumnReveal>
               )}
             </BalanceAndLineChartWrapper>
+            <Shortcuts />
             <ControlsRow>
               <SegmentedControl
                 navOptions={

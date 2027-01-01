@@ -41,11 +41,13 @@ import {
   SelectCoinMarketMessage,
   SelectBuyMessage,
   SelectDepositMessage,
+  SelectSwapMessage,
   sendMessageToWalletUi,
   UpdateBuyableAssetsMessage,
   UpdateDepositableAssetsMessage,
   UpdateCoinMarketMessage,
   UpdateIframeHeightMessage,
+  UpdateSwappableCoinsMessage,
   braveWalletPanelOrigin,
 } from './market-ui-messages'
 import {
@@ -81,6 +83,7 @@ const App = () => {
   const [buyableAssets, setBuyableAssets] = React.useState<
     MeldCryptoCurrency[] | undefined
   >([])
+  const [swappableCoinIds, setSwappableCoinIds] = React.useState<string[]>([])
   const [depositableAssets, setDepositableAssets] = React.useState<
     BraveWallet.BlockchainToken[]
   >([])
@@ -101,6 +104,7 @@ const App = () => {
     const filteredCoins = filterCoinMarkets(
       searchResults,
       buyableAssets,
+      swappableCoinIds,
       currentFilter,
     )
     return [...sortCoinMarkets(filteredCoins, sortOrder, sortByColumnId)]
@@ -108,6 +112,7 @@ const App = () => {
     searchTerm,
     coinMarkets,
     buyableAssets,
+    swappableCoinIds,
     currentFilter,
     sortOrder,
     sortByColumnId,
@@ -126,6 +131,11 @@ const App = () => {
     [buyableAssets],
   )
 
+  const isSwapSupported = React.useCallback(
+    ({ id }: BraveWallet.CoinMarket) => swappableCoinIds.includes(id),
+    [swappableCoinIds],
+  )
+
   const isDepositSupported = React.useCallback(
     (coinMarket: BraveWallet.CoinMarket) => {
       return depositableAssets.some(
@@ -140,6 +150,17 @@ const App = () => {
     (coinMarket: BraveWallet.CoinMarket) => {
       const message: SelectBuyMessage = {
         command: MarketUiCommand.SelectBuy,
+        payload: coinMarket,
+      }
+      sendMessageToWalletUi(parent, message, origin)
+    },
+    [origin],
+  )
+
+  const onClickSwap = React.useCallback(
+    (coinMarket: BraveWallet.CoinMarket) => {
+      const message: SelectSwapMessage = {
+        command: MarketUiCommand.SelectSwap,
         payload: coinMarket,
       }
       sendMessageToWalletUi(parent, message, origin)
@@ -192,6 +213,12 @@ const App = () => {
           case MarketUiCommand.UpdateBuyableAssets: {
             const { payload } = message as UpdateBuyableAssetsMessage
             setBuyableAssets(payload)
+            break
+          }
+
+          case MarketUiCommand.UpdateSwappableCoins: {
+            const { payload } = message as UpdateSwappableCoinsMessage
+            setSwappableCoinIds(payload)
             break
           }
 
@@ -262,8 +289,10 @@ const App = () => {
             onSelectCoinMarket={onSelectCoinMarket}
             onSort={onSort}
             isBuySupported={isBuySupported}
+            isSwapSupported={isSwapSupported}
             isDepositSupported={isDepositSupported}
             onClickBuy={onClickBuy}
+            onClickSwap={onClickSwap}
             onClickDeposit={onClickDeposit}
             onUpdateIframeHeight={onUpdateIframeHeight}
           />

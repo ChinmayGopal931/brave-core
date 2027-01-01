@@ -31,6 +31,9 @@ std::optional<CoingeckoIdsMap> ParseCoingeckoIdsMap(const std::string& json);
 std::optional<std::vector<std::string>> ParseRestrictedAddressesList(
     const std::string& json);
 std::optional<PolkadotRpcUrlsMap> ParsePolkadotRpcUrls(const std::string& json);
+// Returns the hosts of the websites.
+std::optional<std::vector<std::string>> ParsePopularAppHosts(
+    const std::string& json);
 }  // namespace brave_wallet
 
 #endif  // BRAVE_COMPONENTS_BRAVE_WALLET_BROWSER_BLOCKCHAIN_LIST_PARSER_H_

@@ -48,6 +48,15 @@ inline constexpr char kCardanoMainnetProjectId[] = "cardano-mainnet-project-id";
 // Cardano testnet rpc project id.
 inline constexpr char kCardanoTestnetProjectId[] = "cardano-testnet-project-id";
 
+// Directory with the library that the private balance needs.
+inline constexpr char kShieldLibraryDir[] = "wallet-shield-library-dir";
+
+// Absolute path to the directory containing the optional Kohaku receiver.
+inline constexpr char kStealthLibraryDir[] = "wallet-stealth-library-dir";
+
+// Directory with the library that looks up Zcash transactions in private.
+inline constexpr char kZCashPirLibraryDir[] = "wallet-zcash-pir-library-dir";
+
 }  // namespace brave_wallet::switches
 
 #endif  // BRAVE_COMPONENTS_BRAVE_WALLET_COMMON_SWITCHES_H_

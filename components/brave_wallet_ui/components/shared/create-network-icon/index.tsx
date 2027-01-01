@@ -92,7 +92,7 @@ export const CreateNetworkIcon = ({ network, marginRight, size }: Props) => {
 
   // complex compute + render
   const networkIcon = network.iconUrls[0]
-  const isSandboxUrl = networkIcon?.startsWith('chrome://image/')
+  const isSandboxUrl = networkIcon?.startsWith('chrome://wallet-image/')
   const networkImageURL = isSandboxUrl
     ? stripERC20TokenImageURL(networkIcon)
     : networkIcon
@@ -126,7 +126,7 @@ export const CreateNetworkIcon = ({ network, marginRight, size }: Props) => {
         size={size}
         icon={
           isRemoteURL
-            ? `chrome://image?url=${encodeURIComponent(networkImageURL)}&staticEncode=true`
+            ? `chrome://wallet-image?url=${encodeURIComponent(networkImageURL)}&staticEncode=true`
             : networkIcon
         }
       />

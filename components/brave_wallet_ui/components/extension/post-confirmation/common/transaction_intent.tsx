@@ -18,14 +18,18 @@ import {
   getFormattedTransactionTransferredValue,
   getIsTxApprovalUnlimited,
   getTransactionApprovalTargetAddress,
+  getTransactionIntent,
   getTransactionToAddress,
   isBridgeTransaction,
+  isRevokeTransaction,
   isSwapTransaction,
   getIsSolanaAssociatedTokenAccountCreation,
 } from '$wallet/utils/tx-utils'
 import { getCoinFromTxDataUnion } from '$wallet/utils/network-utils'
 import { getAddressLabel } from '$wallet/utils/account-utils'
 import { openCrossSiteUrl } from '$wallet/utils/block-explorer-utils'
+import { getEarnAction } from '$wallet/utils/earn_transaction_utils'
+import { getShieldDeposit, getShieldExit } from '$wallet/utils/shield_utils'
 import Amount from '$wallet/utils/amount'
 
 // Queries
@@ -465,6 +469,35 @@ export const TransactionIntent = (props: Props) => {
           textSize='14px'
         >
           {swapInfoDescription}
+        </Text>
+        <Button onClick={onExplorerClick}>
+          <ExplorerIcon />
+        </Button>
+      </Row>
+    )
+  }
+
+  if (
+    !transactionFailed
+    && (isRevokeTransaction(transaction)
+      || getShieldDeposit(transaction)
+      || getShieldExit(transaction)
+      || getEarnAction(transaction))
+  ) {
+    return (
+      <Row
+        gap='4px'
+        padding='16px'
+      >
+        <Text
+          textColor='secondary'
+          textSize='14px'
+        >
+          {getTransactionIntent({
+            normalizedTransferredValue,
+            token: transactionsToken,
+            tx: transaction,
+          })}
         </Text>
         <Button onClick={onExplorerClick}>
           <ExplorerIcon />

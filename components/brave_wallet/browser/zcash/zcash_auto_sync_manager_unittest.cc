@@ -5,7 +5,9 @@
 
 #include "brave/components/brave_wallet/browser/zcash/zcash_auto_sync_manager.h"
 
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <utility>
 
 #include "base/files/scoped_temp_dir.h"
@@ -119,6 +121,78 @@ TEST_F(ZCashAutoSyncManagerTest, TimerHit) {
   EXPECT_FALSE(zcash_auto_sync_manager().IsStarted());
   zcash_auto_sync_manager().Start();
   EXPECT_TRUE(zcash_auto_sync_manager().IsStarted());
+  task_environment().FastForwardBy(kZCashAutoSyncRefreshInterval);
+}
+
+TEST_F(ZCashAutoSyncManagerTest, PauseDiscardsOutstandingChecks) {
+  ZCashWalletService::GetChainTipStatusCallback pending;
+  auto& service = mock_zcash_wallet_service();
+  EXPECT_CALL(service, GetChainTipStatus(_, _))
+      .WillOnce([&](mojom::AccountIdPtr,
+                    ZCashWalletService::GetChainTipStatusCallback callback) {
+        pending = std::move(callback);
+      });
+  EXPECT_CALL(service, StartShieldSync(_, _, _)).Times(0);
+  auto& manager = zcash_auto_sync_manager();
+  manager.Start();
+  ASSERT_TRUE(pending);
+  manager.Pause();
+  EXPECT_FALSE(manager.IsStarted());
+  task_environment().FastForwardBy(2 * kZCashAutoSyncRefreshInterval);
+
+  manager.Resume();
+  EXPECT_TRUE(manager.IsStarted());
+  std::move(pending).Run(mojom::ZCashChainTipStatus::New(0, 500), std::nullopt);
+  testing::Mock::VerifyAndClearExpectations(&service);
+
+  EXPECT_CALL(service, GetChainTipStatus(_, _))
+      .WillOnce([](mojom::AccountIdPtr,
+                   ZCashWalletService::GetChainTipStatusCallback callback) {
+        std::move(callback).Run(mojom::ZCashChainTipStatus::New(0, 500),
+                                std::nullopt);
+      });
+  EXPECT_CALL(service, StartShieldSync(_, _, _));
+  task_environment().FastForwardBy(kZCashAutoSyncRefreshInterval);
+}
+
+TEST_F(ZCashAutoSyncManagerTest, SyncsOnlyWithNewBlocks) {
+  uint32_t chain_tip = 1000;
+
+  EXPECT_CALL(mock_zcash_wallet_service(), StartShieldSync(_, _, _)).Times(0);
+  ON_CALL(mock_zcash_wallet_service(), GetChainTipStatus(_, _))
+      .WillByDefault(
+          [&](mojom::AccountIdPtr account_id,
+              MockZCashWalletService::GetChainTipStatusCallback callback) {
+            std::move(callback).Run(
+                mojom::ZCashChainTipStatus::New(1000, chain_tip), std::nullopt);
+          });
+
+  zcash_auto_sync_manager().Start();
+  testing::Mock::VerifyAndClearExpectations(&mock_zcash_wallet_service());
+
+  chain_tip = 1001;
+  EXPECT_CALL(mock_zcash_wallet_service(), StartShieldSync(_, _, _)).Times(1);
+  task_environment().FastForwardBy(kZCashAutoSyncRefreshInterval);
+}
+
+TEST_F(ZCashAutoSyncManagerTest, SyncsOnlyWhenLessThanAWeekBehind) {
+  // One block every 25 seconds: https://zips.z.cash/zip-0218
+  constexpr uint32_t kBlocksPerDay = 24 * 60 * 60 / 25;
+  uint32_t blocks_behind = 6 * kBlocksPerDay;
+
+  EXPECT_CALL(mock_zcash_wallet_service(), StartShieldSync(_, _, _)).Times(1);
+  ON_CALL(mock_zcash_wallet_service(), GetChainTipStatus(_, _))
+      .WillByDefault(
+          [&](mojom::AccountIdPtr account_id,
+              MockZCashWalletService::GetChainTipStatusCallback callback) {
+            std::move(callback).Run(
+                mojom::ZCashChainTipStatus::New(0, blocks_behind),
+                std::nullopt);
+          });
+
+  zcash_auto_sync_manager().Start();
+
+  blocks_behind = 8 * kBlocksPerDay;
   task_environment().FastForwardBy(kZCashAutoSyncRefreshInterval);
 }
 

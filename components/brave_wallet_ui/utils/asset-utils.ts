@@ -9,6 +9,7 @@ import {
   BraveWallet,
   SupportedBridgeCoinTypes,
   SupportedSwapCoinTypes,
+  SupportedTestNetworks,
 } from '../constants/types'
 import {
   TokenBalancesRegistry, //
@@ -17,6 +18,7 @@ import {
 // utils
 import Amount from './amount'
 import { getNetworkLogo, makeNativeAssetLogo } from '../options/asset-options'
+import { MAINNET_USDC_CONTRACT_ADDRESS } from '../common/constants/magics'
 import { LOCAL_STORAGE_KEYS } from '../common/constants/local-storage-keys'
 import { getBalance } from './balance-utils'
 
@@ -31,6 +33,19 @@ export const isValidPolkadotAssetId = (assetId: string) => {
     && Number(assetId) <= kMaxPolkadotAssetId
   )
 }
+
+// Gasless orders can only sell USDC on Ethereum mainnet.
+export const isGaslessSwapPair = ({
+  fromChainId,
+  fromToken,
+  toChainId,
+}: Pick<
+  BraveWallet.SwapQuoteParams,
+  'fromChainId' | 'fromToken' | 'toChainId'
+>) =>
+  fromChainId === BraveWallet.MAINNET_CHAIN_ID
+  && toChainId === BraveWallet.MAINNET_CHAIN_ID
+  && fromToken.toLowerCase() === MAINNET_USDC_CONTRACT_ADDRESS.toLowerCase()
 
 export const isSelectedAssetInAssetOptions = (
   selectedAsset: BraveWallet.BlockchainToken,
@@ -169,6 +184,36 @@ export const dedupeAssetsByIdKey = (assets: BraveWallet.BlockchainToken[]) => {
     seenIds.add(id)
     return true
   })
+}
+
+/**
+ * Puts the tokens with the same symbol on several EVM networks into one group,
+ * because an account has the same address on all of them. The other tokens, the
+ * NFTs and the tokens on test networks get a group of their own.
+ */
+export const groupTokensByEvmSymbol = (
+  tokens: BraveWallet.BlockchainToken[],
+) => {
+  const groups: BraveWallet.BlockchainToken[][] = []
+  const evmGroups = new Map<string, BraveWallet.BlockchainToken[]>()
+  for (const token of tokens) {
+    const isGroupable =
+      token.coin === BraveWallet.CoinType.ETH
+      && !token.isNft
+      && !SupportedTestNetworks.includes(token.chainId)
+    const symbol = token.symbol.toLowerCase()
+    const existingGroup = isGroupable ? evmGroups.get(symbol) : undefined
+    if (existingGroup) {
+      existingGroup.push(token)
+      continue
+    }
+    const group = [token]
+    groups.push(group)
+    if (isGroupable) {
+      evmGroups.set(symbol, group)
+    }
+  }
+  return groups
 }
 
 export const findTokenByContractAddress = <

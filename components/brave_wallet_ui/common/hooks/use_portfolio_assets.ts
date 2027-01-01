@@ -193,23 +193,25 @@ export const usePortfolioAssets = (options?: { skipSpotPrices?: boolean }) => {
   )
 
   // This looks at the users asset list and returns the full balance for
-  // each asset
+  // each asset that they own
   const visibleAssetOptions: UserAssetInfoType[] = React.useMemo(() => {
     if (!tokenBalancesRegistry) {
       // wait for balances before computing this list
       return []
     }
-    return visibleTokensForFilteredChains.map((asset) => {
-      return {
-        asset,
-        assetBalance:
-          getIsRewardsToken(asset) && rewardsBalance
-            ? new Amount(rewardsBalance)
-                .multiplyByDecimals(asset.decimals)
-                .format()
-            : fullAssetBalance(asset),
-      }
-    })
+    return visibleTokensForFilteredChains
+      .map((asset) => {
+        return {
+          asset,
+          assetBalance:
+            getIsRewardsToken(asset) && rewardsBalance
+              ? new Amount(rewardsBalance)
+                  .multiplyByDecimals(asset.decimals)
+                  .format()
+              : fullAssetBalance(asset),
+        }
+      })
+      .filter(({ assetBalance }) => new Amount(assetBalance).gt(0))
   }, [
     visibleTokensForFilteredChains,
     fullAssetBalance,
@@ -219,11 +221,7 @@ export const usePortfolioAssets = (options?: { skipSpotPrices?: boolean }) => {
 
   const tokenPriceRequests = React.useMemo(
     () =>
-      getPriceRequestsForTokens(
-        visibleAssetOptions
-          .filter(({ assetBalance }) => new Amount(assetBalance).gt(0))
-          .map(({ asset }) => asset),
-      ),
+      getPriceRequestsForTokens(visibleAssetOptions.map(({ asset }) => asset)),
     [visibleAssetOptions],
   )
 

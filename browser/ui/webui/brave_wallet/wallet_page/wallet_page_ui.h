@@ -11,7 +11,13 @@
 #include "brave/components/brave_rewards/core/buildflags/buildflags.h"
 #include "brave/components/brave_wallet/browser/wallet_handler.h"
 #include "brave/components/brave_wallet/common/brave_wallet.mojom.h"
+#include "brave/components/brave_wallet/common/buildflags/buildflags.h"
 #include "brave/components/brave_wallet/common/ledger_bridge.mojom.h"
+#include "brave/components/brave_wallet/common/wallet_privacy.mojom-forward.h"
+#include "brave/components/brave_wallet/common/wallet_shield.mojom-forward.h"
+#include "brave/components/brave_wallet/common/wallet_site.mojom-forward.h"
+#include "brave/components/brave_wallet/common/wallet_touch_id.mojom-forward.h"
+#include "build/build_config.h"
 #include "content/public/browser/web_ui_controller.h"
 #include "content/public/browser/web_ui_message_handler.h"
 #include "content/public/browser/webui_config.h"
@@ -26,6 +32,10 @@
 
 namespace brave_wallet {
 class WalletPageHandler;
+class WalletPrivacyHandler;
+class WalletShieldHandler;
+class WalletSiteHandler;
+class WalletTouchIdHandler;
 
 class WalletPageUI : public ui::MojoWebUIController,
                      public mojom::PageHandlerFactory,
@@ -49,6 +59,21 @@ class WalletPageUI : public ui::MojoWebUIController,
       mojo::PendingReceiver<brave_rewards::mojom::RewardsPageHandler> receiver);
 #endif
 
+  void BindInterface(
+      mojo::PendingReceiver<mojom::WalletPrivacyHandler> receiver);
+
+  void BindInterface(mojo::PendingReceiver<mojom::WalletSiteHandler> receiver);
+
+#if BUILDFLAG(IS_MAC)
+  void BindInterface(
+      mojo::PendingReceiver<mojom::WalletTouchIdHandler> receiver);
+#endif
+
+#if BUILDFLAG(ENABLE_BRAVE_WALLET_PRIVATE_BALANCE)
+  void BindInterface(
+      mojo::PendingReceiver<mojom::WalletShieldHandler> receiver);
+#endif
+
   // Called with `LedgerBridge` coming from untrusted subframe.
   void BindLedgerBridge(mojo::PendingRemote<mojom::LedgerBridge> bridge);
 
@@ -64,6 +89,7 @@ class WalletPageUI : public ui::MojoWebUIController,
       mojo::PendingReceiver<mojom::CardanoWalletService>
           cardano_wallet_service_receiver,
       mojo::PendingReceiver<mojom::SwapService> swap_service,
+      mojo::PendingReceiver<mojom::SimulationService> simulation_service,
       mojo::PendingReceiver<mojom::AssetRatioService> asset_ratio_service,
       mojo::PendingReceiver<mojom::KeyringService> keyring_service,
       mojo::PendingReceiver<mojom::BlockchainRegistry> blockchain_registry,
@@ -93,6 +119,14 @@ class WalletPageUI : public ui::MojoWebUIController,
   std::unique_ptr<WalletHandler> wallet_handler_;
 #if BUILDFLAG(ENABLE_BRAVE_REWARDS)
   std::unique_ptr<brave_rewards::mojom::RewardsPageHandler> rewards_handler_;
+#endif
+  std::unique_ptr<WalletPrivacyHandler> privacy_handler_;
+  std::unique_ptr<WalletSiteHandler> site_handler_;
+#if BUILDFLAG(IS_MAC)
+  std::unique_ptr<WalletTouchIdHandler> touch_id_handler_;
+#endif
+#if BUILDFLAG(ENABLE_BRAVE_WALLET_PRIVATE_BALANCE)
+  std::unique_ptr<WalletShieldHandler> shield_handler_;
 #endif
 
   mojo::Receiver<mojom::LedgerBridgeService> service_receiver_{this};

@@ -57,6 +57,8 @@ class PolkadotImportKeyring;
 class PolkadotKeyring;
 class SolanaKeyring;
 class SolanaProviderImplUnitTest;
+struct StealthAccount;
+class StealthWallet;
 class ZCashKeyring;
 struct KeyringSeed;
 
@@ -118,6 +120,11 @@ class KeyringService : public mojom::KeyringService {
   bool UnlockSync(const std::string& password);
   void Lock() override;
   void IsLocked(IsLockedCallback callback) override;
+  void GetStealthMetaAddress(const std::string& chain_id,
+                             GetStealthMetaAddressCallback callback) override;
+  void ScanStealthPayments(const std::string& chain_id,
+                           uint32_t through_block,
+                           ScanStealthPaymentsCallback callback) override;
   void AddAccount(mojom::CoinType coin,
                   mojom::KeyringId keyring_id,
                   const std::string& account_name,
@@ -225,6 +232,11 @@ class KeyringService : public mojom::KeyringService {
                                   size_t number);
 
   bool IsLockedSync();
+  // Controls the private balance in Privacy Pools. Empty while the wallet is
+  // locked or if the private balance isn't enabled.
+  const std::vector<uint8_t>& privacy_pools_key() const {
+    return privacy_pools_key_;
+  }
   bool HasPendingUnlockRequest() const;
   void RequestUnlock();
 
@@ -281,6 +293,9 @@ class KeyringService : public mojom::KeyringService {
   bool GetZCashIronwoodSyncStateReset(const mojom::AccountIdPtr& account_id);
   bool SetZCashIronwoodSyncStateReset(const mojom::AccountIdPtr& account_id,
                                       bool value);
+  // Moves the account on to its next shielded address.
+  bool RenewShieldedAddressForZCashAccount(
+      const mojom::AccountIdPtr& account_id);
   void UpdateNextUnusedAddressForZCashAccount(
       const mojom::AccountIdPtr& account_id,
       std::optional<uint32_t> next_receive_index,
@@ -450,7 +465,9 @@ class KeyringService : public mojom::KeyringService {
   mojom::AccountInfoPtr ImportAccountForKeyring(
       mojom::KeyringId keyring_id,
       const std::string& account_name,
-      base::span<const uint8_t> private_key);
+      base::span<const uint8_t> private_key,
+      bool select_account = true);
+  bool SaveStealthAccount(const StealthAccount& account);
 
   std::vector<mojom::AccountInfoPtr> GetAccountInfosForKeyring(
       mojom::KeyringId keyring_id) const;
@@ -547,6 +564,8 @@ class KeyringService : public mojom::KeyringService {
   std::unique_ptr<PolkadotImportKeyring> polkadot_import_mainnet_keyring_;
   std::unique_ptr<PolkadotImportKeyring> polkadot_import_testnet_keyring_;
 
+  std::vector<uint8_t> privacy_pools_key_;
+
   std::unique_ptr<PasswordEncryptor> encryptor_;
 
   raw_ptr<JsonRpcService> json_rpc_service_;
@@ -560,6 +579,7 @@ class KeyringService : public mojom::KeyringService {
   base::RepeatingClosure wallet_reset_cb_;
   mojo::RemoteSet<mojom::KeyringServiceObserver> observers_;
   mojo::ReceiverSet<mojom::KeyringService> receivers_;
+  std::unique_ptr<StealthWallet> stealth_wallet_;
 
   base::WeakPtrFactory<KeyringService> weak_ptr_factory_{this};
 };

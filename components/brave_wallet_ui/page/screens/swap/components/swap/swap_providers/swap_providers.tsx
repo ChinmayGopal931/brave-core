@@ -15,6 +15,7 @@ import { UISelectors } from '../../../../../../common/selectors'
 import { SwapProviderMetadata } from '../../../constants/metadata'
 
 // Utils
+import { isGaslessSwapEnabled } from '$wallet/utils/feature_utils'
 import { getLocale } from '../../../../../../../common/locale'
 
 // Types
@@ -57,7 +58,11 @@ export const SwapProviders = (props: Props) => {
 
   // Memos
   const providerList = React.useMemo(() => {
-    return [...SupportedSwapProviders].sort(
+    return SupportedSwapProviders.filter(
+      (provider) =>
+        provider !== BraveWallet.SwapProvider.kGasless
+        || isGaslessSwapEnabled(),
+    ).sort(
       (a, b) =>
         Number(availableProvidersForSwap.includes(b))
         - Number(availableProvidersForSwap.includes(a)),

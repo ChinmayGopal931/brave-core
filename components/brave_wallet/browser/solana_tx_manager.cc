@@ -17,6 +17,7 @@
 #include "base/check.h"
 #include "base/functional/callback_helpers.h"
 #include "base/notimplemented.h"
+#include "base/strings/string_number_conversions.h"
 #include "brave/components/brave_wallet/browser/account_resolver_delegate.h"
 #include "brave/components/brave_wallet/browser/blockchain_registry.h"
 #include "brave/components/brave_wallet/browser/brave_wallet_constants.h"
@@ -35,6 +36,7 @@
 #include "brave/components/brave_wallet/common/solana_address.h"
 #include "build/build_config.h"
 #include "components/grit/brave_components_strings.h"
+#include "crypto/random.h"
 #include "ui/base/l10n/l10n_util.h"
 
 namespace brave_wallet {
@@ -177,6 +179,48 @@ void MergeGetTxFeeEstimationResponses(
     estimation->fee_per_compute_unit = median;
   }
   std::move(callback).Run(std::move(meta), std::move(estimation),
+                          mojom::SolanaProviderError::kSuccess, "");
+}
+
+// Runs `callback` with the data of a transaction that consists of
+// `instructions`, or with an error if one of them is missing.
+void MakeTxData(mojom::TransactionType tx_type,
+                const std::string& from_wallet_address,
+                const std::string& to_wallet_address,
+                const std::string& spl_token_mint_address,
+                uint64_t lamports,
+                std::vector<std::optional<SolanaInstruction>> instructions,
+                base::OnceCallback<void(mojom::SolanaTxDataPtr,
+                                        mojom::SolanaProviderError,
+                                        const std::string&)> callback) {
+  std::vector<SolanaInstruction> valid_instructions;
+  for (auto& instruction : instructions) {
+    if (!instruction) {
+      std::move(callback).Run(
+          nullptr, mojom::SolanaProviderError::kInvalidParams,
+          l10n_util::GetStringUTF8(IDS_WALLET_INVALID_PARAMETERS));
+      return;
+    }
+    valid_instructions.push_back(std::move(*instruction));
+  }
+
+  // recent_blockhash will be updated when we are going to send out the tx.
+  auto msg = SolanaMessage::CreateLegacyMessage("" /* recent_blockhash*/, 0,
+                                                from_wallet_address,
+                                                std::move(valid_instructions));
+  if (!msg) {
+    std::move(callback).Run(
+        nullptr, mojom::SolanaProviderError::kInternalError,
+        l10n_util::GetStringUTF8(IDS_WALLET_INTERNAL_ERROR));
+    return;
+  }
+
+  SolanaTransaction transaction(std::move(*msg));
+  transaction.set_tx_type(tx_type);
+  transaction.set_to_wallet_address(to_wallet_address);
+  transaction.set_token_address(spl_token_mint_address);
+  transaction.set_lamports(lamports);
+  std::move(callback).Run(transaction.ToSolanaTxData(),
                           mojom::SolanaProviderError::kSuccess, "");
 }
 
@@ -864,6 +908,78 @@ void SolanaTxManager::MakeTxDataFromBase64EncodedTransaction(
   DCHECK(tx_data);
   std::move(callback).Run(std::move(tx_data),
                           mojom::SolanaProviderError::kSuccess, "");
+}
+
+void SolanaTxManager::MakeTokenProgramRevokeTxData(
+    const std::string& token_program_id,
+    const std::string& token_account_address,
+    const std::string& spl_token_mint_address,
+    const std::string& from_wallet_address,
+    MakeTokenProgramRevokeTxDataCallback callback) {
+  std::optional<SolanaInstruction> instruction;
+  if (token_program_id == mojom::kSolanaTokenProgramId ||
+      token_program_id == mojom::kSolanaToken2022ProgramId) {
+    instruction = solana::spl_token_program::Revoke(
+        token_program_id, token_account_address, from_wallet_address);
+  }
+  MakeTxData(mojom::TransactionType::SolanaRevokeTokenDelegate,
+             from_wallet_address, token_account_address, spl_token_mint_address,
+             /*lamports=*/0, {std::move(instruction)}, std::move(callback));
+}
+
+void SolanaTxManager::MakeStakeTxData(const std::string& from_wallet_address,
+                                      const std::string& vote_account_address,
+                                      uint64_t lamports,
+                                      MakeStakeTxDataCallback callback) {
+  // Every stake gets an account of its own.
+  const std::string seed = base::HexEncode(crypto::RandBytesAsArray<16>());
+  const auto stake_account_address = SolanaKeyring::CreateAddressWithSeed(
+      from_wallet_address, seed, mojom::kSolanaStakeProgramId);
+  if (!stake_account_address) {
+    std::move(callback).Run(
+        nullptr, mojom::SolanaProviderError::kInvalidParams,
+        l10n_util::GetStringUTF8(IDS_WALLET_INVALID_PARAMETERS));
+    return;
+  }
+
+  MakeTxData(
+      mojom::TransactionType::SolanaStake, from_wallet_address,
+      *stake_account_address, /*spl_token_mint_address=*/"", lamports,
+      {solana::system_program::CreateAccountWithSeed(
+           from_wallet_address, *stake_account_address, seed, lamports,
+           solana::stake_program::kStakeAccountSize,
+           mojom::kSolanaStakeProgramId),
+       solana::stake_program::Initialize(*stake_account_address,
+                                         from_wallet_address),
+       solana::stake_program::DelegateStake(
+           *stake_account_address, vote_account_address, from_wallet_address)},
+      std::move(callback));
+}
+
+void SolanaTxManager::MakeDeactivateStakeTxData(
+    const std::string& from_wallet_address,
+    const std::string& stake_account_address,
+    MakeStakeTxDataCallback callback) {
+  MakeTxData(mojom::TransactionType::SolanaStake, from_wallet_address,
+             stake_account_address, /*spl_token_mint_address=*/"",
+             /*lamports=*/0,
+             {solana::stake_program::Deactivate(stake_account_address,
+                                                from_wallet_address)},
+             std::move(callback));
+}
+
+void SolanaTxManager::MakeWithdrawStakeTxData(
+    const std::string& from_wallet_address,
+    const std::string& stake_account_address,
+    uint64_t lamports,
+    MakeStakeTxDataCallback callback) {
+  // The wallet receives `lamports`, so they aren't part of what it spends.
+  MakeTxData(mojom::TransactionType::SolanaStake, from_wallet_address,
+             stake_account_address, /*spl_token_mint_address=*/"",
+             /*lamports=*/0,
+             {solana::stake_program::Withdraw(stake_account_address,
+                                              from_wallet_address, lamports)},
+             std::move(callback));
 }
 
 void SolanaTxManager::MakeBubbleGumProgramTransferTxData(

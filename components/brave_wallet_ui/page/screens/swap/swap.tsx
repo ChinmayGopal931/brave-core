@@ -25,7 +25,8 @@ import {
 } from '../../../common/hooks/use_is_keyboard_visible'
 
 // Utils
-import { getLocale } from '$web-common/locale'
+import { formatLocale, getLocale } from '$web-common/locale'
+import { isGaslessSwapEnabled } from '$wallet/utils/feature_utils'
 import { getDominantColorFromImageURL } from '../../../utils/style.utils'
 
 // Components
@@ -39,6 +40,10 @@ import WalletPageWrapper from '$wallet/page/components/wallet_page_wrapper/walle
 import { DefaultPanelHeader } from '$wallet/page/components/card_headers/default_panel_header'
 import { PanelActionHeader } from '$wallet/page/components/card_headers/panel_action_header'
 import { SwapProviders } from './components/swap/swap_providers/swap_providers'
+import {
+  GaslessSwapReview,
+  PendingGaslessSwaps,
+} from './components/swap/gasless_swap_review/gasless_swap_review'
 import {
   BottomSheet, //
 } from '../../../components/shared/bottom_sheet/bottom_sheet'
@@ -69,7 +74,11 @@ export const Swap = () => {
     toAmount,
     isFetchingQuote,
     quoteOptions,
+    selectedQuoteOption,
     selectedQuoteOptionId,
+    gaslessSwap,
+    onSignGaslessSwap,
+    onCloseGaslessSwap,
     selectingFromOrTo,
     slippageTolerance,
     onSelectFromToken,
@@ -103,6 +112,7 @@ export const Swap = () => {
   const [showSwapProviders, setShowSwapProviders] =
     React.useState<boolean>(false)
   const [showPrivacyModal, setShowPrivacyModal] = React.useState<boolean>(false)
+  const [isSubmittingGasless, setIsSubmittingGasless] = React.useState(false)
 
   // Selectors
   const isPanel = useSafeUISelector(UISelectors.isPanel)
@@ -142,6 +152,16 @@ export const Swap = () => {
     ? undefined
     : getDominantColorFromImageURL(toToken?.logo ?? '')
 
+  const gaslessReview = gaslessSwap && (
+    <GaslessSwapReview
+      key={gaslessSwap.route.id}
+      swap={gaslessSwap}
+      onSubmittingChange={setIsSubmittingGasless}
+      onSign={onSignGaslessSwap}
+      onClose={onCloseGaslessSwap}
+    />
+  )
+
   const title = isBridge
     ? getLocale(S.BRAVE_WALLET_BRIDGE)
     : getLocale(S.BRAVE_WALLET_SWAP)
@@ -169,6 +189,9 @@ export const Swap = () => {
           ) : undefined
         }
       >
+        {!isBridge && isGaslessSwapEnabled() && (
+          <PendingGaslessSwaps activeRouteId={gaslessSwap?.route.id} />
+        )}
         <FromAsset
           onInputChange={handleOnSetFromAmount}
           inputValue={fromAmount}
@@ -249,6 +272,14 @@ export const Swap = () => {
                   <VerticalSpace space='2px' />
                 )}
                 <Column fullWidth={true}>
+                  {selectedQuoteOption?.gaslessFee && fromNetwork && (
+                    <AlertMessage type='info'>
+                      {formatLocale(S.BRAVE_WALLET_GASLESS_SWAP_INFO, {
+                        $1: fromNetwork.symbol,
+                        $2: selectedQuoteOption.fromToken.symbol,
+                      })}
+                    </AlertMessage>
+                  )}
                   {swapValidationError === 'providerNotSupported' && (
                     <AlertMessage type='info'>
                       <AlertMessageWrapper
@@ -322,6 +353,28 @@ export const Swap = () => {
           ref={privacyModalRef}
           onClose={() => setShowPrivacyModal(false)}
         />
+      )}
+      {!isMobileOrPanel && gaslessReview && (
+        <PopupModal
+          title=''
+          hideHeader={isSubmittingGasless}
+          onClose={() => {
+            if (!isSubmittingGasless) onCloseGaslessSwap()
+          }}
+          width='480px'
+          showDivider={false}
+          height='unset'
+        >
+          {gaslessReview}
+        </PopupModal>
+      )}
+      {isMobileOrPanel && (
+        <BottomSheet
+          onClose={isSubmittingGasless ? undefined : onCloseGaslessSwap}
+          isOpen={!!gaslessReview}
+        >
+          {gaslessReview}
+        </BottomSheet>
       )}
       {!isMobileOrPanel && showSwapProviders && (
         <PopupModal

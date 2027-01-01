@@ -3,7 +3,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this file,
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { skipToken } from '@reduxjs/toolkit/query/react'
 import { useHistory, useLocation } from 'react-router'
 
@@ -12,6 +12,7 @@ import { SwapAndSendOptions } from '../../../../options/swap-and-send-options'
 
 // Hooks
 import { useGate3 } from './useGate3'
+import { useGaslessSwap } from './use_gasless_swap'
 import { useDebouncedCallback } from './useDebouncedCallback'
 import {
   useScopedBalanceUpdater, //
@@ -31,9 +32,11 @@ import { BraveWallet, WalletRoutes } from '../../../../constants/types'
 
 // Utils
 import { getLocale } from '$web-common/locale'
+import { isHardwareAccount } from '$wallet/utils/account-utils'
 import Amount from '../../../../utils/amount'
 // FIXME(onyb): move makeNetworkAsset to utils/assets-utils
 import {
+  isGaslessSwapPair,
   isLegacyShieldedToken,
   isNativeAsset,
   isShieldedToken,
@@ -46,6 +49,8 @@ import {
 import { getBalance } from '../../../../utils/balance-utils'
 import { networkSupportsAccount } from '../../../../utils/network-utils'
 import {
+  getDefaultGate3Route,
+  getGate3RouteKey,
   getGate3FromAmount,
   getGate3ToAmount,
   getGate3QuoteOptions,
@@ -142,6 +147,7 @@ const swapProviderCoins = new Map<
     BraveWallet.SwapProvider.kNearIntents,
     [BraveWallet.CoinType.ETH, BraveWallet.CoinType.SOL],
   ],
+  [BraveWallet.SwapProvider.kGasless, [BraveWallet.CoinType.ETH]],
 ])
 
 // Coin types supported by each provider for bridges (cross-chain)
@@ -166,11 +172,15 @@ const bridgeProviderCoins = new Map<
   ],
 ])
 
+// An approval takes the place of this screen in the panel, so the amount waits
+// in the location until the screen is back.
+type SwapLocationState = { fromAmount?: string } | undefined
+
 export const useSwap = () => {
   // routing
   const query = useQuery()
-  const history = useHistory()
-  const { pathname } = useLocation()
+  const history = useHistory<SwapLocationState>()
+  const { pathname, state: locationState } = useLocation<SwapLocationState>()
   const isBridge = pathname.includes(WalletRoutes.Bridge)
 
   // Queries
@@ -268,6 +278,7 @@ export const useSwap = () => {
   >(undefined)
   const [selectedProvider, setSelectedProvider] =
     useState<BraveWallet.SwapProvider>(BraveWallet.SwapProvider.kAuto)
+  const pickedRouteKey = useRef<string | undefined>(undefined)
   const [selectedQuoteOptionId, setSelectedQuoteOptionId] = useState<
     string | undefined
   >(undefined)
@@ -481,10 +492,14 @@ export const useSwap = () => {
     && fromChainIdFromParams !== undefined
 
   const gate3 = useGate3(swapProviderHookParams)
+  const { gaslessSwap, prepareGaslessSwap, closeGaslessSwap } = useGaslessSwap(
+    swapProviderHookParams,
+  )
   const { approveSpendAllowance, checkAllowance, hasAllowance } =
     useTokenAllowance()
 
   const reset = useCallback(() => {
+    pickedRouteKey.current = undefined
     setQuoteUnion(undefined)
     setQuoteErrorUnion(undefined)
     setBackendError(undefined)
@@ -506,10 +521,14 @@ export const useSwap = () => {
         return
       }
 
+      const route = quoteUnion?.gate3Quote?.routes.find(
+        (route) => route.id === option.id,
+      )
+      pickedRouteKey.current = route && getGate3RouteKey(route)
       setSelectedQuoteOptionId(id)
       setToAmount(option.toAmount.format(6))
     },
-    [quoteOptions],
+    [quoteOptions, quoteUnion],
   )
 
   const fromAssetBalance = useMemo(
@@ -524,6 +543,11 @@ export const useSwap = () => {
       && getAssetBalance(nativeAsset, fromAccount, tokenBalancesRegistry),
     [nativeAsset, fromAccount, tokenBalancesRegistry],
   )
+
+  // Shielded ZEC pays its fee itself and not from the transparent balance.
+  const feeAssetBalance = fromToken?.contractAddress
+    ? nativeAssetBalance
+    : fromAssetBalance
 
   const handleQuoteRefreshInternal = useCallback(
     async (overrides: SwapParamsOverrides) => {
@@ -659,17 +683,17 @@ export const useSwap = () => {
         if (quoteResponse.response.gate3Quote) {
           const { routes } = quoteResponse.response.gate3Quote
 
-          // If overrides.selectedQuoteOptionId is undefined, we will use the
-          // first route as the default option.
-          const route = overrides.selectedQuoteOptionId
-            ? routes.find(
-                (route) => route.id === overrides.selectedQuoteOptionId,
-              ) || routes[0]
-            : routes[0]
+          const route =
+            routes.find(
+              (route) => getGate3RouteKey(route) === pickedRouteKey.current,
+            ) ?? getDefaultGate3Route(routes, feeAssetBalance)
 
           if (!route) {
+            setIsFetchingQuote(false)
+            setTimeUntilNextQuote(30000)
             return
           }
+          setSelectedQuoteOptionId(route.id)
 
           if (params.editingFromOrToAmount === 'from') {
             setToAmount(
@@ -703,8 +727,6 @@ export const useSwap = () => {
         }
       }
 
-      setSelectedQuoteOptionId(overrides.selectedQuoteOptionId)
-
       if (quoteResponse?.fees) {
         setSwapFees(quoteResponse?.fees)
       }
@@ -725,6 +747,7 @@ export const useSwap = () => {
       fromToken,
       toToken,
       fromAssetBalance,
+      feeAssetBalance,
       editingFromOrToAmount,
       reset,
       generateSwapQuote,
@@ -741,6 +764,24 @@ export const useSwap = () => {
     700,
   )
 
+  const saveFromAmount = useCallback(
+    (fromAmount?: string) => {
+      if (fromAmount !== history.location.state?.fromAmount) {
+        history.replace({ ...history.location, state: { fromAmount } })
+      }
+    },
+    [history],
+  )
+
+  const clearForm = useCallback(() => {
+    saveFromAmount(undefined)
+    setFromAmount('')
+    setToAmount('')
+    reset()
+    // Replaces a waiting refresh, which would bring back the old amounts.
+    handleQuoteRefresh({ fromAmount: '', toAmount: '' })
+  }, [handleQuoteRefresh, reset, saveFromAmount])
+
   // Changing the From amount does the following:
   //  - Set the fromAmount field.
   //  - Clear the toAmount field.
@@ -750,6 +791,7 @@ export const useSwap = () => {
       if (Amount.isNegativeOrPaddedZeroAmount(value)) {
         return
       }
+      saveFromAmount(undefined)
       setFromAmount(value)
       setEditingFromOrToAmount('from')
       if (!value) {
@@ -761,7 +803,7 @@ export const useSwap = () => {
         toAmount: '',
       })
     },
-    [handleQuoteRefresh],
+    [handleQuoteRefresh, saveFromAmount],
   )
 
   // Changing the To amount does the following:
@@ -773,6 +815,7 @@ export const useSwap = () => {
       if (Amount.isNegativeOrPaddedZeroAmount(value)) {
         return
       }
+      saveFromAmount(undefined)
       setToAmount(value)
       setEditingFromOrToAmount('to')
       if (!value) {
@@ -784,7 +827,7 @@ export const useSwap = () => {
         toAmount: value,
       })
     },
-    [handleQuoteRefresh],
+    [handleQuoteRefresh, saveFromAmount],
   )
 
   const onClickFlipSwapTokens = useCallback(async () => {
@@ -973,13 +1016,20 @@ export const useSwap = () => {
     return new Amount(fromAmount).times(price).formatAsFiat(defaultFiatCurrency)
   }, [fromAmount, fromToken, spotPrices, defaultFiatCurrency])
 
+  const selectedQuoteOption =
+    quoteOptions.find(({ id }) => id === selectedQuoteOptionId)
+    ?? quoteOptions[0]
+
+  // In the smallest unit, like the balances it is compared with.
   const feesWrapped = useMemo(() => {
-    if (quoteOptions.length) {
-      return quoteOptions[0].networkFee
+    if (selectedQuoteOption && nativeAsset) {
+      return selectedQuoteOption.networkFee.multiplyByDecimals(
+        nativeAsset.decimals,
+      )
     }
 
     return Amount.zero()
-  }, [quoteOptions])
+  }, [selectedQuoteOption, nativeAsset])
 
   const availableProvidersForSwap = useMemo(() => {
     // If no tokens are selected, we cannot reliably determine the available
@@ -996,13 +1046,22 @@ export const useSwap = () => {
     for (const [provider, coins] of providerCoins) {
       const fromSupported = fromToken ? coins.includes(fromToken.coin) : true
       const toSupported = toToken ? coins.includes(toToken.coin) : true
-      if (fromSupported && toSupported) {
+      const canSwap =
+        provider !== BraveWallet.SwapProvider.kGasless
+        || (fromToken
+          && (!fromAccount || !isHardwareAccount(fromAccount.accountId))
+          && isGaslessSwapPair({
+            fromChainId: fromToken.chainId,
+            fromToken: fromToken.contractAddress,
+            toChainId: toToken?.chainId ?? fromToken.chainId,
+          }))
+      if (fromSupported && toSupported && canSwap) {
         providers.push(provider)
       }
     }
 
     return providers
-  }, [isBridge, fromToken, toToken])
+  }, [isBridge, fromAccount, fromToken, toToken])
 
   const swapValidationError: SwapValidationErrorType | undefined =
     useMemo(() => {
@@ -1031,7 +1090,7 @@ export const useSwap = () => {
 
       // No balance-based validations to perform when FROM/native balances
       // have not been fetched yet.
-      if (!fromAssetBalance || !nativeAssetBalance) {
+      if (!fromAssetBalance || !feeAssetBalance) {
         return
       }
 
@@ -1095,7 +1154,7 @@ export const useSwap = () => {
         return 'insufficientBalance'
       }
 
-      if (feesWrapped.gt(nativeAssetBalance)) {
+      if (feesWrapped.gt(feeAssetBalance)) {
         return 'insufficientFundsForGas'
       }
 
@@ -1131,7 +1190,7 @@ export const useSwap = () => {
       fromToken,
       toToken,
       fromAssetBalance,
-      nativeAssetBalance,
+      feeAssetBalance,
       feesWrapped,
       quoteUnion?.gate3Quote,
       hasAllowance,
@@ -1167,6 +1226,15 @@ export const useSwap = () => {
         return
       }
 
+      if (route.provider === BraveWallet.SwapProvider.kGasless) {
+        const error = await prepareGaslessSwap(route)
+        if (error) {
+          setQuoteErrorUnion(error)
+        }
+        setIsSubmittingSwap(false)
+        return
+      }
+
       // Check if we need to approve allowance first
       if (
         route.requiresTokenAllowance
@@ -1174,6 +1242,7 @@ export const useSwap = () => {
         && !hasAllowance
       ) {
         if (route.depositAddress) {
+          saveFromAmount(fromAmount)
           await approveSpendAllowance({
             account: fromAccount,
             network: fromNetwork,
@@ -1188,9 +1257,7 @@ export const useSwap = () => {
           console.log('gate3.exchange error', error.gate3Error)
           setQuoteErrorUnion(error)
         } else {
-          setFromAmount('')
-          setToAmount('')
-          reset()
+          clearForm()
         }
       }
     }
@@ -1204,14 +1271,18 @@ export const useSwap = () => {
     fromToken,
     fromAssetBalance,
     hasAllowance,
-    reset,
+    clearForm,
     approveSpendAllowance,
     gate3,
+    prepareGaslessSwap,
+    saveFromAmount,
+    fromAmount,
   ])
 
   const onChangeSwapProvider = useCallback(
     async (provider: BraveWallet.SwapProvider) => {
       setSelectedProvider(provider)
+      pickedRouteKey.current = undefined
       setQuoteErrorUnion(undefined)
       setBackendError(undefined)
       setQuoteUnion(undefined)
@@ -1353,11 +1424,9 @@ export const useSwap = () => {
     isSubmittingSwap,
   ])
 
-  const handleQuoteRefreshWithSelectedQuoteOptionId = useCallback(async () => {
-    await handleQuoteRefresh({
-      selectedQuoteOptionId,
-    })
-  }, [handleQuoteRefresh, selectedQuoteOptionId])
+  const refreshQuote = useCallback(async () => {
+    await handleQuoteRefresh({})
+  }, [handleQuoteRefresh])
 
   useEffect(() => {
     const interval = setInterval(async () => {
@@ -1366,18 +1435,13 @@ export const useSwap = () => {
         return
       }
       if (!isFetchingQuote) {
-        await handleQuoteRefreshWithSelectedQuoteOptionId()
+        await refreshQuote()
       }
     }, 1000)
     return () => {
       clearInterval(interval)
     }
-  }, [
-    handleQuoteRefreshWithSelectedQuoteOptionId,
-    timeUntilNextQuote,
-    isFetchingQuote,
-    selectedQuoteOptionId,
-  ])
+  }, [refreshQuote, timeUntilNextQuote, isFetchingQuote])
 
   useEffect(() => {
     // Reset selectedProvider to Auto if no tokens are selected
@@ -1388,6 +1452,14 @@ export const useSwap = () => {
       setSelectedProvider(BraveWallet.SwapProvider.kAuto)
     }
   }, [fromToken, toToken, reset])
+
+  // Bring back the amount after an approval. The next refresh gets its quote.
+  const savedFromAmount = locationState?.fromAmount
+  useEffect(() => {
+    if (savedFromAmount && !fromAmount && !toAmount && fromToken && toToken) {
+      setFromAmount(savedFromAmount)
+    }
+  }, [savedFromAmount, fromAmount, toAmount, fromToken, toToken])
 
   useEffect(() => {
     if (needsAccountSelected) {
@@ -1407,7 +1479,12 @@ export const useSwap = () => {
     fiatValue,
     isFetchingQuote,
     quoteOptions,
+    selectedQuoteOption,
     selectedQuoteOptionId,
+    gaslessSwap,
+    // An empty form can't start the same swap a second time.
+    onSignGaslessSwap: clearForm,
+    onCloseGaslessSwap: closeGaslessSwap,
     selectingFromOrTo,
     swapAndSendSelected,
     selectedSwapAndSendOption,
@@ -1423,7 +1500,7 @@ export const useSwap = () => {
     setSelectingFromOrTo,
     handleOnSetFromAmount,
     handleOnSetToAmount,
-    handleQuoteRefresh: handleQuoteRefreshWithSelectedQuoteOptionId,
+    handleQuoteRefresh: refreshQuote,
     onClickFlipSwapTokens,
     setSwapAndSendSelected,
     handleOnSetToAnotherAddress,

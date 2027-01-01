@@ -415,6 +415,32 @@ TEST(BlockchainListParseUnitTest, ParseRestrictedAddressesList) {
   EXPECT_FALSE(ParseRestrictedAddressesList(R"({"addresses": 3})"));
 }
 
+TEST(BlockchainListParseUnitTest, ParsePopularAppHosts) {
+  const std::string json = R"({
+    "solana": {
+      "results": [
+        {"name": "Raydium", "website": "https://raydium.io/swap/"}
+      ]
+    },
+    "ethereum": {
+      "results": [
+        {"name": "Uniswap V3", "website": "https://app.uniswap.org/#/swap"},
+        {"name": "No website"},
+        {"name": "Not a website", "website": "mailto:mail@example.com"}
+      ]
+    }
+  })";
+
+  auto hosts = ParsePopularAppHosts(json);
+  ASSERT_TRUE(hosts);
+  EXPECT_THAT(*hosts,
+              testing::UnorderedElementsAre("raydium.io", "app.uniswap.org"));
+
+  EXPECT_FALSE(ParsePopularAppHosts(""));
+  EXPECT_FALSE(ParsePopularAppHosts("[]"));
+  EXPECT_FALSE(ParsePopularAppHosts(R"({"ethereum": []})"));
+}
+
 TEST(BlockchainListParseUnitTest, ParsePolkadotRpcUrls) {
   const std::string json = R"({
     "polkadot_acala": ["https://acala-rpc-0.aca-api.network"],
