@@ -39,7 +39,10 @@ source_set("touch_id") {
 
 source_set("unit_tests") {
   testonly = true
-  sources = [ "wallet_touch_id_handler_unittest.cc" ]
+  sources = [
+    "touch_id_cipher_unittest.cc",
+    "wallet_touch_id_handler_unittest.cc",
+  ]
 
   deps = [
     ":touch_id",
@@ -53,6 +56,7 @@ source_set("unit_tests") {
     "//components/prefs:test_support",
     "//components/sync_preferences:test_support",
     "//mojo/public/cpp/bindings",
+    "//testing/gmock",
     "//testing/gtest",
   ]
 }

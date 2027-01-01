@@ -44,6 +44,7 @@ jest.mock('@brave/nala/react/alertCenter', () => ({ showAlert: jest.fn() }))
 const renderLockScreen = async ({
   isTouchIdAvailable = true,
   isTouchIdEnabled = false,
+  isOpenedByWebsite = false,
   msSincePageOpened = 0,
 }) => {
   mockTouchId.isAvailable = isTouchIdAvailable
@@ -51,8 +52,12 @@ const renderLockScreen = async ({
   jest.spyOn(performance, 'now').mockReturnValue(msSincePageOpened)
   const store = createMockStore({})
   const history = createMemoryHistory()
-  getAPIProxy().keyringService.unlock = async (password) => ({
+  const { keyringService } = getAPIProxy()
+  keyringService.unlock = async (password) => ({
     success: password === PASSWORD,
+  })
+  keyringService.hasPendingUnlockRequest = async () => ({
+    pending: isOpenedByWebsite,
   })
   await act(async () =>
     render(
@@ -166,6 +171,18 @@ describe('UnlockWallet', () => {
 
     await renderLockScreen({ isTouchIdEnabled: true })
     expect(mockTouchId.unlock).toHaveBeenCalledTimes(1)
+  })
+
+  it('waits for a click if a website opened the wallet', async () => {
+    mockTouchId.unlock.mockResolvedValue(WalletTouchIdResult.kUnlocked)
+    const history = await renderLockScreen({
+      isTouchIdEnabled: true,
+      isOpenedByWebsite: true,
+    })
+    expect(mockTouchId.unlock).not.toHaveBeenCalled()
+
+    await clickButton(S.BRAVE_WALLET_UNLOCK_WITH_TOUCH_ID)
+    expect(history.location.pathname).toBe(WalletRoutes.PortfolioAssets)
   })
 
   it('offers to set up Touch ID again after it stopped working', async () => {

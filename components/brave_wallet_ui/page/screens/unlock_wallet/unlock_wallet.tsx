@@ -120,8 +120,15 @@ export const UnlockWallet = () => {
 
   // effects
   React.useEffect(() => {
+    const askForFingerprint = async () => {
+      const { keyringService } = getWalletAPIProxy()
+      // A website that opens the wallet must not open the prompt as well.
+      if (!(await keyringService.hasPendingUnlockRequest()).pending) {
+        await onUseTouchId()
+      }
+    }
     if (touchId.isEnabled && performance.now() < JUST_OPENED_MS) {
-      onUseTouchId()
+      askForFingerprint()
     }
   }, [touchId.isEnabled, onUseTouchId])
 

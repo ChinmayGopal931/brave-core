@@ -34,6 +34,9 @@ class TouchIdCipher {
 
   static std::unique_ptr<TouchIdCipher> Create();
 
+  // Never opens a prompt. Decrypt() ends with `kCancelled` where it would.
+  static std::unique_ptr<TouchIdCipher> CreateWithoutPromptForTesting();
+
   virtual ~TouchIdCipher() = default;
 
   virtual bool IsAvailable() = 0;

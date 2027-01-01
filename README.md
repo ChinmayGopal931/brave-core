@@ -231,6 +231,8 @@ wallet asks anyway.
   and can't leave it. Using the key needs your finger.
 - When a finger is added or removed on the Mac, the key stops working and the
   password is needed again.
+- The prompt opens by itself when you open the wallet, but not when a website
+  does.
 
 ## Earn
 

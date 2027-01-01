@@ -16,6 +16,7 @@
 #include "base/apple/foundation_util.h"
 #include "base/apple/scoped_cftyperef.h"
 #include "base/base64.h"
+#include "base/check_is_test.h"
 #include "base/functional/bind.h"
 #include "base/memory/weak_ptr.h"
 #include "base/strings/string_view_util.h"
@@ -130,6 +131,20 @@ DecryptPassword(NSData* key, NSData* encrypted_password, LAContext* prompt) {
   return std::string(base::as_string_view(base::apple::NSDataToSpan(password)));
 }
 
+TouchIdCipher::DecryptError GetDecryptError(NSError* error) {
+  switch (error.code) {
+    case LAErrorAuthenticationFailed:
+    case LAErrorUserCancel:
+    case LAErrorUserFallback:
+    case LAErrorSystemCancel:
+    case LAErrorBiometryLockout:
+    case LAErrorNotInteractive:
+      return TouchIdCipher::DecryptError::kCancelled;
+    default:
+      return TouchIdCipher::DecryptError::kFailed;
+  }
+}
+
 NSData* GetData(const base::DictValue& dict, std::string_view name) {
   const auto value = dict.FindStr(name);
   return value ? [[NSData alloc]
@@ -140,7 +155,8 @@ NSData* GetData(const base::DictValue& dict, std::string_view name) {
 
 class SecureEnclaveCipher : public TouchIdCipher {
  public:
-  SecureEnclaveCipher() = default;
+  explicit SecureEnclaveCipher(bool can_open_prompt)
+      : can_open_prompt_(can_open_prompt) {}
   ~SecureEnclaveCipher() override { ClosePrompt(); }
 
   // TouchIdCipher:
@@ -178,17 +194,20 @@ class SecureEnclaveCipher : public TouchIdCipher {
     LAContext* prompt = [[LAContext alloc] init];
     prompt.localizedCancelTitle =
         l10n_util::GetNSString(IDS_BRAVE_WALLET_USE_PASSWORD);
+    prompt.interactionNotAllowed = !can_open_prompt_;
     prompt_ = prompt;
+    // ECIES uses the key for a key exchange. macOS opens no prompt for
+    // `LAAccessControlOperationUseKeyDecrypt`, which the key doesn't support.
     [prompt
         evaluateAccessControl:access_control.get()
-                    operation:LAAccessControlOperationUseKeyDecrypt
+                    operation:LAAccessControlOperationUseKeyKeyExchange
               localizedReason:l10n_util::GetNSString(
                                   IDS_BRAVE_WALLET_TOUCH_ID_REASON)
                         reply:^(BOOL success, NSError* error) {
                           std::move(on_reply).Run(
                               success
                                   ? DecryptPassword(key, password, prompt)
-                                  : base::unexpected(DecryptError::kCancelled));
+                                  : base::unexpected(GetDecryptError(error)));
                         }];
   }
 
@@ -205,6 +224,7 @@ class SecureEnclaveCipher : public TouchIdCipher {
     prompt_ = nil;
   }
 
+  const bool can_open_prompt_;
   LAContext* __strong prompt_;
   // A closed prompt still answers, maybe when the next one is already open.
   base::WeakPtrFactory<SecureEnclaveCipher> weak_ptr_factory_{this};
@@ -214,7 +234,13 @@ class SecureEnclaveCipher : public TouchIdCipher {
 
 // static
 std::unique_ptr<TouchIdCipher> TouchIdCipher::Create() {
-  return std::make_unique<SecureEnclaveCipher>();
+  return std::make_unique<SecureEnclaveCipher>(/*can_open_prompt=*/true);
+}
+
+// static
+std::unique_ptr<TouchIdCipher> TouchIdCipher::CreateWithoutPromptForTesting() {
+  CHECK_IS_TEST();
+  return std::make_unique<SecureEnclaveCipher>(/*can_open_prompt=*/false);
 }
 
 }  // namespace brave_wallet
