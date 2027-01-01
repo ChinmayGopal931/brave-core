@@ -22,9 +22,10 @@ import {
 import { callContract } from './earn_network'
 import { addEvmTransactions } from '../add_evm_transactions'
 
-// 350,000. The network can't estimate a deposit before it has the approval. A
-// deposit of DAI needs the most, about 240,000.
-const DEPOSIT_GAS_LIMIT = '0x55730'
+// 1,000,000. The network can't estimate a deposit before it has the approval.
+// The first one with Aave needs about 450,000 where new storage costs more, as
+// on Sepolia.
+const DEPOSIT_GAS_LIMIT = '0xf4240'
 
 /** A deposit or a withdrawal that the user wants to make. */
 export interface EarnRequest {

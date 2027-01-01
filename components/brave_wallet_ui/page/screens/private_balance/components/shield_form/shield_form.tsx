@@ -25,6 +25,7 @@ import {
   useAddEvmTransactionsMutation,
   useGetAccountTokenCurrentBalanceQuery,
   useGetNetworkQuery,
+  useLazyGetERC20AllowanceQuery,
 } from '$wallet/common/slices/api.slice'
 
 // hooks
@@ -44,7 +45,6 @@ import {
 } from '$wallet/utils/asset-utils'
 import {
   formatUsdc,
-  parseShieldDeposit,
   parseUsdc,
   PRIVACY_POOLS,
   splitShieldAmount,
@@ -74,8 +74,9 @@ import {
 import { Amounts } from '../../private_balance.style'
 
 const COMMON_AMOUNTS = [25, 100, 500, 1000]
-// The network can't estimate a deposit before it has the approval.
-const DEPOSIT_GAS_LIMIT = '0xaae60'
+// 1,500,000. The network can't estimate a deposit before it has the approval.
+// On Sepolia it needs about 800,000, and a bit more while the pool grows.
+const DEPOSIT_GAS_LIMIT = '0x16e360'
 
 interface Props {
   balance: BraveWallet.ShieldedBalance
@@ -97,6 +98,7 @@ export const ShieldForm = ({ balance, isShielding }: Props) => {
     chainId: balance.chainId,
     coin: BraveWallet.CoinType.ETH,
   })
+  const [getAllowance] = useLazyGetERC20AllowanceQuery()
   const [addEvmTransactions] = useAddEvmTransactionsMutation()
 
   // computed
@@ -149,20 +151,27 @@ export const ShieldForm = ({ balance, isShielding }: Props) => {
     try {
       const { transactions } =
         await getWalletShieldHandler().createDeposit(amount)
-      if (!transactions.length) {
+      const [approval, deposit] = transactions
+      if (!deposit) {
         setError(S.BRAVE_WALLET_PRIVATE_BALANCE_DEPOSIT_ERROR)
         return
       }
+      const allowance = await getAllowance({
+        contractAddress: pools.usdc,
+        ownerAddress: account.address,
+        spenderAddress: pools.entrypoint,
+        chainId: network.chainId,
+      }).unwrap()
+      // A deposit that failed leaves its approval behind.
+      const isApproved = new Amount(allowance).gte(amount)
       await addEvmTransactions(
-        transactions.map(({ to, data }) => ({
+        (isApproved ? [deposit] : [approval, deposit]).map((call) => ({
           chainId: network.chainId,
           from: account.accountId,
-          to,
+          to: call.to,
           value: '0x0',
-          data,
-          gasLimit: parseShieldDeposit(network.chainId, { to, data })
-            ? DEPOSIT_GAS_LIMIT
-            : '',
+          data: call.data,
+          gasLimit: call === deposit ? DEPOSIT_GAS_LIMIT : '',
           swapInfo: undefined,
         })),
       ).unwrap()

@@ -137,7 +137,7 @@ describe('addEarnTransactions', () => {
       [
         makeTransaction(
           getDepositCall(USDC, '1000', mockAccount.address),
-          '0x55730',
+          '0xf4240',
         ),
       ],
     ])
@@ -164,7 +164,7 @@ describe('addEarnTransactions', () => {
         [
           makeTransaction(
             getDepositCall(USDT, '1000', mockAccount.address),
-            '0x55730',
+            '0xf4240',
           ),
         ],
       ])

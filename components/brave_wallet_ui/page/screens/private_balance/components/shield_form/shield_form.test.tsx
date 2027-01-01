@@ -72,6 +72,8 @@ const renderForm = async (props: {
   network?: BraveWallet.NetworkInfo
   usdcBalance?: string
   etherBalance?: string
+  /** Undefined stands for a request that failed. */
+  allowance?: string
   transactions?: BraveWallet.ShieldTransaction[]
 }) => {
   const {
@@ -80,6 +82,7 @@ const renderForm = async (props: {
     etherBalance = '1',
     transactions = [approval, mockShieldDeposit],
   } = props
+  const allowance = 'allowance' in props ? props.allowance : '0x0'
   const createDeposit = jest.fn().mockResolvedValue({ transactions })
   jest.mocked(getWalletShieldHandler).mockReturnValue({
     createDeposit,
@@ -105,6 +108,11 @@ const renderForm = async (props: {
   jsonRpcService.getBalance = jest
     .fn()
     .mockResolvedValue(getBalanceResponse(etherBalance))
+  jsonRpcService.getERC20TokenAllowance = jest.fn().mockResolvedValue({
+    allowance: allowance ?? '',
+    error: allowance ? ProviderError.kSuccess : ProviderError.kInternalError,
+    errorMessage: allowance ? '' : 'No answer',
+  })
   txService.addUnapprovedEvmTransaction = jest
     .fn()
     .mockResolvedValue({ success: true, errorMessage: '' })
@@ -127,7 +135,8 @@ const getShieldButtonText = (amount: string) =>
 
 describe('ShieldForm', () => {
   it('adds the approval first, then the deposit', async () => {
-    const { container, createDeposit, txService } = await renderForm({})
+    const { container, createDeposit, jsonRpcService, txService } =
+      await renderForm({})
     await typeText(S.BRAVE_WALLET_SWAP_FROM, '100')
     expect(container.querySelector('leo-alert')).toBeNull()
     expect(container).toHaveTextContent(
@@ -139,6 +148,13 @@ describe('ShieldForm', () => {
 
     await clickButton(getShieldButtonText('100'))
     expect(createDeposit).toHaveBeenCalledWith('100000000')
+    const { usdc, entrypoint } = PRIVACY_POOLS[mockEthMainnet.chainId]!
+    expect(jsonRpcService.getERC20TokenAllowance).toHaveBeenCalledWith(
+      usdc,
+      mockAccount.address,
+      entrypoint,
+      mockEthMainnet.chainId,
+    )
     const params = { chainId: '0x1', from: mockAccount.accountId, value: '0x0' }
     expect(txService.addUnapprovedEvmTransaction).toHaveBeenNthCalledWith(
       1,
@@ -149,10 +165,38 @@ describe('ShieldForm', () => {
       expect.objectContaining({
         ...params,
         ...mockShieldDeposit,
-        gasLimit: '0xaae60',
+        gasLimit: '0x16e360',
       }),
     )
     expect(getInput(S.BRAVE_WALLET_SWAP_FROM)).toHaveValue('')
+  })
+
+  it.each([
+    ['5f5e0ff', 2],
+    ['5f5e100', 1],
+  ])(
+    'with an approval of 0x%s left, adds %d transactions for 100 USDC',
+    async (allowance, count) => {
+      const { txService } = await renderForm({ allowance: `0x${allowance}` })
+      await typeText(S.BRAVE_WALLET_SWAP_FROM, '100')
+      await clickButton(getShieldButtonText('100'))
+      expect(txService.addUnapprovedEvmTransaction).toHaveBeenCalledTimes(count)
+      expect(txService.addUnapprovedEvmTransaction).toHaveBeenLastCalledWith(
+        expect.objectContaining({ ...mockShieldDeposit, gasLimit: '0x16e360' }),
+      )
+    },
+  )
+
+  it('adds no deposit if the current approval is unknown', async () => {
+    jest.spyOn(console, 'log').mockImplementation()
+    jest.spyOn(console, 'error').mockImplementation()
+    const { container, txService } = await renderForm({ allowance: undefined })
+    await typeText(S.BRAVE_WALLET_SWAP_FROM, '100')
+    await clickButton(getShieldButtonText('100'))
+    expect(container).toHaveTextContent(
+      S.BRAVE_WALLET_PRIVATE_BALANCE_DEPOSIT_ERROR,
+    )
+    expect(txService.addUnapprovedEvmTransaction).not.toHaveBeenCalled()
   })
 
   it('uses the network of the private balance', async () => {

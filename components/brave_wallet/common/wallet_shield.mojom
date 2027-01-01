@@ -54,8 +54,8 @@ interface WalletShieldHandler {
   // Null if the balance can't be read at the moment.
   GetBalance() => (ShieldedBalance? balance);
 
-  // Returns the transactions that a public account has to send, in this order.
-  // Empty if the deposit can't be made.
+  // Returns the two transactions that a public account has to send: first the
+  // approval of USDC, then the deposit. Empty if the deposit can't be made.
   CreateDeposit(string amount) => (array<ShieldTransaction> transactions);
 
   // Returns the transaction that takes a deposit back in public, also if the
