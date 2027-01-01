@@ -4,12 +4,17 @@
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { loadTimeData } from '$web-common/loadTimeData'
-import { AccountPageTabs, WalletRoutes } from '../constants/types'
+import { AccountPageTabs, BraveWallet, WalletRoutes } from '../constants/types'
+import { makeNetworkAsset } from '../options/asset-options'
 import {
   mockBitcoinAccount,
   mockEthAccount,
 } from '../stories/mock-data/mock-wallet-accounts'
-import { mockEthToken } from '../stories/mock-data/mock-asset-options'
+import {
+  mockEthToken,
+  mockZecToken,
+} from '../stories/mock-data/mock-asset-options'
+import { mockEthMainnet } from '../stories/mock-data/mock-networks'
 import {
   expandWalletRoute,
   isPersistableSessionRoute,
@@ -19,6 +24,7 @@ import {
   makePortfolioNftCollectionRoute,
   makeSendRoute,
   makeStockRoute,
+  makeSwapOrBridgeRoute,
 } from './routes-utils'
 
 describe('makeAccountRoute', () => {
@@ -185,6 +191,25 @@ describe('makeSendRoute', () => {
     expect(makeSendRoute(mockEthToken, undefined, '0x1234567890')).toBe(
       '/crypto/send?chainId=0x1&token=ETH&recipient=0x1234567890#token',
     )
+  })
+})
+
+describe('makeSwapOrBridgeRoute', () => {
+  it('tells which kind of ZEC the user pays with', () => {
+    expect(
+      makeSwapOrBridgeRoute({
+        fromToken: {
+          ...mockZecToken,
+          zcashTokenType: BraveWallet.ZCashTokenType.kOrchard,
+        },
+      }),
+    ).toBe(
+      '/crypto/swap?fromChainId=zcash_mainnet&fromToken=ZEC'
+        + '&toChainId=zcash_mainnet&fromZcashTokenType=2',
+    )
+    expect(
+      makeSwapOrBridgeRoute({ fromToken: makeNetworkAsset(mockEthMainnet) }),
+    ).toBe('/crypto/swap?fromChainId=0x1&fromToken=ETH&toChainId=0x1')
   })
 })
 

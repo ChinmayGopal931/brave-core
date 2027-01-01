@@ -867,6 +867,7 @@ export type AccountModalTypes =
   | 'hide'
   | 'remove'
   | 'buy'
+  | 'swap'
   | 'explorer'
   | 'shield'
   | 'resetBirthday'

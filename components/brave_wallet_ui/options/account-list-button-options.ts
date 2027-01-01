@@ -12,6 +12,12 @@ export const BuyButtonOption: AccountButtonOptionsObjectType = {
   icon: 'coins-alt1',
 }
 
+export const SwapButtonOption: AccountButtonOptionsObjectType = {
+  id: 'swap',
+  name: S.BRAVE_WALLET_SWAP,
+  icon: 'currency-exchange',
+}
+
 export const DepositButtonOption: AccountButtonOptionsObjectType = {
   id: 'deposit',
   name: S.BRAVE_WALLET_ACCOUNTS_DEPOSIT,

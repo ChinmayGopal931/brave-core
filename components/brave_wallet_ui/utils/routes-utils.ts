@@ -351,13 +351,12 @@ export const makeSwapOrBridgeRoute = ({
       }
     : toAccountIdParams
 
-  const fromShieldedParams =
-    fromToken.zcashTokenType !== BraveWallet.ZCashTokenType.kNone
-      ? {
-          ...toTokenParams,
-          fromZcashTokenType: String(fromToken.zcashTokenType),
-        }
-      : toTokenParams
+  const fromShieldedParams = fromToken.zcashTokenType
+    ? {
+        ...toTokenParams,
+        fromZcashTokenType: String(fromToken.zcashTokenType),
+      }
+    : toTokenParams
 
   const allParams = toToken?.zcashTokenType
     ? {

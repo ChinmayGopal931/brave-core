@@ -31,6 +31,7 @@ export const renderCells = (
   buttonOptions: AccountButtonOptionsObjectType[],
   fiatCurrency: string,
   onClickBuy: (coinMarket: BraveWallet.CoinMarket) => void,
+  onClickSwap: (coinMarket: BraveWallet.CoinMarket) => void,
   onClickDeposit: (coinMarket: BraveWallet.CoinMarket) => void,
 ) => {
   const {
@@ -84,11 +85,17 @@ export const renderCells = (
       {buttonOptions.map((option) => (
         <ActionButton
           key={option.id}
-          onClick={
-            option.id === 'buy'
-              ? () => onClickBuy(coinMarkDataItem)
-              : () => onClickDeposit(coinMarkDataItem)
-          }
+          onClick={(event) => {
+            // The row opens the details.
+            event.stopPropagation()
+            const onClick =
+              option.id === 'buy'
+                ? onClickBuy
+                : option.id === 'swap'
+                  ? onClickSwap
+                  : onClickDeposit
+            onClick(coinMarkDataItem)
+          }}
         >
           {getLocale(option.name)}
         </ActionButton>

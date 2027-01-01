@@ -114,6 +114,23 @@ export const getBalance = (
   return balance || '0'
 }
 
+/** Finds the account that has the most of a token. */
+export const getRichestAccount = (
+  accounts: BraveWallet.AccountInfo[],
+  token: BraveWallet.BlockchainToken | undefined,
+  tokenBalancesRegistry: TokenBalancesRegistry | undefined | null,
+): BraveWallet.AccountInfo | undefined => {
+  const [richest] = accounts
+    .map((account) => ({
+      account,
+      balance: new Amount(
+        getBalance(account.accountId, token, tokenBalancesRegistry),
+      ),
+    }))
+    .sort((a, b) => b.balance.minus(a.balance).toNumber())
+  return richest?.account
+}
+
 export function setBalance({
   accountId,
   balance,

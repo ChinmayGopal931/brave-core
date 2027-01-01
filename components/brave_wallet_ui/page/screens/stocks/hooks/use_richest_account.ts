@@ -18,8 +18,7 @@ import {
 } from '$wallet/common/hooks/use-balances-fetcher'
 
 // utils
-import Amount from '$wallet/utils/amount'
-import { getBalance } from '$wallet/utils/balance-utils'
+import { getRichestAccount } from '$wallet/utils/balance-utils'
 
 /** Finds the account that has the most of a token. */
 export const useRichestAccount = (token?: BraveWallet.BlockchainToken) => {
@@ -30,13 +29,9 @@ export const useRichestAccount = (token?: BraveWallet.BlockchainToken) => {
     network ? { accounts, networks: [network] } : skipToken,
   )
 
-  // computed
-  const [richest] = accounts
-    .filter(({ accountId }) => accountId.coin === token?.coin)
-    .map((account) => ({
-      account,
-      balance: new Amount(getBalance(account.accountId, token, balances)),
-    }))
-    .sort((a, b) => b.balance.minus(a.balance).toNumber())
-  return richest?.account
+  return getRichestAccount(
+    accounts.filter(({ accountId }) => accountId.coin === token?.coin),
+    token,
+    balances,
+  )
 }

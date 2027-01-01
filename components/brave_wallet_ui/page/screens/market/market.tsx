@@ -16,6 +16,7 @@ import {
   useGetCombinedTokensListQuery, //
 } from '../../../common/slices/api.slice.extra'
 import { useRoute } from '../../../common/hooks/use_route'
+import { useMarketSwap } from './hooks/use_market_swap'
 
 // Constants
 import { WalletRoutes } from '../../../constants/types'
@@ -32,11 +33,13 @@ import {
   SelectCoinMarketMessage,
   SelectBuyMessage,
   SelectDepositMessage,
+  SelectSwapMessage,
   sendMessageToMarketUiFrame,
   UpdateCoinMarketMessage,
   UpdateBuyableAssetsMessage,
   UpdateDepositableAssetsMessage,
   UpdateIframeHeightMessage,
+  UpdateSwappableCoinsMessage,
 } from '../../../market/market-ui-messages'
 import { makeDepositRoute, makeBuyRoute } from '../../../utils/routes-utils'
 import { getAssetIdKey } from '../../../utils/asset-utils'
@@ -55,6 +58,7 @@ export const MarketView = () => {
   // Hooks
   const history = useHistory()
   const { openOrPushRoute } = useRoute()
+  const { getSwapRoute } = useMarketSwap()
 
   // Queries
   const { data: defaultFiatCurrency = 'usd' } = useGetDefaultFiatCurrencyQuery()
@@ -94,6 +98,14 @@ export const MarketView = () => {
           break
         }
 
+        case MarketUiCommand.SelectSwap: {
+          const route = getSwapRoute((message as SelectSwapMessage).payload)
+          if (route) {
+            openOrPushRoute(route)
+          }
+          break
+        }
+
         case MarketUiCommand.SelectDeposit: {
           const { payload } = message as SelectDepositMessage
           const symbolLower = payload.symbol.toLowerCase()
@@ -117,6 +129,7 @@ export const MarketView = () => {
               }),
             )
           }
+          break
         }
 
         case MarketUiCommand.UpdateIframeHeight: {
@@ -127,7 +140,7 @@ export const MarketView = () => {
         }
       }
     },
-    [buyAssets, combinedTokensList, history, openOrPushRoute],
+    [buyAssets, combinedTokensList, getSwapRoute, history, openOrPushRoute],
   )
 
   const onMarketDataFrameLoad = React.useCallback(() => {
@@ -161,6 +174,15 @@ export const MarketView = () => {
       updateBuyableAssetsMsg,
     )
 
+    const updateSwappableCoinsMsg: UpdateSwappableCoinsMessage = {
+      command: MarketUiCommand.UpdateSwappableCoins,
+      payload: allCoins.filter(getSwapRoute).map(({ id }) => id),
+    }
+    sendMessageToMarketUiFrame(
+      marketDataIframeRef.current.contentWindow,
+      updateSwappableCoinsMsg,
+    )
+
     const updateDepositableAssetsMsg: UpdateDepositableAssetsMessage = {
       command: MarketUiCommand.UpdateDepositableAssets,
       payload: combinedTokensList,
@@ -176,6 +198,7 @@ export const MarketView = () => {
     buyAssets,
     combinedTokensList,
     defaultFiatCurrency,
+    getSwapRoute,
   ])
 
   React.useEffect(() => {

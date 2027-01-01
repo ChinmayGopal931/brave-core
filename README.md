@@ -285,7 +285,8 @@ wallet asks anyway.
 
 Swap, send, bridge and deposit used to open a new tab. Now they stay in the
 dropdown, and so do the new pages. You can copy an address from the account list
-without opening the account.
+without opening the account. "Swap" in the market list fills in the coin, found
+by its exact ID and not by a symbol that a fake can copy.
 
 ## Fixes
 
