@@ -8,6 +8,9 @@ import { createMemoryHistory } from 'history'
 import { Router } from 'react-router'
 import { act, render } from '@testing-library/react'
 
+// types
+import { BraveWallet } from '$wallet/constants/types'
+
 // utils
 import { isGaslessSwapEnabled } from '$wallet/utils/feature_utils'
 import { clickButton } from '$wallet/utils/nala_test_utils'
@@ -30,7 +33,7 @@ jest.mock('$web-common/locale', () =>
   jest.requireActual('$wallet/stories/mock-data/mock-locale'),
 )
 
-const renderHint = async (canSwap: boolean) => {
+const renderHint = async (canSwap: boolean, usdc = mockUSDCoin) => {
   jest.mocked(isGaslessSwapEnabled).mockReturnValue(canSwap)
   const history = createMemoryHistory()
   const { container } = await act(async () =>
@@ -38,7 +41,7 @@ const renderHint = async (canSwap: boolean) => {
       <Router history={history}>
         <NoEtherHint
           account={mockAccount}
-          usdc={mockUSDCoin}
+          usdc={usdc}
         />
       </Router>,
       renderComponentOptionsWithMockStore(
@@ -62,6 +65,14 @@ describe('NoEtherHint', () => {
 
   it('has no button if swaps need ETH', async () => {
     const { container } = await renderHint(false)
+    expect(container.querySelector('leo-button')).toBeNull()
+  })
+
+  it('has no button for test money', async () => {
+    const { container } = await renderHint(true, {
+      ...mockUSDCoin,
+      chainId: BraveWallet.SEPOLIA_CHAIN_ID,
+    })
     expect(container.querySelector('leo-button')).toBeNull()
   })
 })

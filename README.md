@@ -126,17 +126,18 @@ amount or the time gives it away.
   BN254, which
   [should be treated as insecure](https://blog.ethereum.org/2026/12/06/bn254-security-warning)
   since December 2026. So it only runs in development builds that get the
-  library from a folder.
+  library from a folder. You can try it with
+  [test money on Sepolia](extras/private-usdc#with-test-money).
 - **Slow at first:** after each unlock it reads the whole history of the pools,
   about 2,300 requests.
 
 ## Stealth receive
 
 In a [desktop test profile](extras/stealth#build-and-use-it), open
-**Receive → Stealth ID** on Ethereum. Share the same ID twice and a compatible
-sender generates two different addresses. Each has its own key. Brave checks
-the public announcements locally, adds matching accounts to the portfolio
-and leaves the account selected for websites alone.
+**Receive → Stealth ID** on Ethereum or its test network Sepolia. Share the same
+ID twice and a compatible sender generates two different addresses. Each has its
+own key. Brave checks the public announcements locally, adds matching accounts
+to the portfolio and leaves the account selected for websites alone.
 
 - The [sender and receiver](extras/stealth) use the Ethereum Foundation's
   [Kohaku scheme 3 library](https://github.com/ethereum/kohaku-rs/tree/6d07da3b1d07fa739ddf370652e597b0c77110ee/crates/stealth).

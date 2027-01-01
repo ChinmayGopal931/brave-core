@@ -33,16 +33,16 @@ impl Wallet {
     /// Starts a sync and returns its first requests. Give the answers to
     /// [`Self::continue_sync`], and so on until there are no more requests.
     pub fn start_sync(&mut self) -> Vec<Request> {
-        let Config { lists, chain_id, .. } = &self.config;
+        let config = &self.config;
+        let Config { lists, chain_id, .. } = config;
         let mut requests = vec![
             Request::get(
                 format!("{lists}/{chain_id}/public/mt-leaves"),
-                ("X-Pool-Scope", self.config.scope().to_string()),
+                ("X-Pool-Scope", config.scope().to_string()),
             ),
-            Request::node("eth_blockNumber", json!([])),
+            Request::node(config, "eth_blockNumber", json!([])),
         ];
-        let config = &self.config;
-        let default = Config::default();
+        let default = Config::for_chain(*chain_id);
         let first_leaf = if let Some(pool) = &self.pool {
             Some(pool.first_leaf)
         } else if config.start_block == 0
@@ -54,6 +54,7 @@ impl Wallet {
             let before = format!("{:#x}", config.start_block - 1);
             let data = Words::call("currentTreeSize()").hex();
             requests.push(Request::node(
+                config,
                 "eth_call",
                 json!([{ "to": config.pool, "data": data }, before]),
             ));
@@ -127,7 +128,11 @@ impl Wallet {
         let pools: Vec<_> = self.config.other_pools.iter().copied().chain([pool]).collect();
         let call = |to, call: Words| {
             let block = format!("{head:#x}");
-            Request::node("eth_call", json!([{ "to": to, "data": call.hex() }, block]))
+            Request::node(
+                &self.config,
+                "eth_call",
+                json!([{ "to": to, "data": call.hex() }, block]),
+            )
         };
         let logs = |first: u64| {
             let last = first.saturating_add(u64::from(log_range.get()) - 1).min(head);
@@ -136,7 +141,7 @@ impl Wallet {
                 "fromBlock": format!("{first:#x}"),
                 "toBlock": format!("{last:#x}"),
             });
-            Request::node("eth_getLogs", json!([filter]))
+            Request::node(&self.config, "eth_getLogs", json!([filter]))
         };
         [
             call(pool, Words::call("currentRoot()")),

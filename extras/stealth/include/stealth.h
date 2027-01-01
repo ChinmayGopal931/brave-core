@@ -25,6 +25,7 @@ typedef void (*WalletStealthFound)(void* context,
 
 bool wallet_stealth_meta(const uint8_t* secret, WalletStealthMeta* out);
 bool wallet_stealth_scan(const uint8_t* secret,
+                         uint64_t chain_id,
                          uint32_t from,
                          uint32_t to,
                          const uint8_t* logs,

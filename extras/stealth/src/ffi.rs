@@ -34,6 +34,7 @@ type Found = extern "C" fn(*mut c_void, *const [u8; 20], *const [u8; 32]);
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wallet_stealth_scan(
     secret: *const [u8; 32],
+    chain_id: u64,
     from: u32,
     to: u32,
     logs: *const u8,
@@ -48,7 +49,7 @@ pub unsafe extern "C" fn wallet_stealth_scan(
     catch_unwind(|| {
         // SAFETY: The two borrowed buffers are valid for this call.
         let (secret, json) = unsafe { (&*secret, slice::from_raw_parts(logs, length)) };
-        scan(secret, from, to, json, |address, key| {
+        scan(secret, chain_id, from, to, json, |address, key| {
             found(context, address, key);
         })
         .is_some()
@@ -68,7 +69,7 @@ mod tests {
         unsafe {
             assert!(!wallet_stealth_meta(ptr::null(), &mut out));
             assert!(!wallet_stealth_meta(&[1; 32], ptr::null_mut()));
-            assert!(!wallet_stealth_scan(&[1; 32], 0, 0, ptr::null(), 0, ptr::null_mut(), None,));
+            assert!(!wallet_stealth_scan(&[1; 32], 1, 0, 0, ptr::null(), 0, ptr::null_mut(), None));
         }
         assert_eq!(out, [0x55; META_BYTES]);
     }

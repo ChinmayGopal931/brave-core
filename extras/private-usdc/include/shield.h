@@ -36,9 +36,10 @@ void shield_key_from_seed(const uint8_t* seed,
                           uint32_t account,
                           uint8_t key[32]);
 
-// `config` is NULL for the USDC pool on Ethereum. Otherwise it is a JSON object
-// that replaces some of its values:
-//   chainId, entrypoint, pool, token
+// `config` is NULL for the USDC pool on Ethereum. With {"chainId":11155111} it
+// is the one for test money on Sepolia. The JSON object can also replace the
+// other values of a pool:
+//   entrypoint, pool, token
 //   otherPools       all other pools of the entrypoint, because deposits in
 //                    them use up numbers too
 //   lists, relayer   the URLs of the servers
@@ -56,13 +57,15 @@ void shield_free(char* text);
 // Call it with NULL, make the requests, call it with the answers, and so on
 // until there are no requests. If it fails, the balance stays as it was.
 //   {"requests":[
-//     {"method":"POST","url":"node","headers":{...},"body":"..."}, ...]}
-// The url "node" stands for the wallet's own Ethereum node. `answers` is a JSON
-// array with the bodies in the same order, or null for a request that failed.
-// Only the first one, for the lists of deposits, may be missing.
+//     {"method":"POST","url":"node","chainId":"0x1","headers":{...},
+//      "body":"..."}, ...]}
+// The url "node" stands for the wallet's own node for the chain. Other requests
+// have no "chainId". `answers` is a JSON array with the bodies in the same
+// order, or null for a request that failed. Only the first one, for the lists
+// of deposits, may be missing.
 char* shield_sync(ShieldWallet* wallet, const char* answers);
 
-// {"ready":"99500000","waiting":"0",
+// {"chainId":"0x1","ready":"99500000","waiting":"0",
 //  "notes":[{"deposit":0,"depositor":"0x...","value":"99500000",
 //            "approved":true,"block":1}],"block":9,
 //  "depositsMatchChain":true,"listsMatchChain":true,

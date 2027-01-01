@@ -85,6 +85,7 @@ class ShieldedRequestSenderUnitTest : public testing::Test {
 TEST_F(ShieldedRequestSenderUnitTest, SendsRequestToNode) {
   ShieldedRequest request;
   request.method = "POST";
+  request.chain_id = mojom::kMainnetChainId;
   request.headers["Content-Type"] = "application/json";
   request.body = kNodeBody;
 
@@ -101,6 +102,17 @@ TEST_F(ShieldedRequestSenderUnitTest, SendsRequestToNode) {
   EXPECT_TRUE(url_loader_factory_.SimulateResponseForPendingRequest(
       kNodeUrl, "an answer"));
   EXPECT_EQ(answer.Get(), "an answer");
+}
+
+TEST_F(ShieldedRequestSenderUnitTest, UsesNodeOfNetwork) {
+  constexpr char kSepoliaNodeUrl[] = "https://sepolia.example/";
+  network_manager_->SetNetworkURLForTesting(mojom::kSepoliaChainId,
+                                            GURL(kSepoliaNodeUrl));
+  ShieldedRequest request;
+  request.method = "POST";
+  request.chain_id = mojom::kSepoliaChainId;
+  AnswerFuture answer;
+  EXPECT_EQ(Send(request, answer).url, GURL(kSepoliaNodeUrl));
 }
 
 TEST_F(ShieldedRequestSenderUnitTest, SendsRequestToServer) {
@@ -155,6 +167,7 @@ TEST_F(ShieldedRequestSenderUnitTest, NoRequestWithoutNode) {
 
   ShieldedRequest request;
   request.method = "POST";
+  request.chain_id = mojom::kMainnetChainId;
   request.body = kNodeBody;
   AnswerFuture answer;
   sender_->Send(request, answer.GetCallback());

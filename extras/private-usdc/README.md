@@ -57,6 +57,24 @@ Then start the browser with `--wallet-shield-library-dir=$HOME/shield`. A
 `config.json` in the folder can replace the servers or the pool, see
 `shield_new` in `shield.h`.
 
+### With test money
+
+The same contracts are on Sepolia. This `config.json` uses them:
+
+```json
+{ "chainId": 11155111 }
+```
+
+1. Get ETH for Sepolia from a faucet, and at least 10 USDC from
+   [Circle's](https://faucet.circle.com).
+2. Add the token `0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238` on Sepolia to the
+   wallet, with 6 decimals.
+3. If the balance can't load, set another node for Sepolia in the wallet's
+   settings. Each request asks for the events of 2,000 blocks.
+
+A `startBlock` in `config.json` makes the first sync faster, but the node must
+know the state of that block, and older deposits stay hidden.
+
 ## Test
 
 ```sh

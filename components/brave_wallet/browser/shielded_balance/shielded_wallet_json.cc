@@ -14,6 +14,7 @@
 #include "base/strings/strcat.h"
 #include "base/strings/string_util.h"
 #include "brave/components/brave_wallet/browser/shielded_balance/shielded_wallet_responses.h"
+#include "brave/components/brave_wallet/common/brave_wallet.mojom.h"
 #include "brave/components/brave_wallet/common/hex_utils.h"
 #include "net/http/http_util.h"
 
@@ -39,7 +40,10 @@ std::optional<ShieldedRequest> ToShieldedRequest(
     shielded_wallet_responses::Request response) {
   ShieldedRequest request;
   request.method = shielded_wallet_responses::ToString(response.method);
-  if (response.url != kNodeUrl) {
+  if (response.url == kNodeUrl) {
+    request.chain_id =
+        std::move(response.chain_id).value_or(mojom::kMainnetChainId);
+  } else {
     request.url = GURL(response.url);
     if (!request.url->is_valid()) {
       return std::nullopt;
@@ -115,6 +119,8 @@ mojom::ShieldedBalancePtr ParseShieldedBalance(
   }
 
   auto balance = mojom::ShieldedBalance::New();
+  balance->chain_id =
+      std::move(parsed->chain_id).value_or(mojom::kMainnetChainId);
   if (parsed->lists_match_chain) {
     balance->totals = mojom::ShieldedTotals::New(std::move(parsed->ready),
                                                  std::move(parsed->waiting));

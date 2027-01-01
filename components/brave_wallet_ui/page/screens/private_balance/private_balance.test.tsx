@@ -5,7 +5,7 @@
 
 import * as React from 'react'
 import { MemoryRouter } from 'react-router'
-import { act, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
 
 // types
 import { BraveWallet } from '$wallet/constants/types'
@@ -17,11 +17,12 @@ import {
 } from '$wallet/common/hooks/use_shielded_balance'
 
 // utils
+import * as features from '$wallet/utils/feature_utils'
 import { getAPIProxy } from '../../../common/async/bridge'
 import {
   deserializeTransaction, //
 } from '$wallet/utils/model-serialization-utils'
-import { USDC_POOL_ADDRESS } from '$wallet/utils/shield_utils'
+import { PRIVACY_POOLS } from '$wallet/utils/shield_utils'
 import { clickButton, getButton, typeText } from '$wallet/utils/nala_test_utils'
 import {
   createMockStore,
@@ -30,7 +31,10 @@ import {
 
 // mocks
 import { mockAccount } from '$wallet/common/constants/mocks'
-import { mockEthMainnet } from '$wallet/stories/mock-data/mock-networks'
+import {
+  mockEthMainnet,
+  mockSepolia,
+} from '$wallet/stories/mock-data/mock-networks'
 import {
   mockShieldDepositTransaction,
   mockShieldedBalance,
@@ -48,6 +52,7 @@ jest.mock('$web-common/locale', () =>
 const { TransactionStatus } = BraveWallet
 
 const RECEIVER = '0x2222222222222222222222222222222222222222'
+const USDC_POOL_ADDRESS = PRIVACY_POOLS[mockEthMainnet.chainId]!.usdcPool
 
 const selectTab = (name: string) =>
   act(async () => screen.getByText(name).click())
@@ -66,7 +71,7 @@ const renderPage = async (props: {
     {},
     {
       accountInfos: [mockAccount],
-      networks: [mockEthMainnet],
+      networks: [mockEthMainnet, mockSepolia],
       nativeBalanceRegistry: {
         [mockAccount.address]: { [mockEthMainnet.chainId]: '1' },
       },
@@ -119,6 +124,10 @@ describe('PrivateBalance', () => {
     Element.prototype.scrollIntoView = jest.fn()
   })
 
+  afterEach(() => {
+    jest.restoreAllMocks()
+  })
+
   it('tells the risk before it offers to move money', async () => {
     await renderPage({ balance: mockShieldedBalance })
     const warning = screen.getByText(
@@ -153,6 +162,21 @@ describe('PrivateBalance', () => {
     expect(container).toHaveTextContent(
       S.BRAVE_WALLET_PRIVATE_BALANCE_UNAVAILABLE_ERROR,
     )
+  })
+
+  it('names the network of test money, and offers no Earn there', async () => {
+    jest.spyOn(features, 'isEarnEnabled').mockReturnValue(true)
+    jest.spyOn(features, 'isGaslessSwapEnabled').mockReturnValue(true)
+    const { container } = await renderPage({ balance: mockShieldedBalance })
+    expect(container).toHaveTextContent(S.BRAVE_WALLET_PRIVATE_EARN_TAB)
+    expect(container).not.toHaveTextContent(mockEthMainnet.chainName)
+
+    cleanup()
+    const { container: testPage } = await renderPage({
+      balance: { ...mockShieldedBalance, chainId: mockSepolia.chainId },
+    })
+    expect(testPage).toHaveTextContent(mockSepolia.chainName)
+    expect(testPage).not.toHaveTextContent(S.BRAVE_WALLET_PRIVATE_EARN_TAB)
   })
 
   it('shows a deposit that the pool has not checked yet', async () => {

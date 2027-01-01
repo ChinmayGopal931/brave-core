@@ -72,6 +72,23 @@ fn keys_and_notes_are_those_of_kohaku() {
     }
 }
 
+/// `SCOPE()` of the pools.
+#[test]
+fn scopes_are_those_of_the_contracts() {
+    for (config, scope) in [
+        (
+            Config::default(),
+            "16452108168275993030962142353354044100680963945240756716593099151407051066232",
+        ),
+        (
+            Config::sepolia(),
+            "18021368285297593722986850677939473668942851500120722179451099768921996600282",
+        ),
+    ] {
+        assert_eq!(config.scope().to_string(), scope);
+    }
+}
+
 /// The first leaves of the USDC pool on Ethereum and `currentRoot()` of the
 /// pool after some of them, read at blocks 22989315 to 23043777.
 #[test]

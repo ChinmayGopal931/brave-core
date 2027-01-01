@@ -40,6 +40,7 @@ pub struct Wallet {
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Balance {
+    pub chain_id: String,
     /// Can be paid out in private.
     pub ready: Amount,
     /// Isn't approved yet, or not known to be if `lists_match_chain` is false.
@@ -129,6 +130,7 @@ impl Wallet {
             Amount(notes.iter().filter(|n| n.approved == approved).map(|n| n.value.0).sum())
         };
         Balance {
+            chain_id: self.config.hex_chain_id(),
             ready: sum(true),
             waiting: sum(false),
             notes,

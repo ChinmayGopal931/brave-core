@@ -8,8 +8,8 @@ import { skipToken } from '@reduxjs/toolkit/query/react'
 import Button from '@brave/nala/react/button'
 import Input from '@brave/nala/react/input'
 
-// types
-import { BraveWallet } from '$wallet/constants/types'
+// constants
+import { STEALTH_ANNOUNCER_BLOCKS } from '$wallet/common/constants/stealth'
 
 // utils
 import { formatLocale, getLocale } from '$web-common/locale'
@@ -28,10 +28,11 @@ import { Column, LoadingRing, Text } from '$wallet/components/shared/style'
 import { NewAddressText, StealthQRCode } from '../../deposit.style'
 
 interface Props {
+  chainId: string
   walletKey: string
 }
 
-export const StealthReceive = ({ walletKey }: Props) => {
+export const StealthReceive = ({ chainId, walletKey }: Props) => {
   const [block, setBlock] = React.useState('')
   const { copyToClipboard, isCopied } = useCopyToClipboard()
   const {
@@ -39,9 +40,10 @@ export const StealthReceive = ({ walletKey }: Props) => {
     isFetching,
     isError,
     refetch,
-  } = useGetStealthMetaAddressQuery(walletKey, {
-    refetchOnMountOrArgChange: true,
-  })
+  } = useGetStealthMetaAddressQuery(
+    { chainId, walletKey },
+    { refetchOnMountOrArgChange: true },
+  )
   const { currentData: qrCode, isError: qrError } = useGetQrCodeImageQuery(
     id && !isFetching ? id : skipToken,
   )
@@ -50,18 +52,20 @@ export const StealthReceive = ({ walletKey }: Props) => {
     { data: scan, isLoading: scanning, isError: scanFailed, originalArgs },
   ] = useScanStealthPaymentsMutation()
 
-  const previousEnd = scan ? scan.fromBlock - 1 : (originalArgs ?? 0)
+  const previousEnd = scan
+    ? scan.fromBlock - 1
+    : (originalArgs?.throughBlock ?? 0)
   const throughBlock = block ? Number(block) : previousEnd
   const validBlock =
     /^\d{0,10}$/.test(block)
-    && throughBlock >= BraveWallet.STEALTH_ANNOUNCER_BLOCK
+    && throughBlock >= (STEALTH_ANNOUNCER_BLOCKS[chainId] ?? 0)
     && throughBlock <= 0xffffffff
 
   React.useEffect(() => {
     if (id && !isFetching && !isError) {
-      check(0)
+      check({ chainId, throughBlock: 0 })
     }
-  }, [id, isFetching, isError, check])
+  }, [chainId, id, isFetching, isError, check])
 
   if (isFetching) {
     return <LoadingRing />
@@ -145,7 +149,7 @@ export const StealthReceive = ({ walletKey }: Props) => {
         isDisabled={scanning}
         onClick={() => {
           setBlock('')
-          check(0)
+          check({ chainId, throughBlock: 0 })
         }}
       >
         {getLocale(S.BRAVE_WALLET_STEALTH_CHECK)}
@@ -166,7 +170,7 @@ export const StealthReceive = ({ walletKey }: Props) => {
           size='small'
           isDisabled={scanning || !validBlock}
           onClick={() => {
-            check(throughBlock)
+            check({ chainId, throughBlock })
             setBlock('')
           }}
         >

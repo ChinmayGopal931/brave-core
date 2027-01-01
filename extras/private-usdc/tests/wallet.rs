@@ -34,6 +34,7 @@ fn nothing_is_known_before_a_sync() {
     assert_eq!(
         json!(wallet.balance()),
         json!({
+            "chainId": "0x1",
             "ready": "0",
             "waiting": "0",
             "notes": [],
@@ -50,6 +51,21 @@ fn nothing_is_known_before_a_sync() {
 }
 
 #[test]
+fn sepolia_has_its_own_pool_and_node() {
+    let config = Config::from_json(r#"{ "chainId": 11155111 }"#).unwrap();
+    let mut wallet = FakePool::wallet_with_config(config);
+    assert_eq!(json!(wallet.balance())["chainId"], "0xaa36a7");
+
+    let requests = json!(wallet.start_sync());
+    // Nobody has to ask how large the tree was before its first block.
+    assert_eq!(requests.as_array().unwrap().len(), 2);
+    assert_eq!(requests[0]["url"], "https://dw.0xbow.io/11155111/public/mt-leaves");
+    assert_eq!(requests[0].get("chainId"), None);
+    assert_eq!(requests[1]["url"], "node");
+    assert_eq!(requests[1]["chainId"], "0xaa36a7");
+}
+
+#[test]
 fn deposits_wait_for_approval() {
     let mut pool = FakePool::new();
     let label = pool.deposit(0, 100_000_000);
@@ -63,6 +79,7 @@ fn deposits_wait_for_approval() {
     assert_eq!(
         json!(wallet.balance()),
         json!({
+            "chainId": "0x1",
             "ready": "100000000",
             "waiting": "50000000",
             "notes": [

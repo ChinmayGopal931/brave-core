@@ -40,8 +40,10 @@ class StealthWalletLibrary {
   StealthWalletLibrary(const StealthWalletLibrary&) = delete;
   StealthWalletLibrary& operator=(const StealthWalletLibrary&) = delete;
 
+  // In hex, without the prefix of a network.
   std::optional<std::string> GetMetaAddress();
-  std::optional<StealthAccounts> Scan(uint32_t from,
+  std::optional<StealthAccounts> Scan(uint64_t chain_id,
+                                      uint32_t from,
                                       uint32_t to,
                                       base::ListValue logs);
 

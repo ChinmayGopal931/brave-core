@@ -30,6 +30,7 @@ jest.mock('$wallet/constants/types', () => {
 })
 
 const emptyBalance: BraveWallet.ShieldedBalance = {
+  chainId: BraveWallet.MAINNET_CHAIN_ID,
   totals: { ready: '0', waiting: '0' },
   minimumDeposit: '10000000',
   depositFeeBps: 50,

@@ -234,6 +234,8 @@ class KeyringServiceUnitTest : public testing::Test {
 
   JsonRpcService* json_rpc_service() { return json_rpc_service_.get(); }
 
+  NetworkManager* network_manager() { return network_manager_.get(); }
+
   network::TestURLLoaderFactory& url_loader_factory() {
     return url_loader_factory_;
   }
@@ -1510,16 +1512,16 @@ TEST_F(KeyringServiceUnitTest, StealthReceiveUnavailable) {
   ASSERT_TRUE(RestoreWallet(&service, kMnemonicAbandonAbandon, "brave", false));
   const auto before = service.GetAllAccountsSync();
   TestFuture<const std::optional<std::string>&> id;
-  service.GetStealthMetaAddress(id.GetCallback());
+  service.GetStealthMetaAddress(mojom::kMainnetChainId, id.GetCallback());
   EXPECT_FALSE(id.Take());
   base::ScopedTempDir empty;
   ASSERT_TRUE(empty.CreateUniqueTempDir());
   command_line.GetProcessCommandLine()->AppendSwitchPath(
       switches::kStealthLibraryDir, empty.GetPath());
-  service.GetStealthMetaAddress(id.GetCallback());
+  service.GetStealthMetaAddress(mojom::kMainnetChainId, id.GetCallback());
   EXPECT_FALSE(id.Take());
   TestFuture<mojom::StealthScanPtr> result;
-  service.ScanStealthPayments(0, result.GetCallback());
+  service.ScanStealthPayments(mojom::kMainnetChainId, 0, result.GetCallback());
   EXPECT_FALSE(result.Take());
   EXPECT_EQ(before, service.GetAllAccountsSync());
   EXPECT_EQ(url_loader_factory().NumPending(), 0);
@@ -1545,16 +1547,23 @@ TEST_F(KeyringServiceUnitTest, StealthReceiveAndRestore) {
   KeyringService service(json_rpc_service(), GetPrefs(), GetLocalState());
   ASSERT_TRUE(RestoreWallet(&service, kMnemonicAbandonAbandon, "brave", false));
   TestFuture<const std::optional<std::string>&> id;
-  service.GetStealthMetaAddress(id.GetCallback());
+  service.GetStealthMetaAddress(mojom::kMainnetChainId, id.GetCallback());
   const auto code = id.Take();
   ASSERT_TRUE(code);
   EXPECT_TRUE(code->starts_with("st:eth:0x0325ff324f763d19"));
   EXPECT_EQ(code->size(), 2509u);
+  service.GetStealthMetaAddress(mojom::kSepoliaChainId, id.GetCallback());
+  EXPECT_EQ(id.Take(), base::StrCat({"st:sep:", code->substr(7)}));
+  service.GetStealthMetaAddress(mojom::kBaseMainnetChainId, id.GetCallback());
+  EXPECT_FALSE(id.Take());
   auto selected = service.GetSelectedWalletAccount();
   auto dapp = service.GetSelectedEthereumDappAccount();
+  std::string chain_id;
   size_t queries = 0;
   url_loader_factory().SetInterceptor(
       base::BindLambdaForTesting([&](const network::ResourceRequest& request) {
+        EXPECT_EQ(request.url, network_manager()->GetNetworkURL(
+                                   chain_id, mojom::CoinType::ETH));
         auto body = GetRpcRequestBody(request);
         EXPECT_EQ(body.find(*code), std::string_view::npos);
         const auto dict = ParseJsonDict(body);
@@ -1586,14 +1595,26 @@ TEST_F(KeyringServiceUnitTest, StealthReceiveAndRestore) {
                           log, "]}"}));
       }));
   TestFuture<mojom::StealthScanPtr> result;
-  for (int i = 0; i < 2; ++i) {
-    service.ScanStealthPayments(0, result.GetCallback());
+  for (const auto* network : {mojom::kMainnetChainId, mojom::kSepoliaChainId}) {
+    chain_id = network;
+    service.ScanStealthPayments(chain_id, 0, result.GetCallback());
     const auto scan = result.Take();
     ASSERT_TRUE(scan);
     EXPECT_THAT(scan->addresses, ElementsAre(kAddress));
     EXPECT_EQ(scan->from_block, 22'995'001u);
     EXPECT_EQ(scan->to_block, 23'000'000u);
   }
+  EXPECT_EQ(queries, 2u);
+  // Before the first block, or without stealth payments.
+  service.ScanStealthPayments(mojom::kMainnetChainId, 20'042'206,
+                              result.GetCallback());
+  EXPECT_FALSE(result.Take());
+  service.ScanStealthPayments(mojom::kSepoliaChainId, 5'486'596,
+                              result.GetCallback());
+  EXPECT_FALSE(result.Take());
+  service.ScanStealthPayments(mojom::kBaseMainnetChainId, 0,
+                              result.GetCallback());
+  EXPECT_FALSE(result.Take());
   EXPECT_EQ(queries, 2u);
   EXPECT_EQ(service.GetSelectedWalletAccount(), selected);
   EXPECT_EQ(service.GetSelectedEthereumDappAccount(), dapp);
@@ -1613,13 +1634,14 @@ TEST_F(KeyringServiceUnitTest, StealthReceiveAndRestore) {
 
   service.Reset();
   ASSERT_TRUE(RestoreWallet(&service, kMnemonicAbandonAbandon, "other", false));
-  service.GetStealthMetaAddress(id.GetCallback());
+  service.GetStealthMetaAddress(mojom::kMainnetChainId, id.GetCallback());
   EXPECT_EQ(id.Take(), code);
-  service.ScanStealthPayments(23'000'000, result.GetCallback());
+  chain_id = mojom::kMainnetChainId;
+  service.ScanStealthPayments(chain_id, 23'000'000, result.GetCallback());
   ASSERT_TRUE(result.Take());
   EXPECT_EQ(service.SignMessageByDefaultKeyring(account, message, false),
             signature);
-  service.ScanStealthPayments(0, result.GetCallback());
+  service.ScanStealthPayments(chain_id, 0, result.GetCallback());
   service.Lock();
   EXPECT_FALSE(result.Take());
 }

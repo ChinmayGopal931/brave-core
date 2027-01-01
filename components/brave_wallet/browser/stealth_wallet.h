@@ -22,6 +22,7 @@
 namespace brave_wallet {
 
 class JsonRpcService;
+struct StealthNetwork;
 
 // One unlocked wallet. Destroying it cancels pending scans before they can
 // add accounts to a different wallet.
@@ -39,16 +40,22 @@ class StealthWallet {
   StealthWallet(const StealthWallet&) = delete;
   StealthWallet& operator=(const StealthWallet&) = delete;
 
-  void GetMetaAddress(MetaCallback callback);
-  void Scan(uint32_t through_block, ScanCallback callback);
+  void GetMetaAddress(const std::string& chain_id, MetaCallback callback);
+  void Scan(const std::string& chain_id,
+            uint32_t through_block,
+            ScanCallback callback);
 
  private:
-  void OnMetaAddress(MetaCallback callback, std::optional<std::string> address);
-  void OnLatestBlock(uint32_t through_block,
+  void OnMetaAddress(const StealthNetwork& network,
+                     MetaCallback callback,
+                     std::optional<std::string> address);
+  void OnLatestBlock(const StealthNetwork& network,
+                     uint32_t through_block,
                      uint256_t latest,
                      mojom::ProviderError error,
                      const std::string& message);
-  void OnLogs(uint32_t from,
+  void OnLogs(const StealthNetwork& network,
+              uint32_t from,
               uint32_t to,
               const std::vector<Log>& logs,
               base::Value response,

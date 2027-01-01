@@ -46,6 +46,9 @@ import {
   zcashAddressOptionType,
 } from '../../../constants/types'
 
+// constants
+import { STEALTH_ANNOUNCER_BLOCKS } from '$wallet/common/constants/stealth'
+
 // options
 import { AllNetworksOption } from '../../../options/network-filter-options'
 
@@ -580,7 +583,7 @@ function DepositAccount() {
   const [stealthAssetId, setStealthAssetId] = React.useState<string>()
   const stealthWalletKey =
     selectedAsset?.coin === BraveWallet.CoinType.ETH
-    && selectedAsset.chainId === BraveWallet.MAINNET_CHAIN_ID
+    && selectedAsset.chainId in STEALTH_ANNOUNCER_BLOCKS
     && !selectedAsset.isNft
     && isStealthReceiveEnabled()
     && accountsForSelectedAssetCoinType.find(
@@ -837,9 +840,10 @@ function DepositAccount() {
         </SegmentedControl>
       )}
 
-      {showStealth ? (
+      {showStealth && selectedAsset ? (
         <StealthReceive
-          key={stealthWalletKey}
+          key={`${stealthWalletKey}-${selectedAsset.chainId}`}
+          chainId={selectedAsset.chainId}
           walletKey={stealthWalletKey}
         />
       ) : (

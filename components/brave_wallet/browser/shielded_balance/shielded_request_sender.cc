@@ -67,10 +67,9 @@ ShieldedRequestSender::~ShieldedRequestSender() = default;
 
 void ShieldedRequestSender::Send(const ShieldedRequest& request,
                                  AnswerCallback callback) {
-  const GURL url = request.url
-                       ? *request.url
-                       : network_manager_->GetNetworkURL(mojom::kMainnetChainId,
-                                                         mojom::CoinType::ETH);
+  const GURL url = request.url ? *request.url
+                               : network_manager_->GetNetworkURL(
+                                     request.chain_id, mojom::CoinType::ETH);
   if (!url.is_valid()) {
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
         FROM_HERE, base::BindOnce(std::move(callback), std::nullopt));

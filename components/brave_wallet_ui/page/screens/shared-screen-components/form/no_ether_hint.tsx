@@ -38,7 +38,8 @@ export const NoEtherHint = ({ account, usdc }: Props) => {
   const { data: network } = useGetNetworkQuery(usdc ?? skipToken)
 
   // computed
-  const canSwap = usdc && isGaslessSwapEnabled()
+  const canSwap =
+    usdc?.chainId === BraveWallet.MAINNET_CHAIN_ID && isGaslessSwapEnabled()
 
   // render
   return (

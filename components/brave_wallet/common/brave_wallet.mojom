@@ -1261,8 +1261,10 @@ interface BlockchainRegistry {
       => (string? coingecko_id);
 };
 
-// First block of the ERC-5564 announcer on Ethereum mainnet.
-const uint32 kStealthAnnouncerBlock = 20042207;
+// First block of the ERC-5564 announcer on each network that has stealth
+// payments.
+const uint32 kMainnetStealthAnnouncerBlock = 20042207;
+const uint32 kSepoliaStealthAnnouncerBlock = 5486597;
 
 // A match identifies an account, not a confirmed transfer or a balance.
 struct StealthScan {
@@ -1445,12 +1447,13 @@ interface KeyringService {
   // because the KeyringServiceObserver Unlocked event can be used for that.
   HasPendingUnlockRequest() => (bool pending);
 
-  // Wallet-wide Ethereum mainnet ID for Kohaku scheme 3 senders.
-  GetStealthMetaAddress() => (string? meta_address);
+  // Wallet-wide ID on a network for Kohaku scheme 3 senders.
+  GetStealthMetaAddress(string chain_id) => (string? meta_address);
 
   // Scan a bounded range ending at this block (zero for the latest block).
   // Keys stay in the browser process. Null indicates an incomplete scan.
-  ScanStealthPayments(uint32 through_block) => (StealthScan? scan);
+  ScanStealthPayments(string chain_id, uint32 through_block)
+      => (StealthScan? scan);
 };
 
 // Used for cryptocurrency prices over time.

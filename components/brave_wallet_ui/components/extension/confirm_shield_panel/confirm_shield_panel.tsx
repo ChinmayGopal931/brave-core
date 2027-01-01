@@ -6,7 +6,7 @@
 import * as React from 'react'
 
 // Constants
-import { MAINNET_USDC_CONTRACT_ADDRESS } from '$wallet/common/constants/magics'
+import { PrivacyPoolsName } from '$wallet/common/constants/registry'
 
 // Hooks
 import {
@@ -18,11 +18,10 @@ import {
 
 // Utils
 import { formatLocale, getLocale } from '$web-common/locale'
-import { getAddressLabel } from '$wallet/utils/account-utils'
 import {
   formatUsdc,
   getShieldDeposit,
-  PRIVACY_POOLS_ADDRESS,
+  PRIVACY_POOLS,
   splitShieldAmount,
 } from '$wallet/utils/shield_utils'
 
@@ -43,8 +42,11 @@ export const ConfirmShieldPanel = () => {
   // Computed
   const deposit =
     selectedPendingTransaction && getShieldDeposit(selectedPendingTransaction)
+  const pools =
+    selectedPendingTransaction
+    && PRIVACY_POOLS[selectedPendingTransaction.chainId]
 
-  if (!fromAccount || !deposit) {
+  if (!fromAccount || !deposit || !pools) {
     return <LoadingPanel />
   }
 
@@ -67,12 +69,12 @@ export const ConfirmShieldPanel = () => {
         { $1: fromAccount.name },
       )}
       spending={{
-        tokenAddress: MAINNET_USDC_CONTRACT_ADDRESS,
+        tokenAddress: pools.usdc,
         amount: deposit,
       }}
     >
       <ConfirmationInfoRow label={getLocale(S.BRAVE_WALLET_CONTRACT)}>
-        {getAddressLabel(PRIVACY_POOLS_ADDRESS)}
+        {PrivacyPoolsName}
       </ConfirmationInfoRow>
       <ConfirmationInfoRow
         label={getLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_POOL_FEE)}

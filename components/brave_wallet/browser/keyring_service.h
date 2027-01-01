@@ -120,8 +120,10 @@ class KeyringService : public mojom::KeyringService {
   bool UnlockSync(const std::string& password);
   void Lock() override;
   void IsLocked(IsLockedCallback callback) override;
-  void GetStealthMetaAddress(GetStealthMetaAddressCallback callback) override;
-  void ScanStealthPayments(uint32_t through_block,
+  void GetStealthMetaAddress(const std::string& chain_id,
+                             GetStealthMetaAddressCallback callback) override;
+  void ScanStealthPayments(const std::string& chain_id,
+                           uint32_t through_block,
                            ScanStealthPaymentsCallback callback) override;
   void AddAccount(mojom::CoinType coin,
                   mojom::KeyringId keyring_id,

@@ -19,7 +19,6 @@ import { getAPIProxy } from '../../../common/async/bridge'
 import {
   deserializeTransaction, //
 } from '$wallet/utils/model-serialization-utils'
-import { PRIVACY_POOLS_ADDRESS } from '$wallet/utils/shield_utils'
 import {
   createMockStore,
   renderComponentOptionsWithMockStore,
@@ -30,6 +29,7 @@ import { MAINNET_USDC_CONTRACT_ADDRESS } from '$wallet/common/constants/magics'
 import { mockAccount } from '$wallet/common/constants/mocks'
 import { mockEthMainnet } from '$wallet/stories/mock-data/mock-networks'
 import {
+  mockShieldDeposit,
   mockShieldDepositTransaction,
   mockShieldedBalance,
 } from '$wallet/stories/mock-data/mock-shielded-balance'
@@ -101,7 +101,7 @@ describe('ConfirmShieldPanel', () => {
       ).toHaveBeenCalledWith(
         MAINNET_USDC_CONTRACT_ADDRESS,
         mockAccount.address,
-        PRIVACY_POOLS_ADDRESS,
+        mockShieldDeposit.to,
         BraveWallet.MAINNET_CHAIN_ID,
       )
       expect(

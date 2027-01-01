@@ -3,6 +3,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this file,
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
+// types
+import { BraveWallet } from '../constants/types'
+
 // constants
 import { MAINNET_USDC_CONTRACT_ADDRESS } from '../common/constants/magics'
 
@@ -15,17 +18,25 @@ import {
   getShieldedPaymentWarning,
   getRecoverableNotes,
   getShieldExit,
+  PRIVACY_POOLS,
   splitShieldAmount,
-  USDC_POOL_ADDRESS,
 } from './shield_utils'
 
 // mocks
 import { mockSolanaTransactionInfo } from '../stories/mock-data/mock-transaction-info'
 
+const { MAINNET_CHAIN_ID, SEPOLIA_CHAIN_ID } = BraveWallet
+const mainnet = PRIVACY_POOLS[MAINNET_CHAIN_ID]!
+const sepolia = PRIVACY_POOLS[SEPOLIA_CHAIN_ID]!
 const privacyPools = '0x6818809EefCe719E480a7526D76bD3e561526b46'
 
-const makeTransaction = (to: string, data: string) =>
+const makeTransaction = (
+  to: string,
+  data: string,
+  chainId = MAINNET_CHAIN_ID,
+) =>
   ({
+    chainId,
     txDataUnion: {
       ethTxData1559: { baseData: { to, data: hexStrToNumberArray(data) } },
     },
@@ -38,6 +49,13 @@ const makeDepositData = (tokenAddress: string) =>
   + '1'.repeat(64)
 
 const usdcDeposit = makeDepositData(MAINNET_USDC_CONTRACT_ADDRESS)
+
+/** Takes back 99.5 USDC. */
+const usdcExit =
+  '0x71235b34'
+  + '1'.repeat(64).repeat(10)
+  + (99_500_000).toString(16).padStart(64, '0')
+  + '1'.repeat(64)
 
 const balance = {
   notes: [
@@ -117,19 +135,35 @@ describe('shield utils', () => {
   })
 
   it('recognizes a deposit that is taken back', () => {
-    const exit =
-      '0x71235b34'
-      + '1'.repeat(64).repeat(10)
-      + (99_500_000).toString(16).padStart(64, '0')
-      + '1'.repeat(64)
-    expect(getShieldExit(makeTransaction(USDC_POOL_ADDRESS, exit))).toBe(
+    expect(getShieldExit(makeTransaction(mainnet.usdcPool, usdcExit))).toBe(
       '99500000',
     )
-    expect(getShieldExit(makeTransaction(privacyPools, exit))).toBeUndefined()
     expect(
-      getShieldExit(makeTransaction(USDC_POOL_ADDRESS, usdcDeposit)),
+      getShieldExit(makeTransaction(privacyPools, usdcExit)),
+    ).toBeUndefined()
+    expect(
+      getShieldExit(makeTransaction(mainnet.usdcPool, usdcDeposit)),
     ).toBeUndefined()
     expect(getShieldExit(mockSolanaTransactionInfo)).toBeUndefined()
+  })
+
+  it('only knows the contracts of the network', () => {
+    const testDeposit = makeDepositData(sepolia.usdc)
+    const isKnown = (to: string, data: string, chainId: string) => {
+      const transaction = makeTransaction(to, data, chainId)
+      return !!(getShieldDeposit(transaction) || getShieldExit(transaction))
+    }
+    expect(isKnown(sepolia.entrypoint, testDeposit, SEPOLIA_CHAIN_ID)).toBe(
+      true,
+    )
+    expect(isKnown(sepolia.usdcPool, usdcExit, SEPOLIA_CHAIN_ID)).toBe(true)
+    expect(isKnown(mainnet.entrypoint, usdcDeposit, SEPOLIA_CHAIN_ID)).toBe(
+      false,
+    )
+    expect(isKnown(mainnet.usdcPool, usdcExit, SEPOLIA_CHAIN_ID)).toBe(false)
+    expect(
+      isKnown(mainnet.usdcPool, usdcExit, BraveWallet.BASE_MAINNET_CHAIN_ID),
+    ).toBe(false)
   })
 
   it('finds the deposits that can be taken back', () => {

@@ -13,9 +13,6 @@ import { BraveWallet } from '$wallet/constants/types'
 
 // constants
 import {
-  MAINNET_USDC_CONTRACT_ADDRESS, //
-} from '$wallet/common/constants/magics'
-import {
   APPROVAL_CLEANUP_ERROR, //
 } from '$wallet/common/slices/endpoints/add_evm_transactions'
 
@@ -49,6 +46,7 @@ import {
   formatUsdc,
   parseShieldDeposit,
   parseUsdc,
+  PRIVACY_POOLS,
   splitShieldAmount,
   USDC_DECIMALS,
 } from '$wallet/utils/shield_utils'
@@ -96,12 +94,13 @@ export const ShieldForm = ({ balance, isShielding }: Props) => {
   const { accounts } = useAccountsQuery()
   const { data: tokens } = useGetCombinedTokensListQuery()
   const { data: network } = useGetNetworkQuery({
-    chainId: BraveWallet.MAINNET_CHAIN_ID,
+    chainId: balance.chainId,
     coin: BraveWallet.CoinType.ETH,
   })
   const [addEvmTransactions] = useAddEvmTransactionsMutation()
 
   // computed
+  const pools = PRIVACY_POOLS[balance.chainId]
   const ethereumAccounts = accounts.filter(
     ({ accountId }) => accountId.coin === BraveWallet.CoinType.ETH,
   )
@@ -111,12 +110,12 @@ export const ShieldForm = ({ balance, isShielding }: Props) => {
   const usdc = React.useMemo(
     () =>
       findTokenByChainAndContractAddress(
-        MAINNET_USDC_CONTRACT_ADDRESS,
-        BraveWallet.MAINNET_CHAIN_ID,
+        pools?.usdc ?? '',
+        balance.chainId,
         BraveWallet.CoinType.ETH,
         tokens,
       ),
-    [tokens],
+    [balance.chainId, pools, tokens],
   )
   const { currentData: usdcBalance } = useGetAccountTokenCurrentBalanceQuery(
     account && usdc ? { accountId: account.accountId, token: usdc } : skipToken,
@@ -142,7 +141,7 @@ export const ShieldForm = ({ balance, isShielding }: Props) => {
 
   // methods
   const onShield = async () => {
-    if (!account || !amount || !network) {
+    if (!account || !amount || !network || !pools) {
       return
     }
     setIsCreating(true)
@@ -161,7 +160,9 @@ export const ShieldForm = ({ balance, isShielding }: Props) => {
           to,
           value: '0x0',
           data,
-          gasLimit: parseShieldDeposit({ to, data }) ? DEPOSIT_GAS_LIMIT : '',
+          gasLimit: parseShieldDeposit(network.chainId, { to, data })
+            ? DEPOSIT_GAS_LIMIT
+            : '',
           swapInfo: undefined,
         })),
       ).unwrap()

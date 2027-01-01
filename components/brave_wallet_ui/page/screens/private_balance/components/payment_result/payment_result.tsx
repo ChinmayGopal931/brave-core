@@ -7,10 +7,13 @@ import * as React from 'react'
 import Alert from '@brave/nala/react/alert'
 import Button from '@brave/nala/react/button'
 
+// constants
+import { PrivacyPoolsName } from '$wallet/common/constants/registry'
+
 // utils
 import { formatLocale, getLocale } from '$web-common/locale'
 import { getAddressLabel } from '$wallet/utils/account-utils'
-import { formatUsdc, PRIVACY_POOLS_ADDRESS } from '$wallet/utils/shield_utils'
+import { formatUsdc } from '$wallet/utils/shield_utils'
 
 // components
 import { SummaryRow } from '$wallet/components/shared/summary_row/summary_row'
@@ -68,7 +71,7 @@ export const PaymentResult = ({ payment, onClose }: Props) => {
             <Summary>
               <SummaryRow
                 label={getLocale(S.BRAVE_WALLET_FROM)}
-                value={getAddressLabel(PRIVACY_POOLS_ADDRESS)}
+                value={PrivacyPoolsName}
               />
               <SummaryRow
                 label={getLocale(S.BRAVE_WALLET_SWAP_TO)}

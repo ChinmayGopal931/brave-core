@@ -13,7 +13,7 @@ export const generateQRCode = (data: string): Promise<string> => {
       // browser-assert doesn't provide)
       // A scheme 3 ID needs level L to fit. Give its dense symbol a quiet
       // zone of four modules so a scanner can distinguish it from the page.
-      const isStealthId = data.startsWith('st:eth:0x')
+      const isStealthId = data.startsWith('st:')
       const image = qr.image(data, {
         type: 'svg',
         ec_level: isStealthId ? 'L' : 'M',

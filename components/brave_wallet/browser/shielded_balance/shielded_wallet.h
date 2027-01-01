@@ -27,8 +27,9 @@ struct ShieldedRequest {
   ~ShieldedRequest();
 
   std::string method;
-  // Not set if the request is for the user's Ethereum node.
+  // Not set if the request is for the user's node for `chain_id`.
   std::optional<GURL> url;
+  std::string chain_id;
   base::flat_map<std::string, std::string> headers;
   std::optional<std::string> body;
 };

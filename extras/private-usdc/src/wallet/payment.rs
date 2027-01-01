@@ -70,7 +70,7 @@ impl Wallet {
     /// The request that asks the relayer for its fee.
     pub fn quote(&self, to: Address, amount: Amount) -> Request {
         let body = json!({
-            "chainId": format!("{:#x}", self.config.chain_id),
+            "chainId": self.config.hex_chain_id(),
             "amount": amount,
             "asset": self.config.token,
             "recipient": to,
@@ -177,7 +177,7 @@ impl Wallet {
         let text = |value: &dyn ToString| value.to_string();
         let Proof { a, b, c, public } = proof;
         let body = json!({
-            "chainId": format!("{:#x}", self.config.chain_id),
+            "chainId": self.config.hex_chain_id(),
             "scope": Words::default().uint(self.config.scope()).hex(),
             "withdrawal": {
                 "processooor": withdrawal.processor,

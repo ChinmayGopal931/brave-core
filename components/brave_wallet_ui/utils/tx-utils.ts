@@ -17,7 +17,6 @@ import {
   ParsedSwapInfo,
 } from '../constants/types'
 import {
-  MAINNET_USDC_CONTRACT_ADDRESS,
   MAX_UINT256,
   NATIVE_EVM_ASSET_CONTRACT_ADDRESS,
   UNKNOWN_TOKEN_COINGECKO_ID,
@@ -51,7 +50,12 @@ import {
 import { Uint128ToBigInt } from './polkadot-utils'
 import { getEarnAction } from './earn_transaction_utils'
 import { describeEarnAction } from './earn_utils'
-import { formatUsdc, getShieldDeposit, getShieldExit } from './shield_utils'
+import {
+  formatUsdc,
+  getShieldDeposit,
+  getShieldExit,
+  PRIVACY_POOLS,
+} from './shield_utils'
 
 type TxDataUnionAllUndefined = {
   ethTxData: undefined
@@ -590,7 +594,7 @@ export const findTransactionToken = <
   // Shield
   if (getShieldDeposit(tx) || getShieldExit(tx)) {
     return findTokenByChainAndContractAddress(
-      MAINNET_USDC_CONTRACT_ADDRESS,
+      PRIVACY_POOLS[tx.chainId]?.usdc ?? '',
       tx.chainId,
       tx.fromAccountId.coin,
       tokensList,

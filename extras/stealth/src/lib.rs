@@ -20,7 +20,9 @@ use kohaku_stealth::{
 use serde::Deserialize;
 
 const META_BYTES: usize = 1250;
-const PREFIX: &str = "st:eth:0x";
+/// How an ID starts, with the short name of its network from EIP-3770.
+const NETWORKS: [(&str, Deployment); 2] =
+    [("st:eth:0x", Deployment::ETHEREUM), ("st:sep:0x", Deployment::SEPOLIA)];
 const MAX_LOGS: usize = 1024;
 const MAX_MATCHES: usize = 32;
 
@@ -33,16 +35,20 @@ sol! {
     );
 }
 
-/// Fresh destination and unsigned mainnet announcement, in that order.
-/// The caller must confirm the announcement before paying this destination.
+/// Fresh destination and unsigned announcement for the network of the ID, in
+/// that order. The caller must confirm the announcement before paying this
+/// destination.
 pub fn prepare_payment(code: &str) -> Option<(Address, TransactionRequest)> {
-    if code.len() != PREFIX.len() + 2 * META_BYTES {
+    let (meta, deployment) = NETWORKS
+        .iter()
+        .find_map(|(prefix, deployment)| Some((code.strip_prefix(prefix)?, deployment)))?;
+    if meta.len() != 2 * META_BYTES {
         return None;
     }
-    let bytes = hex::decode_to_array::<_, META_BYTES>(code.strip_prefix(PREFIX)?).ok()?;
+    let bytes = hex::decode_to_array::<_, META_BYTES>(meta).ok()?;
     let recipient = SchemeId3::meta_from_bytes(&bytes)?;
     let payment = SchemeId3::announce_random(&recipient).ok()?;
-    Some((Address::from(payment.stealth_address), announce(&Deployment::ETHEREUM, &payment)))
+    Some((Address::from(payment.stealth_address), announce(deployment, &payment)))
 }
 
 fn meta_address(secret: &[u8; 32]) -> Option<[u8; META_BYTES]> {
@@ -61,9 +67,14 @@ struct Log {
 }
 
 impl Log {
-    fn payment(&self, from: u32, to: u32) -> Option<kohaku_stealth::scheme3::Announcement> {
+    fn payment(
+        &self,
+        deployment: &Deployment,
+        from: u32,
+        to: u32,
+    ) -> Option<kohaku_stealth::scheme3::Announcement> {
         if self.removed
-            || self.address != Deployment::ETHEREUM.announcer
+            || self.address != deployment.announcer
             || self.block_number < U256::from(from)
             || self.block_number > U256::from(to)
             || self.data.len() > 8192
@@ -84,12 +95,14 @@ impl Log {
 
 fn scan(
     secret: &[u8; 32],
+    chain_id: u64,
     from: u32,
     to: u32,
     json: &[u8],
     mut found: impl FnMut(&[u8; 20], &[u8; 32]),
 ) -> Option<()> {
-    if from > to || u64::from(from) < Deployment::ETHEREUM.deployed_block {
+    let (_, deployment) = NETWORKS.iter().find(|(_, network)| network.chain_id == chain_id)?;
+    if from > to || u64::from(from) < deployment.deployed_block {
         return None;
     }
     let logs: Vec<Log> = serde_json::from_slice(json).ok()?;
@@ -100,7 +113,7 @@ fn scan(
     let scanner = account.scanner().ok()?;
     let mut seen = HashSet::new();
     for log in logs {
-        let Some(payment) = log.payment(from, to) else { continue };
+        let Some(payment) = log.payment(deployment, from, to) else { continue };
         let Some(matched) = SchemeId3::scan(&scanner, &payment) else { continue };
         let address = SchemeId3::match_address(&matched);
         if !seen.insert(address) {
@@ -130,6 +143,7 @@ mod tests {
         function announce(uint256 schemeId, address stealthAddress, bytes ephemeralPubKey, bytes metadata);
     }
 
+    const PREFIX: &str = "st:eth:0x";
     const BLOCK: u32 = 23_000_000;
     const SEED: [u8; 32] = [0x71; 32];
 
@@ -139,9 +153,13 @@ mod tests {
 
     // Turn the sender's actual ABI calldata into the corresponding mined log.
     fn send(id: &str) -> (Address, Value) {
+        send_on(Deployment::ETHEREUM, id)
+    }
+
+    fn send_on(deployment: Deployment, id: &str) -> (Address, Value) {
         let (address, tx) = prepare_payment(id).unwrap();
-        assert_eq!(tx.chain_id, Some(1));
-        assert_eq!(tx.to, Some(Deployment::ETHEREUM.announcer.into()));
+        assert_eq!(tx.chain_id, Some(deployment.chain_id));
+        assert_eq!(tx.to, Some(deployment.announcer.into()));
         let input = tx.input.input().unwrap();
         let call = announceCall::abi_decode_validate(input).unwrap();
         assert_eq!(call.stealthAddress, address);
@@ -157,7 +175,7 @@ mod tests {
         (
             address,
             json!({
-                "address": Deployment::ETHEREUM.announcer,
+                "address": deployment.announcer,
                 "blockNumber": U256::from(BLOCK),
                 "removed": false, "topics": event.topics(), "data": event.data,
             }),
@@ -166,7 +184,7 @@ mod tests {
 
     fn receive(seed: &[u8; 32], logs: &[Value]) -> Vec<Address> {
         let mut accounts = vec![];
-        scan(seed, BLOCK, BLOCK, &serde_json::to_vec(logs).unwrap(), |address, key| {
+        scan(seed, 1, BLOCK, BLOCK, &serde_json::to_vec(logs).unwrap(), |address, key| {
             let signer = k256::ecdsa::SigningKey::from_slice(key).unwrap();
             assert_eq!(Address::from_private_key(&signer), Address::from(*address));
             accounts.push(Address::from(*address));
@@ -179,7 +197,7 @@ mod tests {
     fn native_wallet_fixture_matches_the_pinned_deployment_and_scheme() {
         let fixture: Log =
             serde_json::from_str(include_str!("../tests/announcement.json")).unwrap();
-        let payment = fixture.payment(BLOCK, BLOCK).unwrap();
+        let payment = fixture.payment(&Deployment::ETHEREUM, BLOCK, BLOCK).unwrap();
         assert_eq!(
             Address::from(payment.stealth_address).to_checksum(None),
             "0xdA68152aAdd0546949E9d0B5F35b18dc1f4f8b27"
@@ -196,6 +214,23 @@ mod tests {
         assert_eq!(receive(&SEED, &logs), [a, b]);
         assert_eq!(receive(&SEED, &logs), [a, b]);
         assert!(receive(&[9; 32], &logs).is_empty());
+    }
+
+    #[test]
+    fn each_network_has_its_own_id_and_first_block() {
+        let Deployment { chain_id, deployed_block, .. } = Deployment::SEPOLIA;
+        let (address, mut log) =
+            send_on(Deployment::SEPOLIA, &code(&SEED).replace("st:eth:", "st:sep:"));
+        let first = u32::try_from(deployed_block).unwrap();
+        log["blockNumber"] = json!(U256::from(first));
+        let json = serde_json::to_vec(&[log]).unwrap();
+
+        let mut found = vec![];
+        scan(&SEED, chain_id, first, first, &json, |a, _| found.push(Address::from(*a))).unwrap();
+        assert_eq!(found, [address]);
+        for (chain_id, block) in [(1, first), (chain_id, first - 1), (5, BLOCK)] {
+            assert!(scan(&SEED, chain_id, block, BLOCK, &json, |_, _| panic!()).is_none());
+        }
     }
 
     #[test]
@@ -218,8 +253,9 @@ mod tests {
     fn never_treats_a_public_account_or_another_scheme_as_a_stealth_id() {
         assert!(prepare_payment(&Address::ZERO.to_string()).is_none());
         assert!(prepare_payment(&format!("{PREFIX}{}", "01".repeat(66))).is_none());
-        assert!(prepare_payment(&code(&SEED).replace("eth:", "sep:")).is_none());
+        assert!(prepare_payment(&code(&SEED).replace("eth:", "base:")).is_none());
+        assert!(prepare_payment(&code(&SEED).replace("0x", "0x0x")).is_none());
         assert!(prepare_payment(&format!("{PREFIX}{}", "00".repeat(META_BYTES))).is_none());
-        assert!(scan(&SEED, BLOCK, BLOCK, b"not json", |_, _| panic!()).is_none());
+        assert!(scan(&SEED, 1, BLOCK, BLOCK, b"not json", |_, _| panic!()).is_none());
     }
 }

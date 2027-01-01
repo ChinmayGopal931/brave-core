@@ -31,12 +31,13 @@ import { formatUsdc } from '$wallet/utils/shield_utils'
 import { Column, Row, Text } from '$wallet/components/shared/style'
 
 interface Props {
+  chainId: string
   notes: BraveWallet.ShieldedNote[]
   isTakingBack: boolean
 }
 
 /** Offers a public exit for deposits with pending or unknown approval. */
-export const WaitingDeposits = ({ notes, isTakingBack }: Props) => {
+export const WaitingDeposits = ({ chainId, notes, isTakingBack }: Props) => {
   // state
   const [openDeposit, setOpenDeposit] = React.useState<number>()
   const [hasFailed, setHasFailed] = React.useState(false)
@@ -44,7 +45,7 @@ export const WaitingDeposits = ({ notes, isTakingBack }: Props) => {
   // queries
   const { accounts } = useAccountsQuery()
   const { data: network } = useGetNetworkQuery({
-    chainId: BraveWallet.MAINNET_CHAIN_ID,
+    chainId,
     coin: BraveWallet.CoinType.ETH,
   })
   const [sendEvmTransaction] = useSendEvmTransactionMutation()

@@ -4,16 +4,25 @@
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import * as React from 'react'
+import { skipToken } from '@reduxjs/toolkit/query/react'
 import Alert from '@brave/nala/react/alert'
+import Label from '@brave/nala/react/label'
 import ProgressRing from '@brave/nala/react/progressRing'
 import SegmentedControl from '@brave/nala/react/segmentedControl'
 import SegmentedControlItem from '@brave/nala/react/segmentedControlItem'
 
 // types
-import { BraveWallet, WalletRoutes } from '$wallet/constants/types'
+import {
+  BraveWallet,
+  SupportedTestNetworks,
+  WalletRoutes,
+} from '$wallet/constants/types'
 
 // queries
-import { useGetTransactionsQuery } from '$wallet/common/slices/api.slice'
+import {
+  useGetNetworkQuery,
+  useGetTransactionsQuery,
+} from '$wallet/common/slices/api.slice'
 
 // hooks
 import { useShieldedBalance } from '$wallet/common/hooks/use_shielded_balance'
@@ -69,7 +78,8 @@ export const PrivateBalance = () => {
   // queries
   const { data: transactions } = useGetTransactionsQuery({
     accountId: null,
-    chainId: BraveWallet.MAINNET_CHAIN_ID,
+    // Only the balance tells the network, and that can take a while.
+    chainId: null,
     coinType: BraveWallet.CoinType.ETH,
   })
 
@@ -90,10 +100,20 @@ export const PrivateBalance = () => {
   // hooks
   const { balance, isUnavailable, refresh } = useShieldedBalance(isShielding)
 
+  // queries
+  const { data: network } = useGetNetworkQuery(
+    balance
+      ? { chainId: balance.chainId, coin: BraveWallet.CoinType.ETH }
+      : skipToken,
+  )
+
   // computed
   // Without gasless swaps, the ETH for the network would come from an account
   // that others know.
-  const canEarn = isEarnEnabled() && isGaslessSwapEnabled()
+  const canEarn =
+    isEarnEnabled()
+    && isGaslessSwapEnabled()
+    && balance?.chainId === BraveWallet.MAINNET_CHAIN_ID
   const totals = balance?.totals
   const isWaiting = totals && totals.waiting !== '0'
   const recoverableNotes =
@@ -129,6 +149,14 @@ export const PrivateBalance = () => {
           >
             {getLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_CARD_TITLE)}
           </Text>
+          {network && SupportedTestNetworks.includes(network.chainId) && (
+            <Label
+              color='yellow'
+              mode='default'
+            >
+              {network.chainName}
+            </Label>
+          )}
         </Row>
         {totals ? (
           <Text
@@ -167,8 +195,9 @@ export const PrivateBalance = () => {
           {getLocale(S.BRAVE_WALLET_PRIVATE_BALANCE_APPROVALS_UNAVAILABLE)}
         </Alert>
       )}
-      {recoverableNotes.length > 0 && (
+      {balance && recoverableNotes.length > 0 && (
         <WaitingDeposits
+          chainId={balance.chainId}
           notes={recoverableNotes}
           isTakingBack={isTakingBack}
         />

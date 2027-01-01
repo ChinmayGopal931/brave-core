@@ -269,12 +269,16 @@ export const addressEndpoints = ({
     }),
 
     // Partition the cache by wallet. Only the browser derives the ID.
-    getStealthMetaAddress: query<string, string>({
+    getStealthMetaAddress: query<
+      string,
+      { chainId: string; walletKey: string }
+    >({
       keepUnusedDataFor: 0,
-      queryFn: async (_, { endpoint }, _extra, baseQuery) => {
+      queryFn: async ({ chainId }, { endpoint }, _extra, baseQuery) => {
         try {
           const { keyringService } = baseQuery(undefined).data
-          const { metaAddress } = await keyringService.getStealthMetaAddress()
+          const { metaAddress } =
+            await keyringService.getStealthMetaAddress(chainId)
           if (!metaAddress) {
             return { error: 'Stealth receive unavailable' }
           }
@@ -289,12 +293,22 @@ export const addressEndpoints = ({
       },
     }),
 
-    scanStealthPayments: mutation<BraveWallet.StealthScan, number>({
-      queryFn: async (throughBlock, { endpoint }, _extra, baseQuery) => {
+    scanStealthPayments: mutation<
+      BraveWallet.StealthScan,
+      { chainId: string; throughBlock: number }
+    >({
+      queryFn: async (
+        { chainId, throughBlock },
+        { endpoint },
+        _extra,
+        baseQuery,
+      ) => {
         try {
           const { cache, data } = baseQuery(undefined)
-          const { scan } =
-            await data.keyringService.scanStealthPayments(throughBlock)
+          const { scan } = await data.keyringService.scanStealthPayments(
+            chainId,
+            throughBlock,
+          )
           if (!scan) {
             return { error: 'Incomplete stealth scan' }
           }

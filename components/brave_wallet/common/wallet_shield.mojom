@@ -25,6 +25,8 @@ struct ShieldedTotals {
 };
 
 struct ShieldedBalance {
+  // The Ethereum network of the pool.
+  string chain_id;
   // Without a verified approval list the notes can only be taken back in
   // public. There is no reliable split between ready and waiting.
   ShieldedTotals? totals;

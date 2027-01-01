@@ -1894,6 +1894,7 @@ mojom::RecoverWalletResult KeyringService::RecoverWalletSync(
 }
 
 void KeyringService::GetStealthMetaAddress(
+    const std::string& chain_id,
     GetStealthMetaAddressCallback callback) {
   if (!IsStealthReceiveEnabled() || !ethereum_keyring_ || !encryptor_ ||
       !json_rpc_service_) {
@@ -1913,16 +1914,17 @@ void KeyringService::GetStealthMetaAddress(
             },
             weak_ptr_factory_.GetWeakPtr()));
   }
-  stealth_wallet_->GetMetaAddress(std::move(callback));
+  stealth_wallet_->GetMetaAddress(chain_id, std::move(callback));
 }
 
-void KeyringService::ScanStealthPayments(uint32_t through_block,
+void KeyringService::ScanStealthPayments(const std::string& chain_id,
+                                         uint32_t through_block,
                                          ScanStealthPaymentsCallback callback) {
   if (!IsStealthReceiveEnabled() || !stealth_wallet_) {
     std::move(callback).Run(nullptr);
     return;
   }
-  stealth_wallet_->Scan(through_block, std::move(callback));
+  stealth_wallet_->Scan(chain_id, through_block, std::move(callback));
 }
 
 bool KeyringService::SaveStealthAccount(const StealthAccount& account) {

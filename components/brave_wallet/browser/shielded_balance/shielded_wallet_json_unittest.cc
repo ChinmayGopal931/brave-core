@@ -14,6 +14,7 @@
 #include "base/test/values_test_util.h"
 #include "base/values.h"
 #include "brave/components/brave_wallet/browser/shielded_balance/shielded_wallet.h"
+#include "brave/components/brave_wallet/common/brave_wallet.mojom.h"
 #include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "url/gurl.h"
@@ -30,11 +31,13 @@ namespace {
 constexpr std::string_view kNodeRequest = R"({
   "method": "POST",
   "url": "node",
+  "chainId": "0xaa36a7",
   "headers": {"Content-Type": "application/json"},
   "body": "{}"
 })";
 
 constexpr std::string_view kBalance = R"({
+  "chainId": "0xaa36a7",
   "ready": "99500000",
   "waiting": "49750000",
   "notes": [
@@ -110,6 +113,7 @@ TEST(ShieldedWalletJsonUnitTest, ParseShieldedRequest) {
   ASSERT_TRUE(request);
   EXPECT_EQ(request->method, "POST");
   EXPECT_FALSE(request->url);
+  EXPECT_EQ(request->chain_id, mojom::kSepoliaChainId);
   EXPECT_THAT(request->headers,
               ElementsAre(Pair("Content-Type", "application/json")));
   EXPECT_EQ(request->body, "{}");
@@ -169,6 +173,7 @@ TEST(ShieldedWalletJsonUnitTest, ParseShieldedSyncRequests) {
 TEST(ShieldedWalletJsonUnitTest, ParseShieldedBalance) {
   const auto balance = ParseShieldedBalance(ParseJsonDict(kBalance));
   ASSERT_TRUE(balance);
+  EXPECT_EQ(balance->chain_id, mojom::kSepoliaChainId);
   ASSERT_TRUE(balance->totals);
   EXPECT_EQ(balance->totals->ready, "99500000");
   EXPECT_EQ(balance->totals->waiting, "49750000");
@@ -179,6 +184,20 @@ TEST(ShieldedWalletJsonUnitTest, ParseShieldedBalance) {
             mojom::ShieldedNote::New("49750000", false, 1, "0x02"));
   EXPECT_EQ(balance->minimum_deposit, "25000000");
   EXPECT_EQ(balance->deposit_fee_bps, 50u);
+}
+
+TEST(ShieldedWalletJsonUnitTest, OlderLibraryUsesEthereum) {
+  auto dict = ParseJsonDict(kNodeRequest);
+  ASSERT_TRUE(dict.Remove("chainId"));
+  const auto request = ParseShieldedRequest(dict);
+  ASSERT_TRUE(request);
+  EXPECT_EQ(request->chain_id, mojom::kMainnetChainId);
+
+  dict = ParseJsonDict(kBalance);
+  ASSERT_TRUE(dict.Remove("chainId"));
+  const auto balance = ParseShieldedBalance(dict);
+  ASSERT_TRUE(balance);
+  EXPECT_EQ(balance->chain_id, mojom::kMainnetChainId);
 }
 
 TEST(ShieldedWalletJsonUnitTest, RecoveryRequiresOnlyVerifiedDeposits) {

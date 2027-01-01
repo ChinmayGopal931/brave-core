@@ -15,12 +15,27 @@ import Amount from './amount'
 import { parseTokenBalance } from './balance-utils'
 import { isPrivateBalanceEnabled } from './feature_utils'
 
-/** Privacy Pools on Ethereum, the contract that takes deposits. */
-export const PRIVACY_POOLS_ADDRESS =
-  '0x6818809eefce719e480a7526d76bd3e561526b46'
+interface PrivacyPools {
+  /** The contract that takes deposits. */
+  entrypoint: string
+  /** The pool that holds the USDC of all deposits. */
+  usdcPool: string
+  usdc: string
+}
 
-/** The pool that holds the USDC of all deposits. */
-export const USDC_POOL_ADDRESS = '0xb419c2867ab3cbc78921660cb95150d95a94ce86'
+/** The contracts of Privacy Pools, by chain ID. */
+export const PRIVACY_POOLS: Partial<Record<string, PrivacyPools>> = {
+  [BraveWallet.MAINNET_CHAIN_ID]: {
+    entrypoint: '0x6818809eefce719e480a7526d76bd3e561526b46',
+    usdcPool: '0xb419c2867ab3cbc78921660cb95150d95a94ce86',
+    usdc: MAINNET_USDC_CONTRACT_ADDRESS,
+  },
+  [BraveWallet.SEPOLIA_CHAIN_ID]: {
+    entrypoint: '0x34a2068192b1297f2a7f85d7d8cde66f8f0921cb',
+    usdcPool: '0x0b062fe33c4f1592d8ea63f9a0177fca44374c0f',
+    usdc: '0x1c7d4b196cb0c7b01d743fbc6116a902379c7238',
+  },
+}
 
 export const USDC_DECIMALS = 6
 
@@ -33,7 +48,7 @@ const EXIT_AMOUNT_INDEX = 10
 
 type Transaction = Pick<
   SerializableTransactionInfo | BraveWallet.TransactionInfo,
-  'dappOriginInfo' | 'txDataUnion'
+  'chainId' | 'dappOriginInfo' | 'txDataUnion'
 >
 
 /** Formats millionths of a USDC. */
@@ -55,18 +70,17 @@ export const splitShieldAmount = (
 }
 
 /** Returns how much USDC a call of a contract puts into the private balance. */
-export const parseShieldDeposit = ({
-  to,
-  data,
-}: {
-  to: string
-  data: number[]
-}): string | undefined => {
+export const parseShieldDeposit = (
+  chainId: string,
+  { to, data }: { to: string; data: number[] },
+): string | undefined => {
+  const pools = PRIVACY_POOLS[chainId]
   const { args, selector } = decodeCall(data)
   const [token, amount] = args
-  return to.toLowerCase() === PRIVACY_POOLS_ADDRESS
+  return pools
+    && to.toLowerCase() === pools.entrypoint
     && selector === DEPOSIT_SELECTOR
-    && isSameAddress(token, MAINNET_USDC_CONTRACT_ADDRESS)
+    && isSameAddress(token, pools.usdc)
     ? amount?.toString()
     : undefined
 }
@@ -86,13 +100,14 @@ const getOwnCall = ({
 /** Returns how much USDC a transaction puts into the private balance. */
 export const getShieldDeposit = (transaction: Transaction) => {
   const call = getOwnCall(transaction)
-  return call && parseShieldDeposit(call)
+  return call && parseShieldDeposit(transaction.chainId, call)
 }
 
 /** Returns how much USDC a transaction takes back from the pool in public. */
 export const getShieldExit = (transaction: Transaction) => {
   const call = getOwnCall(transaction)
-  if (call?.to.toLowerCase() !== USDC_POOL_ADDRESS) {
+  const pools = PRIVACY_POOLS[transaction.chainId]
+  if (!call || call.to.toLowerCase() !== pools?.usdcPool) {
     return undefined
   }
   const { args, selector } = decodeCall(call.data)

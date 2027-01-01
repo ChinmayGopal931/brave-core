@@ -11,7 +11,6 @@
 #include "base/containers/span.h"
 #include "base/json/json_writer.h"
 #include "base/native_library.h"
-#include "base/strings/strcat.h"
 #include "brave/components/brave_wallet/common/eth_address.h"
 #include "brave/components/brave_wallet/common/hex_utils.h"
 #include "brave/extras/stealth/include/stealth.h"
@@ -60,12 +59,15 @@ std::optional<std::string> StealthWalletLibrary::GetMetaAddress() {
       !meta(secret_.data(), &bytes)) {
     return std::nullopt;
   }
-  return base::StrCat({"st:eth:", ToHex(bytes)});
+  return ToHex(bytes);
 }
 
 DISABLE_CFI_DLSYM
-std::optional<StealthAccounts>
-StealthWalletLibrary::Scan(uint32_t from, uint32_t to, base::ListValue logs) {
+std::optional<StealthAccounts> StealthWalletLibrary::Scan(
+    uint64_t chain_id,
+    uint32_t from,
+    uint32_t to,
+    base::ListValue logs) {
   if (!library_.is_valid() || secret_.size() != sizeof(WalletStealthKey)) {
     return std::nullopt;
   }
@@ -74,8 +76,9 @@ StealthWalletLibrary::Scan(uint32_t from, uint32_t to, base::ListValue logs) {
   auto json = base::WriteJson(logs);
   StealthAccounts accounts;
   if (!scan || !json ||
-      !scan(secret_.data(), from, to, base::as_byte_span(*json).data(),
-            json->size(), &accounts, &CollectAccount)) {
+      !scan(secret_.data(), chain_id, from, to,
+            base::as_byte_span(*json).data(), json->size(), &accounts,
+            &CollectAccount)) {
     return std::nullopt;
   }
   return accounts;

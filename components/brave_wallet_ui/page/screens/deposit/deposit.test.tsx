@@ -32,6 +32,7 @@ import {
   mockZecToken,
 } from '$wallet/stories/mock-data/mock-asset-options'
 import {
+  mockBNBChainNetwork,
   mockEthMainnet,
   mockSepolia,
 } from '$wallet/stories/mock-data/mock-networks'
@@ -308,6 +309,7 @@ describe('Deposit', () => {
 
 describe('Ethereum stealth receive', () => {
   const id = 'st:eth:0x' + 'af'.repeat(1250)
+  const chainId = mockEthMainnet.chainId
   const scan = {
     fromBlock: 22995001,
     toBlock: 23000000,
@@ -359,11 +361,15 @@ describe('Ethereum stealth receive', () => {
     expect(scanStealthPayments).not.toHaveBeenCalled()
     await openStealth()
     expect(screen.queryByText(mockAccount.address)).toBeNull()
+    expect(getStealthMetaAddress).toHaveBeenCalledWith(chainId)
     expect(scanStealthPayments).toHaveBeenCalledTimes(1)
-    expect(scanStealthPayments).toHaveBeenCalledWith(0)
+    expect(scanStealthPayments).toHaveBeenCalledWith(chainId, 0)
     expect(screen.getByTitle(scan.addresses[0])).toBeVisible()
     await clickButton(S.BRAVE_WALLET_STEALTH_RECOVER)
-    expect(scanStealthPayments).toHaveBeenLastCalledWith(scan.fromBlock - 1)
+    expect(scanStealthPayments).toHaveBeenLastCalledWith(
+      chainId,
+      scan.fromBlock - 1,
+    )
     await clickButton(S.BRAVE_WALLET_STEALTH_COPY)
     expect(copyToClipboard).toHaveBeenCalledWith(id)
     expect(
@@ -400,14 +406,32 @@ describe('Ethereum stealth receive', () => {
       scan: { ...scan, addresses: [] },
     })
     await clickButton(S.BRAVE_WALLET_STEALTH_RECOVER)
-    expect(scanStealthPayments).toHaveBeenLastCalledWith(22000000)
+    expect(scanStealthPayments).toHaveBeenLastCalledWith(chainId, 22000000)
     expect(screen.getByText(S.BRAVE_WALLET_STEALTH_EMPTY)).toBeVisible()
   })
 
-  it('never offers the mainnet ID for a different Ethereum network', async () => {
+  it('uses the ID and the first block of the selected network', async () => {
     const { getStealthMetaAddress, scanStealthPayments } = await renderEthereum(
       true,
       mockSepolia,
+    )
+    await openStealth()
+    expect(getStealthMetaAddress).toHaveBeenCalledWith(mockSepolia.chainId)
+    expect(scanStealthPayments).toHaveBeenCalledWith(mockSepolia.chainId, 0)
+    await typeText(S.BRAVE_WALLET_STEALTH_BLOCK, '5486596')
+    expect(getButton(S.BRAVE_WALLET_STEALTH_RECOVER)).toBeDisabled()
+    await typeText(S.BRAVE_WALLET_STEALTH_BLOCK, '5486597')
+    await clickButton(S.BRAVE_WALLET_STEALTH_RECOVER)
+    expect(scanStealthPayments).toHaveBeenLastCalledWith(
+      mockSepolia.chainId,
+      5486597,
+    )
+  })
+
+  it('never offers an ID on a network without stealth payments', async () => {
+    const { getStealthMetaAddress, scanStealthPayments } = await renderEthereum(
+      true,
+      mockBNBChainNetwork,
     )
     expect(screen.getByText(mockAccount.address)).toBeVisible()
     expect(screen.queryByText(S.BRAVE_WALLET_STEALTH_ID)).toBeNull()

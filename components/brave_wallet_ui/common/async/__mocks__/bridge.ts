@@ -530,12 +530,12 @@ export class MockedWalletApiProxy {
     getStealthMetaAddress: async () => ({
       metaAddress: 'st:eth:0x' + '00'.repeat(1250),
     }),
-    scanStealthPayments: async (throughBlock: number) => {
+    scanStealthPayments: async (_: string, throughBlock: number) => {
       const toBlock = throughBlock || 23000000
       return {
         scan: {
           fromBlock: Math.max(
-            BraveWallet.STEALTH_ANNOUNCER_BLOCK,
+            BraveWallet.MAINNET_STEALTH_ANNOUNCER_BLOCK,
             toBlock - 4999,
           ),
           toBlock,

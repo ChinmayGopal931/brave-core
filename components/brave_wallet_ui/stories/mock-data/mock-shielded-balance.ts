@@ -8,19 +8,19 @@ import { BraveWallet } from '$wallet/constants/types'
 
 // constants
 import { mockAccount } from '$wallet/common/constants/mocks'
-import { MAINNET_USDC_CONTRACT_ADDRESS } from '$wallet/common/constants/magics'
 
 // utils
 import { hexStrToNumberArray } from '$wallet/utils/hex-utils'
-import {
-  PRIVACY_POOLS_ADDRESS,
-  USDC_POOL_ADDRESS,
-} from '$wallet/utils/shield_utils'
+import { PRIVACY_POOLS } from '$wallet/utils/shield_utils'
 
 // mocks
 import { createMockContractCall } from './mock-transaction-info'
 
+const { entrypoint, usdc, usdcPool } =
+  PRIVACY_POOLS[BraveWallet.MAINNET_CHAIN_ID]!
+
 export const mockShieldedBalance: BraveWallet.ShieldedBalance = {
+  chainId: BraveWallet.MAINNET_CHAIN_ID,
   totals: { ready: '99500000', waiting: '0' },
   minimumDeposit: '10000000',
   depositFeeBps: 50,
@@ -36,10 +36,10 @@ export const mockShieldedBalance: BraveWallet.ShieldedBalance = {
 
 /** Puts 100 USDC into the private balance. */
 export const mockShieldDeposit: BraveWallet.ShieldTransaction = {
-  to: PRIVACY_POOLS_ADDRESS,
+  to: entrypoint,
   data: hexStrToNumberArray(
     '0x0efe6a8b'
-      + MAINNET_USDC_CONTRACT_ADDRESS.slice(2).padStart(64, '0')
+      + usdc.slice(2).padStart(64, '0')
       + (100_000_000).toString(16).padStart(64, '0')
       + '1'.repeat(64),
   ),
@@ -53,7 +53,7 @@ export const mockShieldDepositTransaction = createMockContractCall(
 /** Takes 99.5 USDC back from the pool. */
 export const mockShieldExitTransaction = createMockContractCall(
   {
-    to: USDC_POOL_ADDRESS,
+    to: usdcPool,
     data: hexStrToNumberArray(
       '0x71235b34'
         + '1'.repeat(640)

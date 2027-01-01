@@ -225,6 +225,7 @@ mod tests {
         assert_eq!(first["requests"][0].get("body"), None);
         assert_eq!(first["requests"][1]["method"], "POST");
         assert_eq!(first["requests"][1]["url"], "node");
+        assert_eq!(first["requests"][1]["chainId"], "0x5");
         assert_eq!(first["requests"][1]["headers"], json!({ "Content-Type": "application/json" }));
 
         let answers = cr#"[null, { "result": "0x7" }]"#;

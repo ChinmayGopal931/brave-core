@@ -10,11 +10,14 @@ export const LiFiExchangeProxy = '0x1231deb6f5749ef6ce6943a275a1d3e7486f4eae'
 
 export const BatRewardsContractAddress = BraveWallet.BAT_TOKEN_CONTRACT_ADDRESS
 
+export const PrivacyPoolsName = 'Privacy Pools'
+
 export default {
   [SwapExchangeProxy]: '0x Exchange Proxy',
   [LiFiExchangeProxy]: 'Li.Fi Exchange Proxy',
   '0x000000000022d473030f116ddee9f6b43ac78ba3': 'Uniswap Permit2',
-  '0x6818809eefce719e480a7526d76bd3e561526b46': 'Privacy Pools',
+  '0x6818809eefce719e480a7526d76bd3e561526b46': PrivacyPoolsName,
+  '0x34a2068192b1297f2a7f85d7d8cde66f8f0921cb': PrivacyPoolsName,
   '0x66a9893cc07d91d95644aedd05d03f95e1dba8af': 'Uniswap Universal Router',
   '0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45': 'Uniswap Swap Router',
   '0xe592427a0aece92de3edee1f18e0157c05861564': 'Uniswap V3 Router',

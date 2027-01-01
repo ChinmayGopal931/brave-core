@@ -10,13 +10,16 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, value::RawValue, Value};
 
-use crate::Error;
+use crate::{Config, Error};
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Request {
     pub method: &'static str,
-    /// "node" stands for the wallet's own Ethereum node.
+    /// "node" stands for the wallet's own node for `chain_id`.
     pub url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chain_id: Option<String>,
     pub headers: BTreeMap<&'static str, String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub body: Option<String>,
@@ -24,21 +27,22 @@ pub struct Request {
 
 impl Request {
     pub(crate) fn get(url: String, header: (&'static str, String)) -> Self {
-        Self { method: "GET", url, headers: [header].into(), body: None }
+        Self { method: "GET", url, chain_id: None, headers: [header].into(), body: None }
     }
 
     pub(crate) fn post(url: String, body: &Value) -> Self {
         Self {
             method: "POST",
             url,
+            chain_id: None,
             headers: [("Content-Type", "application/json".into())].into(),
             body: Some(body.to_string()),
         }
     }
 
-    pub(crate) fn node(method: &str, params: Value) -> Self {
+    pub(crate) fn node(config: &Config, method: &str, params: Value) -> Self {
         let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
-        Self::post("node".into(), &body)
+        Self { chain_id: Some(config.hex_chain_id()), ..Self::post("node".into(), &body) }
     }
 }
 

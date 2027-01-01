@@ -12,11 +12,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("Expected one stealth ID on standard input".into());
     }
     let (address, announcement) = wallet_stealth::prepare_payment(code.trim())
-        .ok_or("Expected an Ethereum scheme 3 stealth ID")?;
+        .ok_or("Expected a scheme 3 stealth ID for Ethereum or Sepolia")?;
     println!(
         "{}",
         serde_json::to_string_pretty(&serde_json::json!({
-            "chainId": 1,
+            "chainId": announcement.chain_id,
             "announceFirst": announcement,
             "payAfterConfirmation": address.to_checksum(None),
         }))?

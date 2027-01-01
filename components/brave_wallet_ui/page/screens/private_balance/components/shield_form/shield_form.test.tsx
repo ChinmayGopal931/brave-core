@@ -10,11 +10,6 @@ import { act, render, screen } from '@testing-library/react'
 // types
 import { BraveWallet } from '$wallet/constants/types'
 
-// constants
-import {
-  MAINNET_USDC_CONTRACT_ADDRESS, //
-} from '$wallet/common/constants/magics'
-
 // hooks
 import {
   getWalletShieldHandler, //
@@ -28,6 +23,7 @@ import {
   getInput,
   typeText,
 } from '$wallet/utils/nala_test_utils'
+import { PRIVACY_POOLS } from '$wallet/utils/shield_utils'
 import {
   createMockStore,
   renderComponentOptionsWithMockStore,
@@ -40,7 +36,10 @@ import {
   mockSolanaAccount,
 } from '$wallet/common/constants/mocks'
 import { mockUSDCoin } from '$wallet/stories/mock-data/mock-asset-options'
-import { mockEthMainnet } from '$wallet/stories/mock-data/mock-networks'
+import {
+  mockEthMainnet,
+  mockSepolia,
+} from '$wallet/stories/mock-data/mock-networks'
 import {
   mockShieldDeposit,
   mockShieldedBalance,
@@ -58,7 +57,7 @@ jest.mock('$web-common/locale', () =>
 const { ProviderError } = BraveWallet
 
 const approval: BraveWallet.ShieldTransaction = {
-  to: MAINNET_USDC_CONTRACT_ADDRESS,
+  to: PRIVACY_POOLS[mockEthMainnet.chainId]!.usdc,
   data: [1],
 }
 
@@ -70,11 +69,13 @@ const getBalanceResponse = (balance: string) => ({
 })
 
 const renderForm = async (props: {
+  network?: BraveWallet.NetworkInfo
   usdcBalance?: string
   etherBalance?: string
   transactions?: BraveWallet.ShieldTransaction[]
 }) => {
   const {
+    network = mockEthMainnet,
     usdcBalance = '150000000',
     etherBalance = '1',
     transactions = [approval, mockShieldDeposit],
@@ -87,9 +88,13 @@ const renderForm = async (props: {
     {},
     {
       accountInfos: [mockSolanaAccount, mockAccount, mockEthAccount],
-      networks: [mockEthMainnet],
+      networks: [network],
       blockchainTokens: [
-        { ...mockUSDCoin, contractAddress: MAINNET_USDC_CONTRACT_ADDRESS },
+        {
+          ...mockUSDCoin,
+          chainId: network.chainId,
+          contractAddress: PRIVACY_POOLS[network.chainId]!.usdc,
+        },
       ],
     },
   )
@@ -107,7 +112,7 @@ const renderForm = async (props: {
     render(
       <MemoryRouter>
         <ShieldForm
-          balance={mockShieldedBalance}
+          balance={{ ...mockShieldedBalance, chainId: network.chainId }}
           isShielding={false}
         />
       </MemoryRouter>,
@@ -148,6 +153,17 @@ describe('ShieldForm', () => {
       }),
     )
     expect(getInput(S.BRAVE_WALLET_SWAP_FROM)).toHaveValue('')
+  })
+
+  it('uses the network of the private balance', async () => {
+    const { txService } = await renderForm({ network: mockSepolia })
+    await typeText(S.BRAVE_WALLET_SWAP_FROM, '100')
+    await clickButton(getShieldButtonText('100'))
+    const { calls } = jest.mocked(txService.addUnapprovedEvmTransaction).mock
+    expect(calls.map(([{ chainId }]) => chainId)).toEqual([
+      mockSepolia.chainId,
+      mockSepolia.chainId,
+    ])
   })
 
   it('adds one deposit, even if the user clicks twice', async () => {

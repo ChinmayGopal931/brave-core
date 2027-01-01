@@ -5,6 +5,9 @@
 
 import * as React from 'react'
 
+// constants
+import { PrivacyPoolsName } from '$wallet/common/constants/registry'
+
 // hooks
 import {
   usePendingTransactions, //
@@ -12,12 +15,7 @@ import {
 
 // utils
 import { formatLocale, getLocale } from '$web-common/locale'
-import { getAddressLabel } from '$wallet/utils/account-utils'
-import {
-  formatUsdc,
-  getShieldExit,
-  PRIVACY_POOLS_ADDRESS,
-} from '$wallet/utils/shield_utils'
+import { formatUsdc, getShieldExit } from '$wallet/utils/shield_utils'
 
 // components
 import {
@@ -49,7 +47,7 @@ export const ConfirmShieldExitPanel = () => {
       )}
     >
       <ConfirmationInfoRow label={getLocale(S.BRAVE_WALLET_CONTRACT)}>
-        {getAddressLabel(PRIVACY_POOLS_ADDRESS)}
+        {PrivacyPoolsName}
       </ConfirmationInfoRow>
     </ConfirmationLayout>
   )

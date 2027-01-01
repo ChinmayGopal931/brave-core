@@ -5,11 +5,11 @@ address. The recipient can use each account separately in Brave. The ID is
 reusable. Sharing it with multiple people lets them recognize the same
 recipient.
 
-**Experimental and unaudited. Use a disposable wallet and local test funds.**
-This integration targets the Ethereum mainnet deployment (chain ID 1). Use an
-isolated local Ethereum fork with that chain ID and the
-[ERC-5564 announcer](https://eips.ethereum.org/EIPS/eip-5564) deployed. Check
-that both the test profile and the sender use the local RPC endpoint.
+**Experimental and unaudited. Use a disposable wallet and test funds.** It works
+with the [ERC-5564 announcer](https://eips.ethereum.org/EIPS/eip-5564) on
+Ethereum mainnet (chain ID 1) and Sepolia (chain ID 11155111). Test on Sepolia
+or on an isolated local fork of mainnet. Check that both the test profile and
+the sender use the RPC endpoint of that network.
 
 ## Build and use it
 
@@ -26,10 +26,11 @@ pass `--wallet-stealth-library-dir="$PWD/target/release"` to the browser. Use an
 absolute path to your own trusted build. This library receives key material.
 With the switch omitted, the option stays hidden.
 
-1. Unlock the test wallet. Choose Ethereum mainnet and open **Receive → Stealth
-   ID**.
-2. Share the QR code or use **Copy stealth ID**. The ID starts with `st:eth:0x`
-   and contains 2,500 hex digits. Never share a phrase or private key.
+1. Unlock the test wallet. Choose ETH on Sepolia or mainnet and open **Receive →
+   Stealth ID**.
+2. Share the QR code or use **Copy stealth ID**. The ID starts with `st:sep:0x`
+   on Sepolia and `st:eth:0x` on mainnet, followed by 2,500 hex digits. Never
+   share a phrase or private key.
 3. Open the tab again or press **Check recent payments** after the sender
    confirms the announcement. Look in the portfolio for accounts named
    **Stealth** followed by the last six characters of the address. Verify the
@@ -54,7 +55,7 @@ new payment and keep its output until the payment settles.
 The companion works offline and produces unsigned transaction data. It never
 asks for a signing key. Use a local test signer for both steps.
 
-1. Submit `announceFirst` with zero ETH. Check chain ID 1 and the announcer
+1. Submit `announceFirst` with zero ETH. Check its chain ID and the announcer
    address `0x55649E01B5Df198D18D95b5cc5051630cfD45564`. Save the transaction
    hash and wait for a successful receipt. Share its block number with the
    recipient for easier recovery.
@@ -75,10 +76,11 @@ account leaves the ID unchanged.
 
 Opening the tab checks the latest 5,000 blocks. **Check earlier payments** steps
 back another 5,000 blocks or ends the search window at the announcement block
-you enter. Searches stop at deployment block 20,042,207. There is no background
-scan. Each request accepts up to 1,024 logs, 4 MiB of serialized logs and 32
-distinct matches. A failed scan is inconclusive. Check that the RPC provider
-supports the requested history and try a different ending block.
+you enter. Searches stop at the announcer's first block, 20,042,207 on mainnet
+and 5,486,597 on Sepolia. There is no background scan. Each request accepts up
+to 1,024 logs, 4 MiB of serialized logs and 32 distinct matches. A failed scan
+is inconclusive. Check that the RPC provider supports the requested history and
+try a different ending block.
 
 Brave requests public logs for the shared contract and scheme, then checks them
 locally. For each match it verifies that the derived key controls the announced

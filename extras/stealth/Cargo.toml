@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MPL-2.0"
 publish = false
-description = "Offline Kohaku scheme 3 receiver and matching sender for Ethereum mainnet"
+description = "Offline Kohaku scheme 3 receiver and matching sender for Ethereum mainnet and Sepolia"
 
 [lib]
 crate-type = ["rlib", "cdylib"]

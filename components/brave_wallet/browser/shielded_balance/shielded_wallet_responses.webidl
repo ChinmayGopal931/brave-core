@@ -12,6 +12,8 @@ enum HttpMethod {
 dictionary Request {
   required HttpMethod method;
   required DOMString url;
+  // The network of the node. Older libraries only know Ethereum.
+  DOMString chainId;
   // The values are strings.
   required object headers;
   DOMString body;
@@ -29,6 +31,8 @@ dictionary Note {
 };
 
 dictionary BalanceResponse {
+  // Older libraries only know Ethereum.
+  DOMString chainId;
   required DOMString ready;
   required DOMString waiting;
   required sequence<Note> notes;
