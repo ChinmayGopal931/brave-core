@@ -44,7 +44,7 @@ mainnet.
 | [Zcash](#zcash)                                   | Received payments with their memo, a faster sync, new addresses and private checks of sent payments  |                                                                                                                                               |
 | [Everything in the dropdown](#the-dropdown-stays) | Swap, send and deposit without a new tab                                                             |                                                                                                                                               |
 
-And [five bug fixes](#fixes), three of them sent to Brave.
+And [six bug fixes](#fixes), three of them sent to Brave.
 
 ## Swap without ETH
 
@@ -297,6 +297,7 @@ by its exact ID and not by a symbol that a fake can copy.
 | A Zcash payment could fail when a sync ran at the same time                      | [sent to Brave](https://github.com/brave/brave-core/pull/43041)                      |
 | About 1 in 85 Ethereum payments was refused: a signature that starts with a zero | [reported to Brave](https://github.com/brave/brave-browser/issues/63282), fixed here |
 | The swap page froze on test networks                                             | [reported to Brave](https://github.com/brave/brave-browser/issues/63283), fixed here |
+| Buy, Send, Swap and Bridge were hidden when the coins had no price               | fixed here                                                                           |
 
 ## How it's built
 

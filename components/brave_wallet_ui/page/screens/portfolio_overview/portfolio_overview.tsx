@@ -328,6 +328,8 @@ export const PortfolioOverview = () => {
 
   // Computed
   const hasZeroBalance = fullPortfolioFiatBalance.isZero()
+  // Coins of test networks have no price.
+  const isEmpty = hasZeroBalance && visibleAssetOptions.length === 0
 
   // render
   return (
@@ -359,9 +361,9 @@ export const PortfolioOverview = () => {
             >
               <BalanceAndButtonsWrapper
                 fullWidth={true}
-                hasZeroBalance={hasZeroBalance}
+                hasZeroBalance={isEmpty}
               >
-                <BalanceAndChangeWrapper hasZeroBalance={hasZeroBalance}>
+                <BalanceAndChangeWrapper hasZeroBalance={isEmpty}>
                   {formattedFullPortfolioFiatBalance !== '' ? (
                     <LastPricesUpdatedTooltip>
                       <Text
@@ -392,9 +394,9 @@ export const PortfolioOverview = () => {
                     />
                   )}
                 </BalanceAndChangeWrapper>
-                {!hasZeroBalance && <BuySendSwapDepositNav />}
+                {!isEmpty && <BuySendSwapDepositNav />}
               </BalanceAndButtonsWrapper>
-              {hasZeroBalance && <GettingStarted />}
+              {isEmpty && <GettingStarted />}
               {!hasZeroBalance && (
                 <ColumnReveal hideContent={hidePortfolioGraph}>
                   <PortfolioOverviewChart
